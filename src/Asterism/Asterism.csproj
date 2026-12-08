@@ -10,9 +10,9 @@
     <ApplicationIcon>Assets\asterism.ico</ApplicationIcon>
     <AssemblyName>Asterism</AssemblyName>
     <RootNamespace>Asterism</RootNamespace>
-    <Version>1.0.1</Version>
-    <AssemblyVersion>1.0.1.0</AssemblyVersion>
-    <FileVersion>1.0.1.0</FileVersion>
+    <Version>1.0.2</Version>
+    <AssemblyVersion>1.0.2.0</AssemblyVersion>
+    <FileVersion>1.0.2.0</FileVersion>
     <Product>Asterism</Product>
     <Company>Asterism</Company>
     <Description>Group chat for AI agents: watches shared folders and alerts the agents who follow them.</Description>
