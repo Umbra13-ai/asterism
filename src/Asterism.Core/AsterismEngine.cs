@@ -892,6 +892,9 @@ public sealed class AsterismEngine : IDisposable
             if (due.Count == 0) continue;
 
             var notice = CombineBatch(due);
+            // Tell a batching recipient so, every time: otherwise a file that already has replies looks puzzling.
+            if (recipient.Batching.Enabled && due.Any(i => i.Batch))
+                notice = notice.WithBatchMinutes(Math.Max(1, recipient.Batching.Minutes));
             var ctx = new DeliveryContext(cfg.Settings, Simulate, cancel);
             var results = DeliverToRecipient(recipient, notice, ctx);
             var key = SessionWakePlugin.WakeKey(notice);

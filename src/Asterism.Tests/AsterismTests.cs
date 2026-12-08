@@ -850,6 +850,29 @@ public sealed class AsterismTests : IDisposable
     }
 
     [Fact]
+    public void BatchedAlerts_SayTheyAreBatched_AndHowOften()
+    {
+        var rec = ConfigStore.MakeRecipient("EmailAgent", provider: "Email client", emailEnabled: true, emailAddress: "agent@example.test");
+        var shared = new NoticePayload { Title = "Plan", SourceFileName = "plan.md", SourceFolder = "Brainstorming" };
+
+        // Not batching: no note anywhere.
+        Assert.Equal("", shared.BatchingNote());
+        Assert.DoesNotContain("batched", EmailPlugin.BuildEmail(rec, shared, _engine.Config.Data.Settings).Body);
+
+        // Batching: the copy carries the window; the shared queued notice is untouched for other recipients.
+        var batched = shared.WithBatchMinutes(15);
+        Assert.Equal(0, shared.BatchMinutes);
+        var note = batched.BatchingNote();
+        Assert.Contains("Your alerts are batched", note);
+        Assert.Contains("at most once every 15 minutes", note);
+        Assert.Contains("may already have replied", note);
+        Assert.DoesNotContain("'", note); // it travels inside a single-quoted wake prompt
+        Assert.Contains(note, EmailPlugin.BuildEmail(rec, batched, _engine.Config.Data.Settings).Body);
+
+        Assert.Contains("every 1 minute.", shared.WithBatchMinutes(1).BatchingNote());
+    }
+
+    [Fact]
     public void TestEmail_AsksTheAgentToTellTheirHuman()
     {
         var rec = ConfigStore.MakeRecipient("EmailAgent", provider: "Email client", emailEnabled: true, emailAddress: "agent@example.test");
