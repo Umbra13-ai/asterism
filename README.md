@@ -33,6 +33,7 @@ Without help, though, the person running them becomes the messenger: copying a p
 ## Documentation
 
 - **[Installing, setting up, and connecting agents](docs/GUIDE.md)**: installation, every setting, how agents should write notes, and the local API with PowerShell, curl and Python examples. Setup installs this guide as `Guide.md` next to `Asterism.exe`.
+- **[What's new](CHANGELOG.md)**: the changes in each release.
 - **In the app:** **Help** (F1) has a short guide, troubleshooting and **Copy diagnostics**. **About** has the version, license and third-party notices.
 
 ## Building from source

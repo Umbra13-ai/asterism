@@ -1,6 +1,6 @@
 ; Inno Setup 6 script for Asterism
 #define MyAppName "Asterism"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "Umbra"
 #define MyAppExeName "Asterism.exe"
 
