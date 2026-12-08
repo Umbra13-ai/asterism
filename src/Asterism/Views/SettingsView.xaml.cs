@@ -62,6 +62,9 @@ public partial class SettingsView : System.Windows.Controls.UserControl
                     ? "Key file found. Keys set here are stored encrypted for your Windows account."
                     : "The key file was not found. Set the key again or browse to the file.";
 
+            TxtMailPerDay.Text = LimitText(s.EmailLimitPerDay);
+            TxtMailPer5Min.Text = LimitText(s.EmailLimitPer5Min);
+            TxtMailPerMonth.Text = LimitText(s.EmailLimitPerMonth);
             TxtPoll.Text = s.PollIntervalSec.ToString(CultureInfo.InvariantCulture);
             TxtStable.Text = s.StableSeconds.ToString(CultureInfo.InvariantCulture);
             SegOff.IsChecked = s.PopupMode == "off";
@@ -175,6 +178,21 @@ public partial class SettingsView : System.Windows.Controls.UserControl
         var text = ((System.Windows.Controls.TextBox)sender).Text.Trim();
         if (sender == TxtInbox && text != s.AgentMailInbox) { _inboxAutoDetected = false; Save(x => x.AgentMailInbox = text, "Sender inbox saved"); }
         else if (sender == TxtApproval && text != s.ApprovalNote) Save(x => x.ApprovalNote = text, "Approval note saved");
+        else if (sender == TxtMailPerDay && text != LimitText(s.EmailLimitPerDay))
+        {
+            int v = ParseLimit(text);
+            Save(x => x.EmailLimitPerDay = v, "Emails per day saved");
+        }
+        else if (sender == TxtMailPer5Min && text != LimitText(s.EmailLimitPer5Min))
+        {
+            int v = ParseLimit(text);
+            Save(x => x.EmailLimitPer5Min = v, "Emails per 5 minutes saved");
+        }
+        else if (sender == TxtMailPerMonth && text != LimitText(s.EmailLimitPerMonth))
+        {
+            int v = ParseLimit(text);
+            Save(x => x.EmailLimitPerMonth = v, "Emails per month saved");
+        }
         else if (sender == TxtPoll && text != s.PollIntervalSec.ToString(CultureInfo.InvariantCulture))
         {
             int v = int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : 0;
@@ -191,6 +209,15 @@ public partial class SettingsView : System.Windows.Controls.UserControl
             Save(x => x.ApiPort = v, "API port saved");
         }
     }
+
+    /// <summary>An email limit as shown in its box: empty for 0 (no limit).</summary>
+    private static string LimitText(int limit) => limit > 0 ? limit.ToString(CultureInfo.InvariantCulture) : "";
+
+    /// <summary>Empty means no limit (0). Thousands separators are allowed; anything else that does not parse is saved
+    /// as -1, so ConfigStore.Validate refuses it with a clear message.</summary>
+    private static int ParseLimit(string text) =>
+        text.Length == 0 ? 0
+        : int.TryParse(text.Replace(",", "").Replace(" ", ""), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : -1;
 
     // ----- Folders ----------------------------------------------------------------------------
 

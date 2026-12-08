@@ -134,7 +134,7 @@ public sealed class AsterismEngine : IDisposable
         public string Folder { get; set; } = "";
         public string Note { get; set; } = "";
         public NoticePayload Notice { get; set; } = new();
-        /// <summary>"" for a normal alert. "email" or "backup_email" for an email held for the AgentMail hourly
+        /// <summary>"" for a normal alert. "email" or "backup_email" for an email held for an AgentMail sending
         /// limit: only that email is still owed, and it goes out when the account may send again.</summary>
         public string OnlyMethod { get; set; } = "";
     }
@@ -720,7 +720,7 @@ public sealed class AsterismEngine : IDisposable
     private readonly Dictionary<string, double> _emailTipLogged = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Keeps an email the AgentMail hourly limit held back, so it goes out later (combined with anything else held for
+    /// Keeps an email an AgentMail sending limit held back, so it goes out later (combined with anything else held for
     /// that recipient) instead of being lost. Once a day per recipient, logs how batching would avoid the wait.
     /// </summary>
     private void HoldEmail(RecipientConfig recipient, NoticePayload notice, string method)
@@ -734,7 +734,7 @@ public sealed class AsterismEngine : IDisposable
                 RecipientId = recipient.Id,
                 RecipientName = recipient.Name,
                 QueuedAt = now,
-                Note = "email held for the hourly limit",
+                Note = "email held for the AgentMail sending limit",
                 Notice = notice,
                 OnlyMethod = method
             });
@@ -747,18 +747,26 @@ public sealed class AsterismEngine : IDisposable
 
     /// <summary>
     /// The batching advice for a recipient whose email was held. N agents that each batch M minutes send at most
-    /// N * 60 / M emails an hour, so M = 10 * N keeps the account under its limit of 6.
+    /// N * W / M emails in a window of W minutes, so M = W * N / L keeps the account under a limit of L. The tightest
+    /// limit that is set decides M.
     /// </summary>
     public static string EmailLimitTip(RecipientConfig recipient, HubConfig cfg)
     {
         int emailed = Math.Max(1, cfg.Recipients.Count(r => r.Enabled && r.Delivery.Email.Enabled));
-        int minutes = (int)Math.Ceiling(60.0 * emailed / EmailPlugin.MaxPerHour);
+        var tightest = EmailPlugin.Limits(cfg.Settings)
+            .Select(l => (Minutes: (int)Math.Ceiling(l.Seconds / 60.0 * emailed / l.Limit), l.Words))
+            .OrderByDescending(l => l.Minutes)
+            .FirstOrDefault();
+        if (tightest.Words is null)
+            return $"Tip: an email for {recipient.Name} was held because AgentMail refused an email (HTTP 429). No email limits are set in " +
+                   "General Settings; enter your AgentMail plan's limits there, so Asterism holds emails before AgentMail refuses them.";
+        int minutes = Math.Max(1, tightest.Minutes);
         string agents = emailed == 1 ? "1 agent gets" : $"{emailed} agents get";
+        string why = $"Tip: an email for {recipient.Name} was held by an AgentMail sending limit. The limit that matters most here is " +
+                     $"{tightest.Words} for all agents together (General Settings). ";
         if (recipient.Batching.Enabled && recipient.Batching.Minutes >= minutes)
-            return $"Tip: an email for {recipient.Name} was held because the AgentMail account allows {EmailPlugin.MaxPerHour} emails an hour " +
-                   $"for all agents together. {agents} email; turning on Batch alerts for each of them, {minutes} minutes or more, keeps alerts from waiting.";
-        return $"Tip: an email for {recipient.Name} was held because the AgentMail account allows {EmailPlugin.MaxPerHour} emails an hour " +
-               $"for all agents together. Turn on Batch alerts for {recipient.Name} (Recipients page) with {minutes} minutes or more, so alerts go out " +
+            return why + $"{agents} email; turning on Batch alerts for each of them, {minutes} minutes or more, keeps alerts from waiting.";
+        return why + $"Turn on Batch alerts for {recipient.Name} (Recipients page) with {minutes} minutes or more, so alerts go out " +
                $"combined and none have to wait. {agents} email, so {minutes} minutes each keeps the account under the limit.";
     }
 
@@ -951,7 +959,7 @@ public sealed class AsterismEngine : IDisposable
             // Emails held for the AgentMail limit go out together once the account may send again.
             var held = items.Where(i => i.OnlyMethod.Length > 0).ToList();
             items = items.Except(held).ToList();
-            if (held.Count > 0 && EmailPlugin.NextFreeAt() is null)
+            if (held.Count > 0 && EmailPlugin.NextFreeAt(cfg.Settings) is null)
             {
                 var heldNotice = CombineBatch(held);
                 var batchMinutes = held.Max(i => i.Notice.BatchMinutes);
@@ -966,7 +974,7 @@ public sealed class AsterismEngine : IDisposable
                     var heldOutcome = Summarize(new Dictionary<string, DeliveryResult> { [method] = res });
                     rows.Add((SessionWakePlugin.WakeKey(heldNotice) + "|held", heldNotice, heldCtx.Simulate,
                         new Dictionary<string, RecipientAlertOutcome> { [recipient.Name] = heldOutcome },
-                        new List<string> { "held email, sent after the hourly limit" }));
+                        new List<string> { "held email, sent once the AgentMail limit allowed" }));
                     RemovePending(held);
                 }
             }

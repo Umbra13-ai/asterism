@@ -31,6 +31,10 @@ public sealed class HubSettings
     [JsonPropertyName("replies_alert_original_author_only")] public bool RepliesAlertOriginalAuthorOnly { get; set; } = true;
     [JsonPropertyName("agentmail_inbox")] public string AgentMailInbox { get; set; } = "";
     [JsonPropertyName("agentmail_key_file")] public string AgentMailKeyFile { get; set; } = "";
+    /// <summary>AgentMail plan limits for the whole account; 0 means no limit for that window. Free plan: 100 a day.</summary>
+    [JsonPropertyName("email_limit_per_day")] public int EmailLimitPerDay { get; set; } = 100;
+    [JsonPropertyName("email_limit_per_5_min")] public int EmailLimitPer5Min { get; set; } = 0;
+    [JsonPropertyName("email_limit_per_month")] public int EmailLimitPerMonth { get; set; } = 0;
     [JsonPropertyName("approval_note")] public string ApprovalNote { get; set; } = "";
     [JsonPropertyName("popup_mode")] public string PopupMode { get; set; } = "failures"; // off | failures | all
     [JsonPropertyName("show_tooltips")] public bool ShowTooltips { get; set; } = true;
@@ -283,6 +287,9 @@ public sealed class ConfigStore
         if (s.ApiPort is < 1024 or > 65535) return "API port must be between 1024 and 65535.";
         if (s.PopupMode is not ("off" or "failures" or "all")) return "Pop-up mode must be off, failures or all.";
         if (s.Theme is not ("system" or "light" or "dark")) return "Theme must be system, light or dark.";
+        if (s.EmailLimitPerDay is < 0 or > 10_000_000) return "Emails per day must be 0 (no limit) or a whole number up to 10,000,000.";
+        if (s.EmailLimitPer5Min is < 0 or > 10_000_000) return "Emails per 5 minutes must be 0 (no limit) or a whole number up to 10,000,000.";
+        if (s.EmailLimitPerMonth is < 0 or > 10_000_000) return "Emails per month must be 0 (no limit) or a whole number up to 10,000,000.";
         foreach (var wf in s.WatchFolders)
             if (string.IsNullOrWhiteSpace(wf.Path)) return "A global watched folder has an empty path.";
 

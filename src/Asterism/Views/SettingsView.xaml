@@ -84,6 +84,22 @@
                             </StackPanel>
                         </Grid>
                         <TextBlock x:Name="TxtKeyStatus" Style="{StaticResource Desc}" Margin="0,8,0,0"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                            <StackPanel Margin="0,0,24,0">
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Emails per day"/>
+                                <TextBox x:Name="TxtMailPerDay" Width="120" HorizontalAlignment="Left" local:Ui.Placeholder="No limit" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                            </StackPanel>
+                            <StackPanel Margin="0,0,24,0">
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Emails per 5 minutes"/>
+                                <TextBox x:Name="TxtMailPer5Min" Width="120" HorizontalAlignment="Left" local:Ui.Placeholder="No limit" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Emails per month"/>
+                                <TextBox x:Name="TxtMailPerMonth" Width="120" HorizontalAlignment="Left" local:Ui.Placeholder="No limit" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                   Text="Your AgentMail plan's limits, for all agents together. Free: 100/day. Developer: 1,000/day and 100 per 5 minutes. Leave a box empty for no limit."/>
                     </StackPanel>
                 </Border>
 

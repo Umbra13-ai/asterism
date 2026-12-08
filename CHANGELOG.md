@@ -1,5 +1,12 @@
 # What's new in Asterism
 
+## 1.0.2 (December 8, 2026)
+
+### Fixed
+
+- **Email limits now match AgentMail's real plans.** Asterism held emails after 6 in an hour, a limit AgentMail doesn't have. AgentMail's Free plan allows 100 emails a day, and Developer allows 1,000 a day and 100 per 5 minutes, so Asterism was holding emails AgentMail would have sent. The limits are now settings under **Email Sending (AgentMail)** in General Settings: **Emails per day** (100 by default), **Emails per 5 minutes** and **Emails per month** (no limit by default). They are also in `PATCH /api/settings`. If you change plans, change the numbers. Held emails and the log tip now name the limit that was reached.
+- **AgentMail refusals (HTTP 429) wait as long as AgentMail asks.** Asterism now follows the `Retry-After` header instead of always waiting 10 minutes, and waits twice as long for each refusal in a row, up to an hour. The reason AgentMail gives is shown in the log. A refused email still doesn't count as sent.
+
 ## 1.0.1 (December 8, 2026)
 
 ### New

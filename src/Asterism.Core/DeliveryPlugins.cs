@@ -82,7 +82,7 @@ public enum DeliveryOutcome
     Unknown,
     /// <summary>This delivery method does not exist for the recipient's setup.</summary>
     Unsupported,
-    /// <summary>Not sent yet, on purpose: waiting for the AgentMail account's hourly limit. Asterism keeps it queued and sends it later.</summary>
+    /// <summary>Not sent yet, on purpose: waiting for an AgentMail sending limit (per day, per 5 minutes or per month). Asterism keeps it queued and sends it later.</summary>
     Held
 }
 
@@ -307,16 +307,20 @@ public static class AgentMailKey
 public sealed class EmailPlugin : IDeliveryPlugin
 {
     public string Name => "email";
-    /// <summary>AgentMail's limit: emails per hour for the whole account, every recipient together.</summary>
-    public const int MaxPerHour = 6;
-    /// <summary>How long Asterism waits after AgentMail refuses with HTTP 429 (other programs may use the same account).</summary>
-    public const double RefusedPauseSeconds = 600;
+    /// <summary>How long Asterism waits after an HTTP 429 that gives no Retry-After. Repeated refusals double the wait.</summary>
+    public const double RefusedPauseSeconds = 60;
+    /// <summary>The longest wait after repeated HTTP 429 refusals.</summary>
+    public const double MaxRefusedPauseSeconds = 3600;
+    /// <summary>Send times older than this are dropped: the longest limit window (a month, counted as 30 days).</summary>
+    public const double KeepSeconds = 30 * 86400.0;
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
 
     private readonly string _dataDir;
     private readonly Func<double> _clock;
     private static readonly object StateGate = new();
     private double _refusedUntil;
+    private string _refusedWhy = "";
+    private int _refusedInARow;
 
     public EmailPlugin(string dataDir, Func<double>? clock = null)
     {
@@ -324,22 +328,46 @@ public sealed class EmailPlugin : IDeliveryPlugin
         _clock = clock ?? TimeHelper.UnixNow;
     }
 
-    /// <summary>Send times in the last hour, for every recipient together, oldest first.</summary>
-    private static List<double> SentInLastHour(Dictionary<string, List<double>> state, double now) =>
-        state.Values.SelectMany(v => v).Where(t => now - t < 3600.0).OrderBy(t => t).ToList();
-
-    /// <summary>When the AgentMail account may send again, or null when it may send now.</summary>
-    public double? NextFreeAt()
+    /// <summary>
+    /// The AgentMail plan limits that are set, each as (limit, window in seconds, wording). They apply to the whole account,
+    /// every recipient together. Windows are rolling, so a day is any 24 hours and a month is any 30 days.
+    /// </summary>
+    public static IEnumerable<(int Limit, double Seconds, string Words)> Limits(HubSettings s)
     {
-        lock (StateGate) return NextFreeAt(LoadState(), _clock());
+        if (s.EmailLimitPer5Min > 0) yield return (s.EmailLimitPer5Min, 300, $"{s.EmailLimitPer5Min:N0} emails per 5 minutes");
+        if (s.EmailLimitPerDay > 0) yield return (s.EmailLimitPerDay, 86400, $"{s.EmailLimitPerDay:N0} emails a day");
+        if (s.EmailLimitPerMonth > 0) yield return (s.EmailLimitPerMonth, KeepSeconds, $"{s.EmailLimitPerMonth:N0} emails a month");
     }
 
-    private double? NextFreeAt(Dictionary<string, List<double>> state, double now)
+    /// <summary>When the AgentMail account may send again, or null when it may send now.</summary>
+    public double? NextFreeAt(HubSettings settings)
     {
-        var sent = SentInLastHour(state, now);
-        double? free = sent.Count < MaxPerHour ? null : sent[sent.Count - MaxPerHour] + 3600.0;
-        if (_refusedUntil > now && (free is null || _refusedUntil > free)) free = _refusedUntil;
-        return free;
+        lock (StateGate) return Blocked(LoadState(), _clock(), settings)?.At;
+    }
+
+    /// <summary>The time the account may send again and why it may not send now, or null when it may.</summary>
+    private (double At, string Why)? Blocked(Dictionary<string, List<double>> state, double now, HubSettings settings)
+    {
+        var sent = state.Values.SelectMany(v => v).Where(t => now - t < KeepSeconds).OrderBy(t => t).ToList();
+        (double At, string Why)? blocked = null;
+        foreach (var (limit, seconds, words) in Limits(settings))
+        {
+            var inWindow = sent.Where(t => now - t < seconds).ToList();
+            if (inWindow.Count < limit) continue;
+            var at = inWindow[inWindow.Count - limit] + seconds;
+            if (blocked is null || at > blocked.Value.At)
+                blocked = (at, $"the AgentMail account has reached its limit of {words}, for all agents together");
+        }
+        if (_refusedUntil > now && (blocked is null || _refusedUntil > blocked.Value.At))
+            blocked = (_refusedUntil, _refusedWhy);
+        return blocked;
+    }
+
+    /// <summary>How long to wait after an HTTP 429: AgentMail's Retry-After, or a minute, doubled for each refusal in a row.</summary>
+    public static double RefusedPause(double? retryAfterSeconds, int refusedInARow)
+    {
+        double basePause = retryAfterSeconds is > 0 ? retryAfterSeconds.Value : RefusedPauseSeconds;
+        return Math.Min(MaxRefusedPauseSeconds, basePause * Math.Pow(2, Math.Max(0, refusedInARow - 1)));
     }
 
     private string StatePath() => Path.Combine(_dataDir, "email-sent.json");
@@ -354,14 +382,19 @@ public sealed class EmailPlugin : IDeliveryPlugin
         }
         catch (Exception ex) when (ex is JsonException or IOException)
         {
-            // Damaged send-time log: keep it aside; the hourly cap restarts from zero.
+            // Damaged send-time log: keep it aside; the limits restart from zero.
             StateFiles.SetAside(p);
             return new();
         }
     }
 
-    private void SaveState(Dictionary<string, List<double>> state) =>
-        StateFiles.WriteAtomic(StatePath(), JsonSerializer.Serialize(state, new JsonSerializerOptions { WriteIndented = true }));
+    private void SaveState(Dictionary<string, List<double>> state)
+    {
+        var now = _clock();
+        var kept = state.ToDictionary(kv => kv.Key, kv => kv.Value.Where(t => now - t < KeepSeconds).ToList());
+        foreach (var name in kept.Where(kv => kv.Value.Count == 0).Select(kv => kv.Key).ToList()) kept.Remove(name);
+        StateFiles.WriteAtomic(StatePath(), JsonSerializer.Serialize(kept, new JsonSerializerOptions { WriteIndented = true }));
+    }
 
     public void RenameRecipient(string oldName, string newName)
     {
@@ -481,6 +514,22 @@ public sealed class EmailPlugin : IDeliveryPlugin
         }
     }
 
+    /// <summary>AgentMail's own words on which limit a 429 hit (the body's "message"), cleaned and shortened.</summary>
+    private static string RefusalReason(HttpResponseMessage resp)
+    {
+        try
+        {
+            using var reader = new StreamReader(resp.Content.ReadAsStream());
+            using var doc = JsonDocument.Parse(reader.ReadToEnd());
+            if (doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String
+                && SafetyChecks.Scrub(m.GetString() ?? "").Trim() is { Length: > 0 } text)
+                return (text.Length > 200 ? text[..200] + "…" : text).TrimEnd('.') + ".";
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or InvalidOperationException) { }
+        return "a sending limit was reached.";
+    }
+
     public DeliveryResult Deliver(RecipientConfig recipient, NoticePayload notice, DeliveryContext ctx)
     {
         var settings = ctx.Settings;
@@ -497,16 +546,13 @@ public sealed class EmailPlugin : IDeliveryPlugin
         {
             var now = _clock();
             var state = LoadState();
-            var recent = (state.TryGetValue(recipient.Name, out var list) ? list : [])
-                .Where(t => now - t < 3600.0).ToList();
+            var recent = state.TryGetValue(recipient.Name, out var list) ? list : [];
 
-            // One limit for the whole account. Test emails count too: AgentMail counts them.
-            if (NextFreeAt(state, now) is { } freeAt)
+            // The limits are for the whole account. Test emails count too: AgentMail counts them.
+            if (Blocked(state, now, settings) is { } blocked)
             {
-                var when = TimeHelper.FormatShortTime(freeAt);
-                var why = _refusedUntil > now
-                    ? "AgentMail refused the last email (HTTP 429): the account is over its hourly limit"
-                    : $"the AgentMail account has sent {MaxPerHour} emails in the last hour, its limit for all agents together";
+                var when = TimeHelper.FormatShortTime(blocked.At);
+                var why = blocked.Why;
                 return notice.IsTest
                     ? DeliveryResult.Fail($"Not sent: {why}. Try the test again after {when}.")
                     : DeliveryResult.Held($"Held: {why}. Asterism sends it after {when}, combined with anything else waiting.");
@@ -551,14 +597,20 @@ public sealed class EmailPlugin : IDeliveryPlugin
                     {
                         401 or 403 => "AgentMail rejected the API key (HTTP " + code + "). Check your key in General Settings → Set API key…",
                         404 => $"Sender inbox '{inbox}' was not found under this AgentMail API key (HTTP 404). Check 'AgentMail sender inbox' in General Settings.",
-                        429 => "AgentMail refused the email (HTTP 429): the account is over its hourly limit.",
+                        429 => "AgentMail refused the email (HTTP 429): " + RefusalReason(resp),
                         >= 500 => $"AgentMail server error (HTTP {code}). Asterism will retry automatically.",
                         _ => $"AgentMail refused the request (HTTP {code})."
                     };
                     if (code == 429)
                     {
-                        // Wait instead of retrying at once: the limit is hourly and may include other programs' emails.
-                        _refusedUntil = now + RefusedPauseSeconds;
+                        // Not counted as sent. Wait as long as AgentMail asks, and longer for each refusal in a row,
+                        // since another program may be using the same account.
+                        _refusedInARow++;
+                        var retryAfter = resp.Headers.RetryAfter is { } ra
+                            ? ra.Delta?.TotalSeconds ?? (ra.Date is { } d ? (d - DateTimeOffset.UtcNow).TotalSeconds : null)
+                            : null;
+                        _refusedUntil = now + RefusedPause(retryAfter, _refusedInARow);
+                        _refusedWhy = friendly.TrimEnd('.');
                         return notice.IsTest
                             ? DeliveryResult.Fail(friendly + " Try the test again later.")
                             : DeliveryResult.Held($"Held: {friendly} Asterism tries again after {TimeHelper.FormatShortTime(_refusedUntil)}, combined with anything else waiting.");
@@ -577,6 +629,7 @@ public sealed class EmailPlugin : IDeliveryPlugin
             }
 
             var detail = $"Email sent to {toAddr} from {inbox}.";
+            _refusedInARow = 0;
             recent.Add(now);
             state[recipient.Name] = recent;
             try { SaveState(state); }

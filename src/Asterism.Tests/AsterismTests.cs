@@ -981,39 +981,109 @@ public sealed class AsterismTests : IDisposable
         Assert.Empty(_engine.GetStatusSnapshot().Warnings);
     }
 
+    private (EmailPlugin Plugin, Func<string, RecipientConfig> Rec, NoticePayload Notice) EmailSetup()
+    {
+        var dir = Path.Combine(_root, "email-state");
+        Directory.CreateDirectory(dir);
+        return (new EmailPlugin(dir, _clock.Read),
+            name => ConfigStore.MakeRecipient(name, provider: "Email client", emailEnabled: true, emailAddress: $"{name}@example.test"),
+            new NoticePayload { Title = "Plan", SourceFileName = "plan.md" });
+    }
+
     [Fact]
     public void EmailLimit_IsForTheWholeAccount_AndHoldsInsteadOfFailing()
     {
-        var plugin = new EmailPlugin(Path.Combine(_root, "email-state"), _clock.Read);
-        Directory.CreateDirectory(Path.Combine(_root, "email-state"));
-        var ctx = new DeliveryContext(_engine.Config.Data.Settings, Simulate: true);
-        RecipientConfig Rec(string name) => ConfigStore.MakeRecipient(name, provider: "Email client", emailEnabled: true, emailAddress: $"{name}@example.test");
-        var notice = new NoticePayload { Title = "Plan", SourceFileName = "plan.md" };
+        var (plugin, Rec, notice) = EmailSetup();
+        var settings = new HubSettings { EmailLimitPerDay = 6 };
+        var ctx = new DeliveryContext(settings, Simulate: true);
         var start = _clock.Now;
 
         for (int i = 0; i < 3; i++) Assert.Equal(DeliveryOutcome.Simulated, plugin.Deliver(Rec("A"), notice, ctx).Outcome);
+        _clock.Advance(7200); // older than an hour still counts toward the day
         for (int i = 0; i < 3; i++) Assert.Equal(DeliveryOutcome.Simulated, plugin.Deliver(Rec("B"), notice, ctx).Outcome);
 
         // Two recipients, six emails: the seventh waits, whoever it is for. A test email is refused, not held.
         var held = plugin.Deliver(Rec("C"), notice, ctx);
         Assert.Equal(DeliveryOutcome.Held, held.Outcome);
         Assert.True(held.Ok);
-        Assert.Contains("for all agents together", held.Detail);
+        Assert.Contains("its limit of 6 emails a day, for all agents together", held.Detail);
         var test = plugin.Deliver(Rec("C"), new NoticePayload { Title = "t", IsTest = true }, ctx);
         Assert.Equal(DeliveryOutcome.Failed, test.Outcome);
         Assert.Contains("Try the test again", test.Detail);
-        Assert.Equal(start + 3600, plugin.NextFreeAt());
+        Assert.Equal(start + 86400, plugin.NextFreeAt(settings));
 
-        _clock.Advance(3601);
-        Assert.Null(plugin.NextFreeAt());
+        // The send times survive a restart.
+        var (again, _, _) = EmailSetup();
+        Assert.Equal(start + 86400, again.NextFreeAt(settings));
+
+        // Raising the limit (a plan upgrade) frees the account at once.
+        Assert.Null(plugin.NextFreeAt(new HubSettings { EmailLimitPerDay = 1000, EmailLimitPer5Min = 100 }));
+
+        _clock.Advance(86400 - 7200 + 1);
+        Assert.Null(plugin.NextFreeAt(settings));
         Assert.Equal(DeliveryOutcome.Simulated, plugin.Deliver(Rec("C"), notice, ctx).Outcome);
+    }
+
+    [Fact]
+    public void EmailLimit_FiveMinuteAndMonthWindows()
+    {
+        var (plugin, Rec, notice) = EmailSetup();
+
+        // Developer-style: a 5-minute cap under a large daily one.
+        var dev = new HubSettings { EmailLimitPerDay = 1000, EmailLimitPer5Min = 2 };
+        var ctx = new DeliveryContext(dev, Simulate: true);
+        plugin.Deliver(Rec("A"), notice, ctx);
+        plugin.Deliver(Rec("B"), notice, ctx);
+        var held = plugin.Deliver(Rec("A"), notice, ctx);
+        Assert.Equal(DeliveryOutcome.Held, held.Outcome);
+        Assert.Contains("2 emails per 5 minutes", held.Detail);
+        _clock.Advance(301);
+        Assert.Equal(DeliveryOutcome.Simulated, plugin.Deliver(Rec("A"), notice, ctx).Outcome);
+
+        // A month is any 30 days; sends a day apart still add up.
+        var monthly = new HubSettings { EmailLimitPerDay = 0, EmailLimitPerMonth = 4 };
+        var monthStart = _clock.Now;
+        ctx = new DeliveryContext(monthly, Simulate: true);
+        _clock.Advance(86400);
+        Assert.Equal(DeliveryOutcome.Simulated, plugin.Deliver(Rec("A"), notice, ctx).Outcome);
+        held = plugin.Deliver(Rec("A"), notice, ctx);
+        Assert.Equal(DeliveryOutcome.Held, held.Outcome);
+        Assert.Contains("4 emails a month", held.Detail);
+        Assert.Equal(monthStart - 301 + EmailPlugin.KeepSeconds, plugin.NextFreeAt(monthly)); // the oldest of the four drops out
+
+        // No limits at all: nothing is held.
+        Assert.Null(plugin.NextFreeAt(new HubSettings { EmailLimitPerDay = 0 }));
+    }
+
+    [Fact]
+    public void EmailRefusal_WaitsAsLongAsAgentMailAsks_AndLongerEachTime()
+    {
+        Assert.Equal(60, EmailPlugin.RefusedPause(null, 1));
+        Assert.Equal(1, EmailPlugin.RefusedPause(1, 1));
+        Assert.Equal(4, EmailPlugin.RefusedPause(1, 3));
+        Assert.Equal(120, EmailPlugin.RefusedPause(null, 2));
+        Assert.Equal(3600, EmailPlugin.RefusedPause(null, 12));
+    }
+
+    [Fact]
+    public void EmailLimits_AreSettings_CheckedOnSave()
+    {
+        var cfg = _engine.Config.Data;
+        Assert.Equal(100, cfg.Settings.EmailLimitPerDay);
+        Assert.Equal(0, cfg.Settings.EmailLimitPer5Min);
+        Assert.Equal(0, cfg.Settings.EmailLimitPerMonth);
+        cfg.Settings.EmailLimitPer5Min = -1;
+        Assert.Contains("Emails per 5 minutes", ConfigStore.Validate(cfg));
+        cfg.Settings.EmailLimitPer5Min = 0;
+        Assert.Null(ConfigStore.Validate(cfg));
     }
 
     [Fact]
     public void HeldEmails_GoOutLater_WithABatchingTip()
     {
         // Every test recipient gets email. Each file from Bram emails Ada, Cleo and Dov, so three files found in
-        // three separate checks make nine emails; the last three wait for the account's hour.
+        // three separate checks make nine emails; with a limit of 6 a day, the last three wait.
+        Edit(c => c.Settings.EmailLimitPerDay = 6);
         foreach (var w in new[] { "one", "two", "three" })
         {
             WriteFeedback(_brainstorming, $"2026-12-07 Bram - BRAINSTORM {w}.md", $"Status: Open\n# {w}\n");
@@ -1027,15 +1097,16 @@ public sealed class AsterismTests : IDisposable
         Assert.Equal(3, Names.Sum(n => _engine.PendingCount(n)));
 
         var log = File.ReadAllText(Path.Combine(_dataDir, HubLog.LogFileName), Encoding.UTF8);
-        Assert.Contains("allows 6 emails an hour for all agents together", log);
-        Assert.Contains("4 agents get email, so 40 minutes each keeps the account under the limit", log);
+        Assert.Contains("its limit of 6 emails a day, for all agents together", log);
+        Assert.Contains("The limit that matters most here is 6 emails a day for all agents together", log);
+        Assert.Contains("4 agents get email, so 960 minutes each keeps the account under the limit", log);
 
-        // Still within the hour: nothing more goes out.
+        // Still within the day: nothing more goes out.
         _clock.Advance(600);
         _engine.PollOnce();
         Assert.Equal(3, Names.Sum(n => _engine.PendingCount(n)));
 
-        _clock.Advance(3001);
+        _clock.Advance(86400 - 600 + 1);
         _engine.PollOnce();
         Assert.Equal(0, Names.Sum(n => _engine.PendingCount(n)));
         var sentLater = _engine.GetStatusSnapshot().RecentAlerts.Where(a => a.Note.Contains("held email")).ToList();
@@ -1044,14 +1115,27 @@ public sealed class AsterismTests : IDisposable
     }
 
     [Fact]
-    public void EmailLimitTip_SuggestsTenMinutesPerEmailedAgent()
+    public void EmailLimitTip_FitsTheTightestLimit()
     {
+        // Free plan, 100 a day: 1440 * 4 / 100 = 57.6 minutes for four emailed agents.
         var cfg = _engine.Config.Data;
-        Assert.Contains("Turn on Batch alerts for Ada (Recipients page) with 40 minutes or more", AsterismEngine.EmailLimitTip(R(cfg, "Ada"), cfg));
-        Edit(c => { foreach (var n in new[] { "Bram", "Cleo", "Dov" }) R(c, n).Delivery.Email.Enabled = false; });
+        Assert.Contains("Turn on Batch alerts for Ada (Recipients page) with 58 minutes or more", AsterismEngine.EmailLimitTip(R(cfg, "Ada"), cfg));
+        Assert.Contains("100 emails a day", AsterismEngine.EmailLimitTip(R(cfg, "Ada"), cfg));
+
+        // Developer plan: the day (5.76 minutes) is tighter than the 5 minutes (0.2 minutes).
+        Edit(c => { c.Settings.EmailLimitPerDay = 1000; c.Settings.EmailLimitPer5Min = 100; });
         cfg = _engine.Config.Data;
-        Assert.Contains("with 10 minutes or more", AsterismEngine.EmailLimitTip(R(cfg, "Ada"), cfg));
+        Assert.Contains("1,000 emails a day", AsterismEngine.EmailLimitTip(R(cfg, "Ada"), cfg));
+        Assert.Contains("with 6 minutes or more", AsterismEngine.EmailLimitTip(R(cfg, "Ada"), cfg));
+
+        Edit(c => { c.Settings.EmailLimitPerDay = 100; c.Settings.EmailLimitPer5Min = 0; foreach (var n in new[] { "Bram", "Cleo", "Dov" }) R(c, n).Delivery.Email.Enabled = false; });
+        cfg = _engine.Config.Data;
+        Assert.Contains("with 15 minutes or more", AsterismEngine.EmailLimitTip(R(cfg, "Ada"), cfg));
         Assert.Contains("1 agent gets email", AsterismEngine.EmailLimitTip(R(cfg, "Ada"), cfg));
+
+        Edit(c => c.Settings.EmailLimitPerDay = 0);
+        cfg = _engine.Config.Data;
+        Assert.Contains("No email limits are set", AsterismEngine.EmailLimitTip(R(cfg, "Ada"), cfg));
     }
 
     [Fact]
@@ -1185,6 +1269,15 @@ public sealed class AsterismTests : IDisposable
             (await http.SendAsync(Req(HttpMethod.Patch, "/api/settings", "{\"paused\":\"yes\"}"))).StatusCode);
         Assert.False(_engine.Config.Data.Settings.Paused);
         Assert.Equal(7, _engine.Config.Data.Settings.PollIntervalSec);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await http.SendAsync(Req(HttpMethod.Patch, "/api/settings", "{\"email_limit_per_day\":-5}"))).StatusCode);
+
+        // The email limits change on their own, without touching anything else.
+        Assert.Equal(HttpStatusCode.OK,
+            (await http.SendAsync(Req(HttpMethod.Patch, "/api/settings", "{\"email_limit_per_day\":1000,\"email_limit_per_5_min\":100}"))).StatusCode);
+        Assert.Equal(1000, _engine.Config.Data.Settings.EmailLimitPerDay);
+        Assert.Equal(100, _engine.Config.Data.Settings.EmailLimitPer5Min);
+        Assert.Equal(0, _engine.Config.Data.Settings.EmailLimitPerMonth);
 
         Assert.Equal(HttpStatusCode.OK, (await http.SendAsync(Req(HttpMethod.Delete, "/api/recipients/ApiAgent"))).StatusCode);
         Assert.Null(_engine.Config.GetRecipient("ApiAgent"));

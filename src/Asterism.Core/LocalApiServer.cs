@@ -48,7 +48,8 @@ public sealed class LocalApiServer : IDisposable
     private static readonly string[] SettingsKeys =
     [
         "paused", "poll_interval_sec", "stable_seconds", "replies_alert_original_author_only",
-        "popup_mode", "show_tooltips", "theme", "minimize_to_tray", "heartbeats_root", "watch_folders", "approval_note"
+        "popup_mode", "show_tooltips", "theme", "minimize_to_tray", "heartbeats_root", "watch_folders", "approval_note",
+        "email_limit_per_day", "email_limit_per_5_min", "email_limit_per_month"
     ];
 
     private readonly AsterismEngine _engine;
@@ -517,6 +518,9 @@ public sealed class LocalApiServer : IDisposable
         if (OptionalBool(root, "minimize_to_tray") is { } tray) s.MinimizeToTray = tray;
         if (OptionalString(root, "heartbeats_root") is { } hbRoot) s.HeartbeatsRoot = hbRoot.Trim();
         if (OptionalString(root, "approval_note") is { } note) s.ApprovalNote = note.Trim();
+        if (OptionalInt(root, "email_limit_per_day") is { } perDay) s.EmailLimitPerDay = perDay;
+        if (OptionalInt(root, "email_limit_per_5_min") is { } per5) s.EmailLimitPer5Min = per5;
+        if (OptionalInt(root, "email_limit_per_month") is { } perMonth) s.EmailLimitPerMonth = perMonth;
         if (root.TryGetProperty("watch_folders", out var wf) && wf.ValueKind != JsonValueKind.Null)
         {
             if (wf.ValueKind != JsonValueKind.Array) throw new RequestError(400, "invalid_field", "'watch_folders' must be a list.");
