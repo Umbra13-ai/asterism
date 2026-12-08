@@ -8,7 +8,7 @@ public partial class AboutWindow : Window
 {
     // Shown only once the repository is public, so the dialog never links to a page that returns 404.
     // Set to "https://github.com/Umbra13-ai/asterism" when the repository goes public.
-    private static readonly string? SourceUrl = null;
+    private static readonly string? SourceUrl = "https://github.com/Umbra13-ai/asterism";
 
     public AboutWindow()
     {
