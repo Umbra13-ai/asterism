@@ -81,12 +81,14 @@ public enum DeliveryOutcome
     /// <summary>May or may not have been delivered (timeout after the request went out). Never retried automatically.</summary>
     Unknown,
     /// <summary>This delivery method does not exist for the recipient's setup.</summary>
-    Unsupported
+    Unsupported,
+    /// <summary>Not sent yet, on purpose: waiting for the AgentMail account's hourly limit. Asterism keeps it queued and sends it later.</summary>
+    Held
 }
 
 public sealed record DeliveryResult(DeliveryOutcome Outcome, string Detail, bool Retryable = false, string WrittenFile = "")
 {
-    public bool Ok => Outcome is DeliveryOutcome.Delivered or DeliveryOutcome.Simulated or DeliveryOutcome.Skipped;
+    public bool Ok => Outcome is DeliveryOutcome.Delivered or DeliveryOutcome.Simulated or DeliveryOutcome.Skipped or DeliveryOutcome.Held;
     public bool Skipped => Outcome == DeliveryOutcome.Skipped;
     public string Status => Outcome.ToString().ToLowerInvariant();
 
@@ -96,6 +98,7 @@ public sealed record DeliveryResult(DeliveryOutcome Outcome, string Detail, bool
     public static DeliveryResult Fail(string detail, bool retryable = false) => new(DeliveryOutcome.Failed, detail, retryable);
     public static DeliveryResult Unknown(string detail) => new(DeliveryOutcome.Unknown, detail);
     public static DeliveryResult Unsupported(string detail) => new(DeliveryOutcome.Unsupported, detail);
+    public static DeliveryResult Held(string detail) => new(DeliveryOutcome.Held, detail);
 }
 
 /// <summary>Everything a delivery needs that is decided once per send, so no shared setting is changed mid-send.</summary>
@@ -304,15 +307,39 @@ public static class AgentMailKey
 public sealed class EmailPlugin : IDeliveryPlugin
 {
     public string Name => "email";
+    /// <summary>AgentMail's limit: emails per hour for the whole account, every recipient together.</summary>
     public const int MaxPerHour = 6;
+    /// <summary>How long Asterism waits after AgentMail refuses with HTTP 429 (other programs may use the same account).</summary>
+    public const double RefusedPauseSeconds = 600;
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
 
     private readonly string _dataDir;
+    private readonly Func<double> _clock;
     private static readonly object StateGate = new();
+    private double _refusedUntil;
 
-    public EmailPlugin(string dataDir)
+    public EmailPlugin(string dataDir, Func<double>? clock = null)
     {
         _dataDir = dataDir;
+        _clock = clock ?? TimeHelper.UnixNow;
+    }
+
+    /// <summary>Send times in the last hour, for every recipient together, oldest first.</summary>
+    private static List<double> SentInLastHour(Dictionary<string, List<double>> state, double now) =>
+        state.Values.SelectMany(v => v).Where(t => now - t < 3600.0).OrderBy(t => t).ToList();
+
+    /// <summary>When the AgentMail account may send again, or null when it may send now.</summary>
+    public double? NextFreeAt()
+    {
+        lock (StateGate) return NextFreeAt(LoadState(), _clock());
+    }
+
+    private double? NextFreeAt(Dictionary<string, List<double>> state, double now)
+    {
+        var sent = SentInLastHour(state, now);
+        double? free = sent.Count < MaxPerHour ? null : sent[sent.Count - MaxPerHour] + 3600.0;
+        if (_refusedUntil > now && (free is null || _refusedUntil > free)) free = _refusedUntil;
+        return free;
     }
 
     private string StatePath() => Path.Combine(_dataDir, "email-sent.json");
@@ -459,25 +486,39 @@ public sealed class EmailPlugin : IDeliveryPlugin
         var settings = ctx.Settings;
         var toAddr = (recipient.Delivery.Email.Address ?? "").Trim();
 
-        if (ctx.Simulate)
-            return DeliveryResult.Simulated($"[simulated] Would email {(string.IsNullOrEmpty(toAddr) ? "(no address set)" : toAddr)} about {SafetyChecks.Scrub(notice.Title)}.");
-
-        if (string.IsNullOrEmpty(toAddr))
+        if (!ctx.Simulate && string.IsNullOrEmpty(toAddr))
             return DeliveryResult.Fail("No email address is entered for this recipient.");
 
         var inbox = (settings.AgentMailInbox ?? "").Trim();
-        if (string.IsNullOrEmpty(inbox))
+        if (!ctx.Simulate && string.IsNullOrEmpty(inbox))
             return DeliveryResult.Fail("No AgentMail sender inbox is set. Enter it in General Settings.");
 
         lock (StateGate)
         {
-            var now = TimeHelper.UnixNow();
+            var now = _clock();
             var state = LoadState();
             var recent = (state.TryGetValue(recipient.Name, out var list) ? list : [])
                 .Where(t => now - t < 3600.0).ToList();
 
-            if (!notice.IsTest && recent.Count >= MaxPerHour)
-                return DeliveryResult.Fail($"Hourly email limit reached ({MaxPerHour} emails/hour for {recipient.Name}).");
+            // One limit for the whole account. Test emails count too: AgentMail counts them.
+            if (NextFreeAt(state, now) is { } freeAt)
+            {
+                var when = TimeHelper.FormatShortTime(freeAt);
+                var why = _refusedUntil > now
+                    ? "AgentMail refused the last email (HTTP 429): the account is over its hourly limit"
+                    : $"the AgentMail account has sent {MaxPerHour} emails in the last hour, its limit for all agents together";
+                return notice.IsTest
+                    ? DeliveryResult.Fail($"Not sent: {why}. Try the test again after {when}.")
+                    : DeliveryResult.Held($"Held: {why}. Asterism sends it after {when}, combined with anything else waiting.");
+            }
+
+            if (ctx.Simulate)
+            {
+                recent.Add(now);
+                state[recipient.Name] = recent;
+                SaveState(state);
+                return DeliveryResult.Simulated($"[simulated] Would email {(string.IsNullOrEmpty(toAddr) ? "(no address set)" : toAddr)} about {SafetyChecks.Scrub(notice.Title)}.");
+            }
 
             var keyFile = (settings.AgentMailKeyFile ?? "").Trim();
             if (string.IsNullOrEmpty(keyFile) || !File.Exists(keyFile))
@@ -510,11 +551,19 @@ public sealed class EmailPlugin : IDeliveryPlugin
                     {
                         401 or 403 => "AgentMail rejected the API key (HTTP " + code + "). Check your key in General Settings → Set API key…",
                         404 => $"Sender inbox '{inbox}' was not found under this AgentMail API key (HTTP 404). Check 'AgentMail sender inbox' in General Settings.",
-                        429 => "AgentMail rate limit exceeded (HTTP 429). Asterism will retry automatically.",
+                        429 => "AgentMail refused the email (HTTP 429): the account is over its hourly limit.",
                         >= 500 => $"AgentMail server error (HTTP {code}). Asterism will retry automatically.",
                         _ => $"AgentMail refused the request (HTTP {code})."
                     };
-                    return DeliveryResult.Fail(friendly, retryable: code >= 500 || code == 429);
+                    if (code == 429)
+                    {
+                        // Wait instead of retrying at once: the limit is hourly and may include other programs' emails.
+                        _refusedUntil = now + RefusedPauseSeconds;
+                        return notice.IsTest
+                            ? DeliveryResult.Fail(friendly + " Try the test again later.")
+                            : DeliveryResult.Held($"Held: {friendly} Asterism tries again after {TimeHelper.FormatShortTime(_refusedUntil)}, combined with anything else waiting.");
+                    }
+                    return DeliveryResult.Fail(friendly, retryable: code >= 500);
                 }
             }
             catch (HttpRequestException)
@@ -528,15 +577,12 @@ public sealed class EmailPlugin : IDeliveryPlugin
             }
 
             var detail = $"Email sent to {toAddr} from {inbox}.";
-            if (!notice.IsTest)
+            recent.Add(now);
+            state[recipient.Name] = recent;
+            try { SaveState(state); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                recent.Add(now);
-                state[recipient.Name] = recent;
-                try { SaveState(state); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    detail += $" (Could not record the send time: {ex.GetType().Name}.)";
-                }
+                detail += $" (Could not record the send time: {ex.GetType().Name}.)";
             }
             return DeliveryResult.Delivered(detail);
         }

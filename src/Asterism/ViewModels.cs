@@ -136,7 +136,7 @@ public static class Rows
     private static string OutcomeKind(RecipientAlertOutcome o) => !o.Ok ? "danger" : o.Outcome switch
     {
         "simulated" => "muted",
-        "skipped" => "paused",
+        "skipped" or "held" => "paused",
         _ => "ok"
     };
 
@@ -148,6 +148,7 @@ public static class Rows
         else if (r.AnyFailed) { status = "FAILED"; kind = "danger"; shortStatus = "FAILED"; }
         else if (outcomes.Count > 0 && outcomes.All(o => o.Value.Outcome == "simulated")) { status = "SIMULATED"; kind = "muted"; shortStatus = "SIMULATED"; }
         else if (outcomes.Count > 0 && outcomes.All(o => o.Value.Outcome == "skipped")) { status = "SKIPPED"; kind = "paused"; shortStatus = "SKIPPED"; }
+        else if (outcomes.Any(o => o.Value.Outcome == "held")) { status = "HELD"; kind = "paused"; shortStatus = "HELD"; }
         else { status = "DELIVERED"; kind = "ok"; shortStatus = "OK"; }
 
         string detail;

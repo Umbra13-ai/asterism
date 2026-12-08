@@ -134,6 +134,9 @@ public sealed class AsterismEngine : IDisposable
         public string Folder { get; set; } = "";
         public string Note { get; set; } = "";
         public NoticePayload Notice { get; set; } = new();
+        /// <summary>"" for a normal alert. "email" or "backup_email" for an email held for the AgentMail hourly
+        /// limit: only that email is still owed, and it goes out when the account may send again.</summary>
+        public string OnlyMethod { get; set; } = "";
     }
 
     public string DataDir { get; }
@@ -201,7 +204,7 @@ public sealed class AsterismEngine : IDisposable
         Log = new HubLog(DataDir);
         Config = new ConfigStore(DataDir);
         BoxPlugin = new BoxFilePlugin(DataDir);
-        EmailPlugin = new EmailPlugin(DataDir);
+        EmailPlugin = new EmailPlugin(DataDir, _clock);
         WakePlugin = new SessionWakePlugin(DataDir);
 
         _warnings = LoadState("warnings.json", new List<HubWarning>(), out _);
@@ -670,7 +673,7 @@ public sealed class AsterismEngine : IDisposable
 
     private void LogDelivery(string method, RecipientConfig recipient, NoticePayload notice, DeliveryResult res)
     {
-        Log.Write(res.Ok ? "ALERT" : "ERROR",
+        Log.Write(res.Outcome == DeliveryOutcome.Held ? "WARN" : res.Ok ? "ALERT" : "ERROR",
             $"{method} -> {recipient.Name} | {notice.SourceFileName} | {res.Status}: {res.Detail}",
             notice.SourceFileName, recipient.Name, method, res.Ok);
     }
@@ -705,10 +708,58 @@ public sealed class AsterismEngine : IDisposable
             LogDelivery("email", recipient, notice, res);
         }
 
+        foreach (var (method, res) in results)
+            if (res.Outcome == DeliveryOutcome.Held) HoldEmail(recipient, notice, method);
+
         if (results.Count == 0)
             Log.Write("ERROR", $"{recipient.Name} has no delivery method turned on; {notice.SourceFileName} was not delivered.",
                 notice.SourceFileName, recipient.Name, null, false);
         return results;
+    }
+
+    private readonly Dictionary<string, double> _emailTipLogged = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Keeps an email the AgentMail hourly limit held back, so it goes out later (combined with anything else held for
+    /// that recipient) instead of being lost. Once a day per recipient, logs how batching would avoid the wait.
+    /// </summary>
+    private void HoldEmail(RecipientConfig recipient, NoticePayload notice, string method)
+    {
+        var now = _clock();
+        lock (_sync)
+        {
+            _pending.Add(new PendingItem
+            {
+                Id = Guid.NewGuid().ToString("N")[..12],
+                RecipientId = recipient.Id,
+                RecipientName = recipient.Name,
+                QueuedAt = now,
+                Note = "email held for the hourly limit",
+                Notice = notice,
+                OnlyMethod = method
+            });
+            SaveState("pending.json", _pending);
+        }
+        if (_emailTipLogged.TryGetValue(recipient.Name, out var last) && now - last < 86400) return;
+        _emailTipLogged[recipient.Name] = now;
+        Log.Write("INFO", EmailLimitTip(recipient, Config.Data), notice.SourceFileName, recipient.Name);
+    }
+
+    /// <summary>
+    /// The batching advice for a recipient whose email was held. N agents that each batch M minutes send at most
+    /// N * 60 / M emails an hour, so M = 10 * N keeps the account under its limit of 6.
+    /// </summary>
+    public static string EmailLimitTip(RecipientConfig recipient, HubConfig cfg)
+    {
+        int emailed = Math.Max(1, cfg.Recipients.Count(r => r.Enabled && r.Delivery.Email.Enabled));
+        int minutes = (int)Math.Ceiling(60.0 * emailed / EmailPlugin.MaxPerHour);
+        string agents = emailed == 1 ? "1 agent gets" : $"{emailed} agents get";
+        if (recipient.Batching.Enabled && recipient.Batching.Minutes >= minutes)
+            return $"Tip: an email for {recipient.Name} was held because the AgentMail account allows {EmailPlugin.MaxPerHour} emails an hour " +
+                   $"for all agents together. {agents} email; turning on Batch alerts for each of them, {minutes} minutes or more, keeps alerts from waiting.";
+        return $"Tip: an email for {recipient.Name} was held because the AgentMail account allows {EmailPlugin.MaxPerHour} emails an hour " +
+               $"for all agents together. Turn on Batch alerts for {recipient.Name} (Recipients page) with {minutes} minutes or more, so alerts go out " +
+               $"combined and none have to wait. {agents} email, so {minutes} minutes each keeps the account under the limit.";
     }
 
     private static RecipientAlertOutcome Summarize(Dictionary<string, DeliveryResult> methods)
@@ -723,7 +774,8 @@ public sealed class AsterismEngine : IDisposable
             : methods.Values.ToList();
         var bad = counted.FirstOrDefault(r => !r.Ok);
         if (bad is not null) return new RecipientAlertOutcome { Ok = false, Outcome = bad.Status, Detail = detail, Methods = tried };
-        var outcome = counted.Any(r => r.Outcome == DeliveryOutcome.Delivered) ? "delivered"
+        var outcome = counted.Any(r => r.Outcome == DeliveryOutcome.Held) ? "held"
+            : counted.Any(r => r.Outcome == DeliveryOutcome.Delivered) ? "delivered"
             : counted.Any(r => r.Outcome == DeliveryOutcome.Simulated) ? "simulated"
             : "skipped";
         return new RecipientAlertOutcome { Ok = true, Outcome = outcome, Detail = detail, Methods = tried };
@@ -884,7 +936,9 @@ public sealed class AsterismEngine : IDisposable
                 ?? cfg.Recipients.FirstOrDefault(r => string.IsNullOrEmpty(first.RecipientId) && r.Name.Equals(first.RecipientName, StringComparison.OrdinalIgnoreCase));
 
             var dropped = items.Where(i => recipient is null || !recipient.Enabled
-                || (!string.IsNullOrEmpty(i.Folder) && !recipient.WatchesFolder(i.Folder, cfg.Settings.FeedbackRoot))).ToList();
+                || (!string.IsNullOrEmpty(i.Folder) && !recipient.WatchesFolder(i.Folder, cfg.Settings.FeedbackRoot))
+                || (i.OnlyMethod == "email" && !recipient.Delivery.Email.Enabled)
+                || (i.OnlyMethod == "backup_email" && !recipient.Delivery.SessionWake.BackupEmailOnFailure)).ToList();
             if (dropped.Count > 0)
             {
                 RemovePending(dropped);
@@ -893,6 +947,30 @@ public sealed class AsterismEngine : IDisposable
             }
             if (recipient is null || items.Count == 0) continue;
             if (TimeHelper.InQuietHours(recipient.QuietHours, now)) continue;
+
+            // Emails held for the AgentMail limit go out together once the account may send again.
+            var held = items.Where(i => i.OnlyMethod.Length > 0).ToList();
+            items = items.Except(held).ToList();
+            if (held.Count > 0 && EmailPlugin.NextFreeAt() is null)
+            {
+                var heldNotice = CombineBatch(held);
+                var batchMinutes = held.Max(i => i.Notice.BatchMinutes);
+                if (batchMinutes > 0 && heldNotice.BatchMinutes == 0) heldNotice = heldNotice.WithBatchMinutes(batchMinutes);
+                var method = held.Any(i => i.OnlyMethod == "email") ? "email" : "backup_email";
+                var heldCtx = new DeliveryContext(cfg.Settings, Simulate, cancel);
+                var res = DeliveryRetry.Run(EmailPlugin, recipient, heldNotice, heldCtx, _retryBackoffMs);
+                if (res.Outcome != DeliveryOutcome.Held) // still held: the items simply stay queued
+                {
+                    RecordMethodResult(recipient.Name, method, res);
+                    LogDelivery(method, recipient, heldNotice, res);
+                    var heldOutcome = Summarize(new Dictionary<string, DeliveryResult> { [method] = res });
+                    rows.Add((SessionWakePlugin.WakeKey(heldNotice) + "|held", heldNotice, heldCtx.Simulate,
+                        new Dictionary<string, RecipientAlertOutcome> { [recipient.Name] = heldOutcome },
+                        new List<string> { "held email, sent after the hourly limit" }));
+                    RemovePending(held);
+                }
+            }
+            if (items.Count == 0) continue;
 
             var batchWindow = Math.Max(1, recipient.Batching.Minutes) * 60.0;
             var batchItems = items.Where(i => i.Batch).ToList();

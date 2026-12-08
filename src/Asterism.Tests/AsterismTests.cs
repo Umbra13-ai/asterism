@@ -982,6 +982,79 @@ public sealed class AsterismTests : IDisposable
     }
 
     [Fact]
+    public void EmailLimit_IsForTheWholeAccount_AndHoldsInsteadOfFailing()
+    {
+        var plugin = new EmailPlugin(Path.Combine(_root, "email-state"), _clock.Read);
+        Directory.CreateDirectory(Path.Combine(_root, "email-state"));
+        var ctx = new DeliveryContext(_engine.Config.Data.Settings, Simulate: true);
+        RecipientConfig Rec(string name) => ConfigStore.MakeRecipient(name, provider: "Email client", emailEnabled: true, emailAddress: $"{name}@example.test");
+        var notice = new NoticePayload { Title = "Plan", SourceFileName = "plan.md" };
+        var start = _clock.Now;
+
+        for (int i = 0; i < 3; i++) Assert.Equal(DeliveryOutcome.Simulated, plugin.Deliver(Rec("A"), notice, ctx).Outcome);
+        for (int i = 0; i < 3; i++) Assert.Equal(DeliveryOutcome.Simulated, plugin.Deliver(Rec("B"), notice, ctx).Outcome);
+
+        // Two recipients, six emails: the seventh waits, whoever it is for. A test email is refused, not held.
+        var held = plugin.Deliver(Rec("C"), notice, ctx);
+        Assert.Equal(DeliveryOutcome.Held, held.Outcome);
+        Assert.True(held.Ok);
+        Assert.Contains("for all agents together", held.Detail);
+        var test = plugin.Deliver(Rec("C"), new NoticePayload { Title = "t", IsTest = true }, ctx);
+        Assert.Equal(DeliveryOutcome.Failed, test.Outcome);
+        Assert.Contains("Try the test again", test.Detail);
+        Assert.Equal(start + 3600, plugin.NextFreeAt());
+
+        _clock.Advance(3601);
+        Assert.Null(plugin.NextFreeAt());
+        Assert.Equal(DeliveryOutcome.Simulated, plugin.Deliver(Rec("C"), notice, ctx).Outcome);
+    }
+
+    [Fact]
+    public void HeldEmails_GoOutLater_WithABatchingTip()
+    {
+        // Every test recipient gets email. Each file from Bram emails Ada, Cleo and Dov, so three files found in
+        // three separate checks make nine emails; the last three wait for the account's hour.
+        foreach (var w in new[] { "one", "two", "three" })
+        {
+            WriteFeedback(_brainstorming, $"2026-12-07 Bram - BRAINSTORM {w}.md", $"Status: Open\n# {w}\n");
+            PollTwice();
+        }
+
+        var outcomes = _engine.GetStatusSnapshot().RecentAlerts.SelectMany(a => a.Recipients.Values).ToList();
+        Assert.Equal(9, outcomes.Count);
+        Assert.Equal(3, outcomes.Count(o => o.Outcome == "held"));
+        Assert.All(outcomes, o => Assert.True(o.Ok));
+        Assert.Equal(3, Names.Sum(n => _engine.PendingCount(n)));
+
+        var log = File.ReadAllText(Path.Combine(_dataDir, HubLog.LogFileName), Encoding.UTF8);
+        Assert.Contains("allows 6 emails an hour for all agents together", log);
+        Assert.Contains("4 agents get email, so 40 minutes each keeps the account under the limit", log);
+
+        // Still within the hour: nothing more goes out.
+        _clock.Advance(600);
+        _engine.PollOnce();
+        Assert.Equal(3, Names.Sum(n => _engine.PendingCount(n)));
+
+        _clock.Advance(3001);
+        _engine.PollOnce();
+        Assert.Equal(0, Names.Sum(n => _engine.PendingCount(n)));
+        var sentLater = _engine.GetStatusSnapshot().RecentAlerts.Where(a => a.Note.Contains("held email")).ToList();
+        Assert.Equal(3, sentLater.Count);
+        Assert.All(sentLater, a => Assert.Equal("simulated", a.Recipients.Values.Single().Outcome));
+    }
+
+    [Fact]
+    public void EmailLimitTip_SuggestsTenMinutesPerEmailedAgent()
+    {
+        var cfg = _engine.Config.Data;
+        Assert.Contains("Turn on Batch alerts for Ada (Recipients page) with 40 minutes or more", AsterismEngine.EmailLimitTip(R(cfg, "Ada"), cfg));
+        Edit(c => { foreach (var n in new[] { "Bram", "Cleo", "Dov" }) R(c, n).Delivery.Email.Enabled = false; });
+        cfg = _engine.Config.Data;
+        Assert.Contains("with 10 minutes or more", AsterismEngine.EmailLimitTip(R(cfg, "Ada"), cfg));
+        Assert.Contains("1 agent gets email", AsterismEngine.EmailLimitTip(R(cfg, "Ada"), cfg));
+    }
+
+    [Fact]
     public void TestEmail_AsksTheAgentToTellTheirHuman()
     {
         var rec = ConfigStore.MakeRecipient("EmailAgent", provider: "Email client", emailEnabled: true, emailAddress: "agent@example.test");

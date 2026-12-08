@@ -151,6 +151,7 @@ public sealed class HelpWindow : Window
         Bullets(
             "**delivered**: the platform accepted it.",
             "**skipped**: not sent on purpose (rate limit, or that agent was already alerted for this file).",
+            "**held**: an email is waiting for the AgentMail account's hourly limit (6 emails an hour for all agents together). It goes out on its own once the account may send again, combined with anything else waiting. The log suggests a batch setting that avoids the wait.",
             "**failed**: it was not delivered. The row says why.",
             "**unknown**: the request went out but no answer came back. Asterism doesn't retry these, so nobody gets a duplicate.",
             "**no method**: the recipient has no way to be reached turned on.",
