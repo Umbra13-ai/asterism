@@ -873,6 +873,21 @@ public sealed class AsterismTests : IDisposable
     }
 
     [Fact]
+    public void AntigravityWake_PrefersTheAppHub_OverANewerCommandLineHub()
+    {
+        var appHub = new SessionWakePlugin.AntigravityHub(49743, "app", IsAppHub: true, new DateTime(2026, 12, 8, 7, 37, 0, DateTimeKind.Utc));
+        var cliHub = new SessionWakePlugin.AntigravityHub(56861, "cli", IsAppHub: false, new DateTime(2026, 12, 8, 11, 19, 0, DateTimeKind.Utc));
+        var olderApp = appHub with { HttpPort = 1, WrittenUtc = appHub.WrittenUtc.AddDays(-1) };
+
+        // The 8 Dec case: a newer agy.exe hub must not take the wake from the app the user is watching.
+        Assert.Equal(49743, SessionWakePlugin.PickAntigravityHub([cliHub, appHub])!.HttpPort);
+        Assert.Equal(49743, SessionWakePlugin.PickAntigravityHub([olderApp, cliHub, appHub])!.HttpPort);
+        // Without the app, the command-line hub is still used.
+        Assert.Equal(56861, SessionWakePlugin.PickAntigravityHub([cliHub])!.HttpPort);
+        Assert.Null(SessionWakePlugin.PickAntigravityHub([]));
+    }
+
+    [Fact]
     public void TestEmail_AsksTheAgentToTellTheirHuman()
     {
         var rec = ConfigStore.MakeRecipient("EmailAgent", provider: "Email client", emailEnabled: true, emailAddress: "agent@example.test");
