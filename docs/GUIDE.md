@@ -194,7 +194,7 @@ Asterism creates this file the first time it starts. Any program running as your
 | `GET /api/recipients` | Lists recipients. |
 | `POST /api/recipients` | Adds a recipient (body: see below). Returns `201`, or `409` if the name is taken. |
 | `GET /api/recipients/{name}` | One recipient. |
-| `PUT` or `PATCH /api/recipients/{name}` | Changes a recipient. Fields you leave out stay as they are. |
+| `PUT` or `PATCH /api/recipients/{name}` | Changes a recipient. Send only the fields that change (see [Changing one field](#changing-one-field)). |
 | `DELETE /api/recipients/{name}` | Removes a recipient. |
 | `GET /api/sessions/{platform}` | Lists local sessions for `claude_code`, `codex_thread` or `antigravity`, to find a session wake target. |
 | `POST /api/send` | Sends a one-off message to one recipient (see below). |
@@ -223,6 +223,18 @@ Asterism creates this file the first time it starts. Any program running as your
 - `folders` are the paths of global watched folders this recipient follows; `extra_folders` are folders only this recipient follows. `kind` is `claude_code`, `codex_thread` or `antigravity`.
 - `backup_email_on_stale` is the **Email instead if session wake fails** switch.
 - `box_file.folder` is where one-off messages for this recipient are written (see below).
+
+### Changing one field
+
+`PUT` and `PATCH` on a recipient work the same way. Nested objects merge at every level, and any field you leave out keeps its value. For example, this changes only the session wake target. Nothing else in `delivery` changes:
+
+```json
+{ "delivery": { "session_wake": { "target": "<thread id>" } } }
+```
+
+- Send only the fields you are changing. Each change is applied to the current settings, so two scripts that change different fields never undo each other. A script that reads a whole record and sends all of it back would overwrite anything changed since it read it.
+- When a change moves `session_wake.target`, Asterism looks the session up. If you didn't send `session_wake.note`, the note is set to the session's current name, so it never describes the previous session.
+- If the new target isn't found, or the Codex session is archived, the change is still saved. The reply then carries an `X-Asterism-Warning` header that says why, and the same warning goes in the Activity log.
 
 ### Sending a one-off message
 

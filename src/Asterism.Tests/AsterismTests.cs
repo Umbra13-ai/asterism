@@ -984,4 +984,122 @@ public sealed class AsterismTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, (await http.SendAsync(Req(HttpMethod.Delete, "/api/recipients/ApiAgent"))).StatusCode);
         Assert.Null(_engine.Config.GetRecipient("ApiAgent"));
     }
+
+    // ----- Session wake target checks --------------------------------------------------------------------
+
+    private const string LiveThread = "11111111-1111-1111-1111-111111111111";
+    private const string ArchivedThread = "22222222-2222-2222-2222-222222222222";
+    private const string ClaudeSession = "33333333-3333-3333-3333-333333333333";
+    private const string UnknownId = "99999999-9999-9999-9999-999999999999";
+
+    /// <summary>A fake home with a Codex database (one live thread renamed through `title`, one archived) and one Claude transcript.</summary>
+    private string MakeFakeHome()
+    {
+        var home = Path.Combine(_root, "home");
+        var codex = Path.Combine(home, ".codex");
+        Directory.CreateDirectory(codex);
+        var csb = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = Path.Combine(codex, "state_5.sqlite"), Pooling = false };
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection(csb.ToString()))
+        {
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText =
+                "CREATE TABLE threads (id TEXT, name TEXT, title TEXT, archived INTEGER, updated_at INTEGER, cwd TEXT);" +
+                $"INSERT INTO threads VALUES ('{LiveThread}', '', 'Planner day 9', 0, 1796550000, '');" +
+                $"INSERT INTO threads VALUES ('{ArchivedThread}', 'Planner day 8', 'first prompt', 1, 1796540000, '');";
+            cmd.ExecuteNonQuery();
+        }
+        var proj = Path.Combine(home, ".claude", "projects", "C--work");
+        Directory.CreateDirectory(proj);
+        File.WriteAllText(Path.Combine(proj, ClaudeSession + ".jsonl"), "{\"type\":\"custom-title\",\"customTitle\":\"Writer\"}\n", Encoding.UTF8);
+        return home;
+    }
+
+    [Fact]
+    public void SessionTargetCheck_FindsNames_AndWarnsOnMissingOrArchived()
+    {
+        SessionDiscovery.HomeOverride = MakeFakeHome();
+        try
+        {
+            // An empty `name` falls back to `title`, where a rename made through Codex's app-server lands.
+            Assert.Equal(("Planner day 9", ""), SessionDiscovery.CheckTarget("codex_thread", LiveThread));
+            Assert.Equal(("Planner day 9", ""), SessionDiscovery.CheckTarget("codex_thread", LiveThread.ToUpperInvariant()));
+
+            var (archivedName, archivedWarning) = SessionDiscovery.CheckTarget("codex_thread", ArchivedThread);
+            Assert.Equal("Planner day 8", archivedName);
+            Assert.Contains("archived", archivedWarning);
+
+            Assert.Contains("No Codex session", SessionDiscovery.CheckTarget("codex_thread", UnknownId).Warning);
+            Assert.Contains("thread id", SessionDiscovery.CheckTarget("codex_thread", "not-an-id").Warning);
+
+            var pin = Path.Combine(_root, "pin.json");
+            File.WriteAllText(pin, $"{{\"thread_id\":\"{LiveThread}\"}}");
+            Assert.Equal(("Planner day 9", ""), SessionDiscovery.CheckTarget("codex_thread", pin));
+            Assert.Contains("not found", SessionDiscovery.CheckTarget("codex_thread", Path.Combine(_root, "missing.json")).Warning);
+
+            Assert.Equal(("Writer", ""), SessionDiscovery.CheckTarget("claude_code", ClaudeSession));
+            Assert.Contains("No Claude Code session", SessionDiscovery.CheckTarget("claude_code", UnknownId).Warning);
+            Assert.Equal(("", ""), SessionDiscovery.CheckTarget("claude_code", "worker-a")); // a session name: not judged
+            Assert.Equal(("", ""), SessionDiscovery.CheckTarget("codex_thread", ""));
+        }
+        finally { SessionDiscovery.HomeOverride = null; }
+    }
+
+    [Fact]
+    public async Task LocalApi_NestedPatchMerges_UpdatesNote_AndWarnsOnBadTarget()
+    {
+        SessionDiscovery.HomeOverride = MakeFakeHome();
+        const string token = "test-token-0123456789abcdef0123456789abcdef";
+        int port = FreePort();
+        using var api = new LocalApiServer(_engine, token);
+        Assert.True(api.Start(port));
+        using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+        try
+        {
+            async Task<HttpResponseMessage> Send(HttpMethod m, string path, string json)
+            {
+                var req = new HttpRequestMessage(m, path) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+                req.Headers.Add(ApiToken.HeaderName, token);
+                return await http.SendAsync(req);
+            }
+
+            Assert.Equal(HttpStatusCode.Created, (await Send(HttpMethod.Post, "/api/recipients",
+                "{\"name\":\"Planner\",\"provider\":\"ChatGPT Codex\",\"delivery\":{\"session_wake\":{\"enabled\":true,\"kind\":\"codex_thread\",\"backup_email_on_stale\":true}," +
+                "\"email\":{\"enabled\":true,\"address\":\"planner@example.test\"}},\"batching\":{\"enabled\":true,\"minutes\":15}}")).StatusCode);
+
+            // Only the target is sent: everything else in delivery stays, and the note names the new session.
+            var ok = await Send(HttpMethod.Patch, "/api/recipients/Planner", $"{{\"delivery\":{{\"session_wake\":{{\"target\":\"{LiveThread}\"}}}}}}");
+            Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+            Assert.False(ok.Headers.Contains(LocalApiServer.WarningHeader));
+            var r = _engine.Config.GetRecipient("Planner")!;
+            Assert.Equal(LiveThread, r.Delivery.SessionWake.Target);
+            Assert.Equal("Planner day 9", r.Delivery.SessionWake.Note);
+            Assert.True(r.Delivery.SessionWake.Enabled);
+            Assert.Equal("codex_thread", r.Delivery.SessionWake.Kind);
+            Assert.True(r.Delivery.SessionWake.BackupEmailOnFailure);
+            Assert.True(r.Delivery.Email.Enabled);
+            Assert.Equal("planner@example.test", r.Delivery.Email.Address);
+            Assert.Equal(15, r.Batching.Minutes);
+
+            // An archived or unknown target is saved, with a warning header; a stale note is cleared.
+            var archived = await Send(HttpMethod.Put, "/api/recipients/Planner", $"{{\"delivery\":{{\"session_wake\":{{\"target\":\"{ArchivedThread}\"}}}}}}");
+            Assert.Equal(HttpStatusCode.OK, archived.StatusCode);
+            Assert.Contains("archived", string.Join(" ", archived.Headers.GetValues(LocalApiServer.WarningHeader)));
+            Assert.Equal(ArchivedThread, _engine.Config.GetRecipient("Planner")!.Delivery.SessionWake.Target);
+
+            var unknown = await Send(HttpMethod.Patch, "/api/recipients/Planner", $"{{\"delivery\":{{\"session_wake\":{{\"target\":\"{UnknownId}\"}}}}}}");
+            Assert.Equal(HttpStatusCode.OK, unknown.StatusCode);
+            Assert.Contains("No Codex session", string.Join(" ", unknown.Headers.GetValues(LocalApiServer.WarningHeader)));
+            Assert.Equal("", _engine.Config.GetRecipient("Planner")!.Delivery.SessionWake.Note);
+
+            // A note sent with the change is kept as given.
+            await Send(HttpMethod.Patch, "/api/recipients/Planner", $"{{\"delivery\":{{\"session_wake\":{{\"target\":\"{LiveThread}\",\"note\":\"Planner, today\"}}}}}}");
+            Assert.Equal("Planner, today", _engine.Config.GetRecipient("Planner")!.Delivery.SessionWake.Note);
+
+            // Changing something else leaves the note alone.
+            await Send(HttpMethod.Patch, "/api/recipients/Planner", "{\"batching\":{\"minutes\":20}}");
+            Assert.Equal("Planner, today", _engine.Config.GetRecipient("Planner")!.Delivery.SessionWake.Note);
+        }
+        finally { SessionDiscovery.HomeOverride = null; }
+    }
 }

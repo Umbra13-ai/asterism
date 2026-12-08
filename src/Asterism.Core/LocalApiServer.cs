@@ -232,10 +232,20 @@ public sealed class LocalApiServer : IDisposable
             "GET /api/recipients - list recipients",
             "POST /api/recipients - create a recipient",
             "GET /api/recipients/{name} - one recipient",
-            "PUT|PATCH /api/recipients/{name} - change a recipient (fields not sent stay as they are)",
+            "PUT|PATCH /api/recipients/{name} - change a recipient; send only the fields that change (see notes)",
             "DELETE /api/recipients/{name} - remove a recipient",
             "GET /api/sessions/{platform} - list local sessions (codex_thread | claude_code | antigravity)",
             "POST /api/send - one-off alert written as a box file { recipient, topic, message, sender?, needs_reply? }"
+        },
+        notes = new[]
+        {
+            "PUT and PATCH on a recipient work the same way: nested objects merge at every level, and any field you leave out keeps its value. " +
+                "To change only the wake target, send {\"delivery\":{\"session_wake\":{\"target\":\"<thread id>\"}}}. Nothing else in delivery changes.",
+            "Send only the fields you are changing. Each change is applied to the current settings, so two scripts that change different fields never undo each other. " +
+                "Sending back a whole record you read earlier would overwrite changes made since then.",
+            "409 conflict means the settings changed while your request was being handled. Send the same request again.",
+            $"When a change moves session_wake.target, Asterism looks the session up. If session_wake.note is not sent, the note is set to the session's current name. " +
+                $"If the session is not found or is archived, the change is still saved, and the reply has a {WarningHeader} header that says why."
         }
     };
 
@@ -288,10 +298,13 @@ public sealed class LocalApiServer : IDisposable
                 if (candidate.Recipients.Any(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
                     throw new RequestError(409, "already_exists", $"Recipient '{name}' already exists.");
                 var rec = ConfigStore.MakeRecipient(name, provider: "", heartbeatEnabled: false, heartbeatsRoot: candidate.Settings.HeartbeatsRoot);
+                var wakeBefore = (rec.Delivery.SessionWake.Kind, rec.Delivery.SessionWake.Target);
                 ApplyRecipientPatch(rec, root, candidate);
+                var warning = CheckWakeTarget(rec, root, wakeBefore);
                 candidate.Recipients.Add(rec);
                 Commit(config.Replace(candidate, revision));
                 _engine.LogLine("INFO", $"Recipient '{rec.Name}' added via local HTTP API.");
+                ReportWarning(ctx.Response, rec.Name, warning);
                 WriteJson(ctx.Response, 201, config.Data.Recipients.First(r => r.Id == rec.Id));
                 return;
             }
@@ -321,10 +334,14 @@ public sealed class LocalApiServer : IDisposable
             if (method is "PUT" or "PATCH")
             {
                 using var doc = JsonDocument.Parse(ReadBody(ctx.Request));
-                ApplyRecipientPatch(existing, RequireObject(doc.RootElement), candidate);
+                var root = RequireObject(doc.RootElement);
+                var wakeBefore = (existing.Delivery.SessionWake.Kind, existing.Delivery.SessionWake.Target);
+                ApplyRecipientPatch(existing, root, candidate);
+                var warning = CheckWakeTarget(existing, root, wakeBefore);
                 Commit(config.Replace(candidate, revision));
                 _engine.SyncRecipientNames();
                 _engine.LogLine("INFO", $"Recipient '{existing.Name}' updated via local HTTP API.");
+                ReportWarning(ctx.Response, existing.Name, warning);
                 WriteJson(ctx.Response, 200, config.Data.Recipients.First(r => r.Id == existing.Id));
                 return;
             }
@@ -362,6 +379,36 @@ public sealed class LocalApiServer : IDisposable
         }
 
         throw new RequestError(404, "not_found", $"Unknown route: {method} {path}");
+    }
+
+    /// <summary>Response header that carries a warning about an accepted change (the body stays the recipient record).</summary>
+    public const string WarningHeader = "X-Asterism-Warning";
+
+    /// <summary>
+    /// When a change moved the session-wake target, looks the new target up. The note is set to the new session's
+    /// name (or cleared) unless the request sent its own note, so it never describes yesterday's session; a Claude Code
+    /// wake falls back to the note as the session name. Returns a warning for a target that is missing or archived;
+    /// the change is still accepted.
+    /// </summary>
+    private static string CheckWakeTarget(RecipientConfig r, JsonElement root, (string Kind, string Target) before)
+    {
+        var sw = r.Delivery.SessionWake;
+        if (sw.Kind == before.Kind && sw.Target == before.Target) return "";
+        if (string.IsNullOrWhiteSpace(sw.Target)) return "";
+        var (name, warning) = SessionDiscovery.CheckTarget(sw.Kind, sw.Target);
+        bool noteSent = root.TryGetProperty("delivery", out var d) && d.ValueKind == JsonValueKind.Object
+            && d.TryGetProperty("session_wake", out var w) && w.ValueKind == JsonValueKind.Object
+            && w.TryGetProperty("note", out var n) && n.ValueKind != JsonValueKind.Null;
+        if (!noteSent) sw.Note = name;
+        return warning;
+    }
+
+    private void ReportWarning(HttpListenerResponse resp, string recipientName, string warning)
+    {
+        if (string.IsNullOrEmpty(warning)) return;
+        _engine.LogLine("WARN", $"Recipient '{recipientName}': {warning} The change was saved.");
+        // Header values must be plain ASCII; a session name in another script is replaced, not dropped.
+        resp.AddHeader(WarningHeader, new string(warning.Select(c => c is >= ' ' and <= '~' ? c : '?').ToArray()));
     }
 
     private static void Commit(ConfigUpdateResult result)

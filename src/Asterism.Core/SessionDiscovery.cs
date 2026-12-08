@@ -293,66 +293,51 @@ public static class SessionDiscovery
 
         if (File.Exists(stateDb))
         {
-            // A private copy per lookup (Codex keeps the database open); always deleted afterwards.
-            var tmpDir = Path.Combine(Path.GetTempPath(), "asterism-codex-" + Guid.NewGuid().ToString("N"));
             try
             {
-                Directory.CreateDirectory(tmpDir);
-                var tmpDb = Path.Combine(tmpDir, "state.db");
-                var tmpWal = tmpDb + "-wal";
-                var tmpShm = tmpDb + "-shm";
-                File.Copy(stateDb, tmpDb, overwrite: true);
-                if (File.Exists(stateDb + "-wal")) File.Copy(stateDb + "-wal", tmpWal, overwrite: true);
-                if (File.Exists(stateDb + "-shm")) File.Copy(stateDb + "-shm", tmpShm, overwrite: true);
-
-                var csb = new SqliteConnectionStringBuilder { DataSource = tmpDb, Mode = SqliteOpenMode.ReadOnly, Pooling = false };
-                using var db = new SqliteConnection(csb.ToString());
-                db.Open();
-                using var cmd = db.CreateCommand();
-                cmd.CommandText = @"
-                    SELECT id, COALESCE(NULLIF(name,''), title) AS label, updated_at, cwd
-                    FROM threads
-                    WHERE archived = 0
-                    ORDER BY updated_at DESC
-                    LIMIT $lim";
-                cmd.Parameters.AddWithValue("$lim", maxResults);
-                using var r = cmd.ExecuteReader();
-                while (r.Read())
+                WithCodexDbCopy(stateDb, db =>
                 {
-                    var id = r.IsDBNull(0) ? "" : r.GetString(0).Trim();
-                    if (string.IsNullOrEmpty(id) || !seenIds.Add(id)) continue;
-
-                    var rawLabel = r.IsDBNull(1) ? "" : r.GetString(1);
-                    var firstLine = rawLabel.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim() ?? "";
-                    if (firstLine.Length > 90) firstLine = firstLine[..87].TrimEnd() + "...";
-                    var label = string.IsNullOrEmpty(firstLine) ? "(untitled)" : firstLine;
-
-                    var updatedUtc = r.IsDBNull(2) ? DateTime.MinValue : DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(2)).UtcDateTime;
-                    var cwd = r.IsDBNull(3) ? "" : r.GetString(3).Trim();
-
-                    bool isPinned = pinned.TryGetValue(id, out var pinOwner);
-                    results.Add(new DiscoveredSession
+                    using var cmd = db.CreateCommand();
+                    cmd.CommandText = @"
+                        SELECT id, COALESCE(NULLIF(name,''), title) AS label, updated_at, cwd
+                        FROM threads
+                        WHERE archived = 0
+                        ORDER BY updated_at DESC
+                        LIMIT $lim";
+                    cmd.Parameters.AddWithValue("$lim", maxResults);
+                    using var r = cmd.ExecuteReader();
+                    while (r.Read())
                     {
-                        Platform = "codex_thread",
-                        Id = id,
-                        Name = label,
-                        IsRunning = isPinned,
-                        Status = isPinned ? $"Current ({pinOwner})" : "Codex thread",
-                        Folder = cwd,
-                        LastActiveUtc = updatedUtc,
-                        Source = "Codex state_5.sqlite"
-                    });
-                }
+                        var id = r.IsDBNull(0) ? "" : r.GetString(0).Trim();
+                        if (string.IsNullOrEmpty(id) || !seenIds.Add(id)) continue;
+
+                        var rawLabel = r.IsDBNull(1) ? "" : r.GetString(1);
+                        var firstLine = rawLabel.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim() ?? "";
+                        if (firstLine.Length > 90) firstLine = firstLine[..87].TrimEnd() + "...";
+                        var label = string.IsNullOrEmpty(firstLine) ? "(untitled)" : firstLine;
+
+                        var updatedUtc = r.IsDBNull(2) ? DateTime.MinValue : DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(2)).UtcDateTime;
+                        var cwd = r.IsDBNull(3) ? "" : r.GetString(3).Trim();
+
+                        bool isPinned = pinned.TryGetValue(id, out var pinOwner);
+                        results.Add(new DiscoveredSession
+                        {
+                            Platform = "codex_thread",
+                            Id = id,
+                            Name = label,
+                            IsRunning = isPinned,
+                            Status = isPinned ? $"Current ({pinOwner})" : "Codex thread",
+                            Folder = cwd,
+                            LastActiveUtc = updatedUtc,
+                            Source = "Codex state_5.sqlite"
+                        });
+                    }
+                    return 0;
+                });
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException or InvalidCastException)
             {
                 // Database busy or in a newer format: fall back to the session index below.
-            }
-            finally
-            {
-                SqliteConnection.ClearAllPools();
-                try { Directory.Delete(tmpDir, recursive: true); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Debug.WriteLine($"Could not remove {tmpDir}: {ex.GetType().Name}"); }
             }
         }
 
@@ -415,6 +400,116 @@ public static class SessionDiscovery
             .ToList();
     }
 
+    /// <summary>Runs a query on a private copy of Codex's database (Codex keeps it open); the copy is always deleted afterwards.</summary>
+    private static T WithCodexDbCopy<T>(string stateDb, Func<SqliteConnection, T> query)
+    {
+        var tmpDir = Path.Combine(Path.GetTempPath(), "asterism-codex-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(tmpDir);
+            var tmpDb = Path.Combine(tmpDir, "state.db");
+            File.Copy(stateDb, tmpDb, overwrite: true);
+            if (File.Exists(stateDb + "-wal")) File.Copy(stateDb + "-wal", tmpDb + "-wal", overwrite: true);
+            if (File.Exists(stateDb + "-shm")) File.Copy(stateDb + "-shm", tmpDb + "-shm", overwrite: true);
+
+            var csb = new SqliteConnectionStringBuilder { DataSource = tmpDb, Mode = SqliteOpenMode.ReadOnly, Pooling = false };
+            using var db = new SqliteConnection(csb.ToString());
+            db.Open();
+            return query(db);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            try { Directory.Delete(tmpDir, recursive: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Debug.WriteLine($"Could not remove {tmpDir}: {ex.GetType().Name}"); }
+        }
+    }
+
+    /// <summary>Tests only: the folder CheckTarget treats as the user's home.</summary>
+    internal static string? HomeOverride { get; set; }
+
+    private static readonly System.Text.RegularExpressions.Regex UuidLike =
+        new(@"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// Looks up a session-wake target. Name is the session's current name when it was found; Warning says what looks
+    /// wrong (not found, archived, unreadable target file), or is empty. When a platform's records cannot be read the
+    /// target is not judged: both are empty. Never throws for missing or busy files.
+    /// </summary>
+    public static (string Name, string Warning) CheckTarget(string kind, string target)
+    {
+        var home = HomeOverride ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var t = (target ?? "").Trim();
+        if (t.Length == 0) return ("", "");
+        try
+        {
+            switch ((kind ?? "").Trim().ToLowerInvariant())
+            {
+                case "codex_thread":
+                    return CheckCodexTarget(t, Path.Combine(home, ".codex"));
+                case "claude_code":
+                {
+                    if (!UuidLike.IsMatch(t)) return ("", ""); // a session name: nothing to look up
+                    var root = Path.Combine(home, ".claude");
+                    if (!Directory.Exists(root)) return ("", "");
+                    var projects = Path.Combine(root, "projects");
+                    var transcript = Directory.Exists(projects)
+                        ? Directory.EnumerateFiles(projects, t + ".jsonl", SearchOption.AllDirectories)
+                            .FirstOrDefault(p => !p.Contains($"{Path.DirectorySeparatorChar}subagents{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase))
+                        : null;
+                    return transcript is null
+                        ? ("", $"No Claude Code session with id {t} was found.")
+                        : (ReadClaudeTranscriptTitle(transcript), "");
+                }
+                case "antigravity":
+                {
+                    var hit = DiscoverAntigravity(int.MaxValue, home).FirstOrDefault(s => s.Id.Equals(t, StringComparison.OrdinalIgnoreCase));
+                    return hit is null ? ("", $"No open Antigravity conversation with id {t} was found (it may be archived).") : (hit.Name, "");
+                }
+                default:
+                    return ("", "");
+            }
+        }
+        catch (Exception ex) when (IsSkippable(ex) || ex is SqliteException or InvalidCastException)
+        {
+            return ("", "");
+        }
+    }
+
+    private static (string Name, string Warning) CheckCodexTarget(string target, string codexDir)
+    {
+        var id = target;
+        if (target.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!File.Exists(target)) return ("", $"The target file {Path.GetFileName(target)} was not found.");
+            using var doc = JsonDocument.Parse(File.ReadAllText(target, Encoding.UTF8));
+            id = doc.RootElement.TryGetProperty("thread_id", out var p) && p.ValueKind == JsonValueKind.String ? (p.GetString() ?? "").Trim() : "";
+            if (!UuidLike.IsMatch(id)) return ("", $"The target file {Path.GetFileName(target)} has no valid thread_id.");
+        }
+        else if (!UuidLike.IsMatch(id))
+        {
+            return ("", "A Codex target must be a thread id or a .json file that holds thread_id.");
+        }
+
+        var stateDb = Path.Combine(codexDir, "state_5.sqlite");
+        if (!File.Exists(stateDb)) return ("", "");
+        return WithCodexDbCopy(stateDb, db =>
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT COALESCE(NULLIF(name,''), title), archived FROM threads WHERE lower(id) = lower($id) LIMIT 1";
+            cmd.Parameters.AddWithValue("$id", id);
+            using var r = cmd.ExecuteReader();
+            if (!r.Read()) return ("", $"No Codex session with id {id} was found.");
+            var raw = r.IsDBNull(0) ? "" : r.GetString(0);
+            var name = raw.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim() ?? "";
+            if (name.Length > 90) name = name[..87].TrimEnd() + "...";
+            bool archived = !r.IsDBNull(1) && r.GetInt64(1) != 0;
+            return archived
+                ? (name, $"Codex session {id}{(name.Length > 0 ? $" (\"{name}\")" : "")} is archived; wakes may not reach it.")
+                : (name, "");
+        });
+    }
+
     private static readonly System.Text.RegularExpressions.Regex PbtxtTitleRegex =
         new(@"title\s*:\s*""((?:[^""\\]|\\.)*)""", System.Text.RegularExpressions.RegexOptions.Compiled);
     private static readonly System.Text.RegularExpressions.Regex PbtxtViewSecRegex =
@@ -422,10 +517,10 @@ public static class SessionDiscovery
     private static readonly System.Text.RegularExpressions.Regex PbtxtArchivedRegex =
         new(@"archived\s*:\s*true", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
 
-    private static List<DiscoveredSession> DiscoverAntigravity(int maxResults)
+    private static List<DiscoveredSession> DiscoverAntigravity(int maxResults, string? home = null)
     {
         var results = new Dictionary<string, DiscoveredSession>(StringComparer.OrdinalIgnoreCase);
-        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var userProfile = home ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var agyRoot = Path.Combine(userProfile, ".gemini", "antigravity");
         var annotationsDir = Path.Combine(agyRoot, "annotations");
         var convsDir = Path.Combine(agyRoot, "conversations");
