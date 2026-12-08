@@ -1,0 +1,288 @@
+using System.Globalization;
+using System.IO;
+using System.Security.Cryptography;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using Asterism.Core;
+
+namespace Asterism;
+
+/// <summary>General settings. Every change is saved as soon as it is made (text fields when they lose focus or on Enter).</summary>
+public partial class SettingsView : System.Windows.Controls.UserControl
+{
+    private IHubShell _shell = null!;
+    private int _shownRevision = -1;
+    private bool _loading;
+    private bool _inboxAutoDetected;
+
+    public SettingsView()
+    {
+        InitializeComponent();
+    }
+
+    public void Init(IHubShell shell) => _shell = shell;
+
+    private ConfigStore Config => _shell.Engine.Config;
+
+    public void Refresh()
+    {
+        if (_shell is null) return;
+        // Reload when the settings changed (here, by the API or by hand), but never under a field being typed in.
+        if (Config.Revision == _shownRevision || IsKeyboardFocusWithin && Keyboard.FocusedElement is System.Windows.Controls.TextBox) return;
+        Load();
+    }
+
+    private void Load()
+    {
+        _loading = true;
+        try
+        {
+            _shownRevision = Config.Revision;
+            var s = Config.Data.Settings;
+            var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var path = Config.FilePath.StartsWith(local, StringComparison.OrdinalIgnoreCase)
+                ? "%LOCALAPPDATA%" + Config.FilePath[local.Length..]
+                : Config.FilePath;
+            TxtSub.Text = Config.LoadError is null
+                ? $"Saved automatically to {path}"
+                : $"subscribers.json has a problem and cannot be changed here until it is fixed: {Config.LoadError}";
+            TxtSub.SetResourceReference(TextBlock.ForegroundProperty, Config.LoadError is null ? "Text2Brush" : "RedBrush");
+
+            var folders = s.WatchFolders.Select(w => new FolderVm { Path = w.Path, DriveUrl = w.DriveUrl }).ToList();
+            GlobalFolders.ItemsSource = folders;
+            TxtNoFolders.Visibility = folders.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            TxtInbox.Text = s.AgentMailInbox;
+            TxtAutoDetected.Visibility = _inboxAutoDetected ? Visibility.Visible : Visibility.Collapsed;
+            TxtKeyFile.Text = s.AgentMailKeyFile;
+            TxtKeyStatus.Text = string.IsNullOrWhiteSpace(s.AgentMailKeyFile)
+                ? "No API key set yet. Emails cannot be sent until one is set."
+                : File.Exists(s.AgentMailKeyFile)
+                    ? "Key file found. Keys set here are stored encrypted for your Windows account."
+                    : "The key file was not found. Set the key again or browse to the file.";
+
+            TxtPoll.Text = s.PollIntervalSec.ToString(CultureInfo.InvariantCulture);
+            TxtStable.Text = s.StableSeconds.ToString(CultureInfo.InvariantCulture);
+            SegOff.IsChecked = s.PopupMode == "off";
+            SegFailures.IsChecked = s.PopupMode == "failures";
+            SegAll.IsChecked = s.PopupMode == "all";
+
+            SwApi.IsChecked = s.ApiEnabled;
+            TxtApiTitle.Text = $"Local HTTP API (127.0.0.1:{s.ApiPort})";
+            TxtPort.Text = s.ApiPort.ToString(CultureInfo.InvariantCulture);
+            BtnCopyApi.IsEnabled = s.ApiEnabled;
+            TxtApiToken.Text = $"Callers must send the header {ApiToken.HeaderName} with the contents of {ApiToken.PathFor(_shell.Engine.DataDir)}. Requests from web pages are refused.";
+
+            SegThemeSystem.IsChecked = s.Theme == "system";
+            SegThemeLight.IsChecked = s.Theme == "light";
+            SegThemeDark.IsChecked = s.Theme == "dark";
+            SwTooltips.IsChecked = s.ShowTooltips;
+            SwTray.IsChecked = s.MinimizeToTray;
+            var startup = StartupRegistry.IsEnabled();
+            SwStartup.IsChecked = startup == true;
+            SwStartup.IsEnabled = startup is not null;
+            TxtStartupDesc.Text = startup is null ? "The Windows startup list could not be read." : "Runs quietly in the tray when you sign in.";
+
+            TxtApproval.Text = s.ApprovalNote;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    /// <summary>Saves one change. When it is refused (the shell shows why), the page goes back to the saved values.</summary>
+    private void Save(Action<HubSettings> change, string? toast = null)
+    {
+        if (_loading) return;
+        if (_shell.UpdateConfig(c => change(c.Settings)))
+        {
+            if (toast is not null) _shell.ShowToast(toast);
+            _shell.RefreshNow();
+        }
+        Load();
+    }
+
+    // ----- Switches and choices -------------------------------------------------------------
+
+    private void OnPopupClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.RadioButton { Tag: string mode }) Save(s => s.PopupMode = mode);
+    }
+
+    private void OnThemeClick(object sender, RoutedEventArgs e)
+    {
+        // Save() refreshes the window, which applies the new theme at once.
+        if (sender is System.Windows.Controls.RadioButton { Tag: string theme }) Save(s => s.Theme = theme);
+    }
+
+    private void OnApiClick(object sender, RoutedEventArgs e)
+    {
+        bool on = SwApi.IsChecked == true;
+        Save(s => s.ApiEnabled = on, on ? "Local API turned on" : "Local API turned off");
+    }
+
+    private void OnTooltipsClick(object sender, RoutedEventArgs e)
+    {
+        bool on = SwTooltips.IsChecked == true;
+        Save(s => s.ShowTooltips = on);
+    }
+
+    private void OnTrayClick(object sender, RoutedEventArgs e)
+    {
+        bool on = SwTray.IsChecked == true;
+        Save(s => s.MinimizeToTray = on);
+    }
+
+    private void OnStartupClick(object sender, RoutedEventArgs e)
+    {
+        bool on = SwStartup.IsChecked == true;
+        var error = StartupRegistry.SetStartWithWindows(on);
+        if (error is null)
+        {
+            _shell.Engine.LogLine("INFO", on ? "Start with Windows turned on." : "Start with Windows turned off.");
+            _shell.ShowToast(on ? "Asterism will start with Windows" : "Asterism will not start with Windows");
+        }
+        else
+        {
+            _shell.Engine.LogLine("ERROR", error);
+            _shell.ShowToast(error);
+        }
+        Load();
+    }
+
+    private void OnCopyApiClick(object sender, RoutedEventArgs e) =>
+        _shell.CopyToClipboard($"http://127.0.0.1:{Config.Data.Settings.ApiPort}/api/docs", "Copied local API URL");
+
+    // ----- Text fields ------------------------------------------------------------------------
+
+    private void OnTextKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) CommitText(sender);
+    }
+
+    private void OnTextCommit(object sender, KeyboardFocusChangedEventArgs e) => CommitText(sender);
+
+    /// <summary>
+    /// Saves a text field if it changed. A number that does not parse is saved as an invalid value,
+    /// so ConfigStore.Validate (the one owner of the rules) refuses it with a clear message.
+    /// </summary>
+    private void CommitText(object sender)
+    {
+        if (_loading || _shell is null) return;
+        var s = Config.Data.Settings;
+        var text = ((System.Windows.Controls.TextBox)sender).Text.Trim();
+        if (sender == TxtInbox && text != s.AgentMailInbox) { _inboxAutoDetected = false; Save(x => x.AgentMailInbox = text, "Sender inbox saved"); }
+        else if (sender == TxtApproval && text != s.ApprovalNote) Save(x => x.ApprovalNote = text, "Approval note saved");
+        else if (sender == TxtPoll && text != s.PollIntervalSec.ToString(CultureInfo.InvariantCulture))
+        {
+            int v = int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : 0;
+            Save(x => x.PollIntervalSec = v, "Poll interval saved");
+        }
+        else if (sender == TxtStable && text != s.StableSeconds.ToString(CultureInfo.InvariantCulture))
+        {
+            double v = double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n : -1;
+            Save(x => x.StableSeconds = v, "File stability wait saved");
+        }
+        else if (sender == TxtPort && text != s.ApiPort.ToString(CultureInfo.InvariantCulture))
+        {
+            int v = int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : 0;
+            Save(x => x.ApiPort = v, "API port saved");
+        }
+    }
+
+    // ----- Folders ----------------------------------------------------------------------------
+
+    private void OnAddFolderClick(object sender, RoutedEventArgs e)
+    {
+        var picked = InputDialogs.BrowseFolder("Choose a folder to add to the global watched list");
+        if (string.IsNullOrEmpty(picked)) return;
+        var s = Config.Data.Settings;
+        var norm = ConfigStore.NormalizeFolderPath(picked, s.FeedbackRoot);
+        if (s.WatchFolders.Any(w => w.Path.Equals(norm, StringComparison.OrdinalIgnoreCase)))
+        {
+            _shell.ShowToast("That folder is already in the list.");
+            return;
+        }
+        Save(x => x.WatchFolders.Add(new WatchFolderConfig
+        {
+            Name = Path.GetFileName(norm) is { Length: > 0 } n ? n : norm,
+            Path = norm,
+            DriveUrl = GoogleDriveResolver.ResolveFolderUrl(norm) ?? ""
+        }), "Folder added. Choose which recipients follow it on the Recipients page.");
+    }
+
+    private void OnRemoveFolderClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string path }) return;
+        var followers = Config.Data.Recipients.Where(r => r.Folders.Any(f => f.Equals(path, StringComparison.OrdinalIgnoreCase))).Select(r => r.Name).ToList();
+        var question = $"Remove '{path}' from the global watched folders?"
+            + (followers.Count > 0 ? $"\n\n{string.Join(", ", followers)} will stop getting alerts from it." : "");
+        if (System.Windows.MessageBox.Show(_shell.Window, question, "Remove Folder", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (_shell.UpdateConfig(c =>
+        {
+            c.Settings.WatchFolders.RemoveAll(w => w.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
+            foreach (var r in c.Recipients) r.Folders.RemoveAll(f => f.Equals(path, StringComparison.OrdinalIgnoreCase));
+        }))
+        {
+            _shell.Engine.LogLine("INFO", $"Global watched folder removed: {path}");
+            _shell.ShowToast("Folder removed");
+            _shell.RefreshNow();
+        }
+        Load();
+    }
+
+    private void OnCopyDriveClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string url } && url.Length > 0) _shell.CopyToClipboard(url, "Copied Google Drive link");
+    }
+
+    // ----- AgentMail key ------------------------------------------------------------------------
+
+    private async void OnSetKeyClick(object sender, RoutedEventArgs e)
+    {
+        var key = InputDialogs.AskSecret(
+            _shell.Window,
+            "Set AgentMail API Key",
+            "Paste your AgentMail API key below.\nIt is stored encrypted for your Windows account in Asterism's .secrets folder, and is never shown or logged:");
+        if (string.IsNullOrWhiteSpace(key)) return;
+        key = key.Trim();
+
+        var keyPath = Path.Combine(_shell.Engine.DataDir, ".secrets", "agentmail.json");
+        try
+        {
+            AgentMailKey.SaveProtected(keyPath, key);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException)
+        {
+            _shell.ShowToast($"Could not save the API key: {ex.Message}");
+            return;
+        }
+        _shell.Engine.LogLine("INFO", "AgentMail API key saved (encrypted) from Settings.");
+        Save(s => s.AgentMailKeyFile = keyPath, "API key saved. Looking for the sender inbox…");
+
+        var (inboxes, error) = await Task.Run(() => EmailPlugin.DiscoverInboxes(key));
+        string? inbox = null;
+        if (error is not null)
+            _shell.ShowToast($"API key saved, but its inboxes could not be listed ({error}). Check the sender inbox.");
+        else if (inboxes.Count == 1)
+            inbox = inboxes[0];
+        else if (inboxes.Count > 1)
+            inbox = InputDialogs.AskChoice(_shell.Window, "Select Sender Inbox", "Choose which AgentMail inbox to send from:", inboxes, "Use Inbox");
+        else
+            _shell.ShowToast("API key saved, but it has no inboxes. Enter the sender inbox by hand.");
+
+        if (!string.IsNullOrWhiteSpace(inbox))
+        {
+            _inboxAutoDetected = true;
+            Save(s => s.AgentMailInbox = inbox, $"API key saved & sender inbox set: {inbox}");
+        }
+    }
+
+    private void OnBrowseKeyClick(object sender, RoutedEventArgs e)
+    {
+        var picked = InputDialogs.BrowseFile("Select AgentMail key file", "JSON files (*.json)|*.json|All files (*.*)|*.*", TxtKeyFile.Text);
+        if (!string.IsNullOrEmpty(picked)) Save(s => s.AgentMailKeyFile = picked, "Key file set");
+    }
+}

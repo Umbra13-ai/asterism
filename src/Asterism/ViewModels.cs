@@ -1,0 +1,183 @@
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using Asterism.Core;
+
+namespace Asterism;
+
+/// <summary>A small coloured label. Kind: session, email, fail or none.</summary>
+public sealed record PillVm(string Text, string Kind, string Tooltip = "");
+
+/// <summary>One row of the dashboard recipient list.</summary>
+public sealed class AgentRowVm
+{
+    public string Id { get; init; } = "";
+    public string Name { get; init; } = "";
+    public string Provider { get; init; } = "";
+    public bool Enabled { get; init; }
+    public List<PillVm> Methods { get; init; } = [];
+    public string LastTime { get; init; } = "";
+    public string LastAgo { get; init; } = "";
+    public string PrimaryFolder { get; init; } = "—";
+    public bool NeedsAttention { get; init; }
+    public string AttentionReason { get; init; } = "";
+    public int PendingCount { get; init; }
+    public bool HasPending => PendingCount > 0;
+    public string PendingText => $"{PendingCount} QUEUED";
+    public string SwitchTooltip => Enabled ? "Disable monitoring & alerts" : "Enable monitoring & alerts";
+    public string RowTooltip => NeedsAttention ? $"Needs attention: {AttentionReason}" : "";
+
+    /// <summary>Everything shown, so the list is rebuilt only when something visible changed.</summary>
+    public string Signature => string.Join("|", Id, Name, Provider, Enabled, string.Join(",", Methods.Select(m => m.Text + m.Kind)),
+        LastTime, LastAgo, PrimaryFolder, NeedsAttention, AttentionReason, PendingCount);
+}
+
+/// <summary>One recipient's result inside an activity record.</summary>
+public sealed record ActivityRecipientVm(string Name, string Outcome, string StatusKind, string Detail);
+
+/// <summary>One alert in the activity list (and the dashboard's recent feed).</summary>
+public sealed class ActivityRowVm : INotifyPropertyChanged
+{
+    public string Id { get; init; } = "";
+    public string Time { get; init; } = "";
+    public string Ago { get; init; } = "";
+    public string File { get; init; } = "";
+    public string FolderPath { get; init; } = "";
+    public string DriveUrl { get; init; } = "";
+    public string Detail { get; init; } = "";
+    public string RecipientsText { get; init; } = "";
+    public string StatusText { get; init; } = "";
+    /// <summary>ok, danger, muted (simulated, tests only) or paused (skipped).</summary>
+    public string StatusKind { get; init; } = "ok";
+    public string ShortStatus { get; init; } = "";
+    public bool Failed { get; init; }
+    public bool UsedSession { get; init; }
+    public bool UsedEmail { get; init; }
+    public string Note { get; init; } = "";
+    public List<ActivityRecipientVm> Recipients { get; init; } = [];
+    public bool HasFolder => FolderPath.Length > 0;
+    public bool HasDriveUrl => DriveUrl.Length > 0;
+    public bool HasNote => Note.Length > 0;
+    public string TimeAndAgo => $"{Time} · {Ago}";
+
+    private bool _isExpanded;
+    public bool IsExpanded
+    {
+        get => _isExpanded;
+        set { if (_isExpanded != value) { _isExpanded = value; OnChanged(); } }
+    }
+
+    public string Signature => $"{Id}|{Ago}";
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void OnChanged([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
+/// <summary>One folder line in the recipient editor or the settings page.</summary>
+public sealed class FolderVm
+{
+    public string Path { get; init; } = "";
+    public string DriveUrl { get; init; } = "";
+    public bool IsChecked { get; set; }
+    public bool IsPrimary { get; init; }
+    public bool IsFirst { get; init; }
+    public bool IsLast { get; init; }
+    public int Index { get; init; }
+    public bool HasDriveUrl => DriveUrl.Length > 0;
+    public bool NoDriveUrl => DriveUrl.Length == 0;
+}
+
+/// <summary>One session in the session picker drawer.</summary>
+public sealed class SessionVm
+{
+    public required DiscoveredSession Session { get; init; }
+    public string Name => Session.Name;
+    public string Id => Session.Id;
+    public bool IsRunning => Session.IsRunning;
+    public string Status => Session.IsRunning ? Session.Status : $"{Session.Status} · {Session.LastActiveDisplay}";
+    public string Folder => Session.Folder;
+    public bool HasFolder => !string.IsNullOrWhiteSpace(Session.Folder);
+}
+
+/// <summary>Turns engine snapshots into rows for the views.</summary>
+public static class Rows
+{
+    public static string Ago(double now, double t)
+    {
+        var age = Math.Max(0, now - t);
+        return age < 60 ? "just now" : $"{TimeHelper.FormatDuration(age)} ago";
+    }
+
+    public static AgentRowVm Agent(AgentStatusRow a, RecipientConfig? cfg, double now)
+    {
+        var pills = a.Methods.Select(m => m.Failed
+                ? new PillVm($"{m.Label} (FAIL)", "fail", $"Last {m.Label.ToLowerInvariant()} delivery: {m.Outcome}. {m.Detail}")
+                : new PillVm(m.Label, m.Key == "session_wake" ? "session" : "email"))
+            .ToList();
+        if (pills.Count == 0) pills.Add(new PillVm("None", "none", "No delivery method is turned on."));
+        return new AgentRowVm
+        {
+            Id = cfg?.Id ?? a.Name,
+            Name = a.Name,
+            Provider = a.Provider,
+            Enabled = a.Enabled,
+            Methods = pills,
+            LastTime = a.LastAlertTime.HasValue ? TimeHelper.FormatShortTime(a.LastAlertTime.Value) : "No alerts yet",
+            LastAgo = a.LastAlertTime.HasValue ? Ago(now, a.LastAlertTime.Value) : "—",
+            PrimaryFolder = string.IsNullOrWhiteSpace(a.PrimaryAlertPath) || a.PrimaryAlertPath == "-" ? "—" : a.PrimaryAlertPath,
+            NeedsAttention = a.NeedsAttention,
+            AttentionReason = a.AttentionReason,
+            PendingCount = a.PendingCount
+        };
+    }
+
+    public static string OutcomeWord(RecipientAlertOutcome o) =>
+        string.IsNullOrEmpty(o.Outcome) ? (o.Ok ? "delivered" : "failed") : o.Outcome.Replace('_', ' ');
+
+    private static string OutcomeKind(RecipientAlertOutcome o) => !o.Ok ? "danger" : o.Outcome switch
+    {
+        "simulated" => "muted",
+        "skipped" => "paused",
+        _ => "ok"
+    };
+
+    public static ActivityRowVm Activity(RecentAlertRecord r, double now)
+    {
+        var outcomes = r.Recipients.ToList();
+        string status, kind, shortStatus;
+        if (r.Blocked) { status = "BLOCKED"; kind = "danger"; shortStatus = "BLOCKED"; }
+        else if (r.AnyFailed) { status = "FAILED"; kind = "danger"; shortStatus = "FAILED"; }
+        else if (outcomes.Count > 0 && outcomes.All(o => o.Value.Outcome == "simulated")) { status = "SIMULATED"; kind = "muted"; shortStatus = "SIMULATED"; }
+        else if (outcomes.Count > 0 && outcomes.All(o => o.Value.Outcome == "skipped")) { status = "SKIPPED"; kind = "paused"; shortStatus = "SKIPPED"; }
+        else { status = "DELIVERED"; kind = "ok"; shortStatus = "OK"; }
+
+        string detail;
+        if (r.Blocked)
+            detail = $"Not sent: {(r.Note.Length > 0 ? r.Note : "stopped by the secret check")}";
+        else if (outcomes.Count == 0)
+            detail = r.Note.Length > 0 ? r.Note : "No recipients.";
+        else
+            detail = string.Join(" · ", outcomes.Select(o => $"{o.Key}: {OutcomeWord(o.Value)}"))
+                     + (r.Note.Length > 0 ? $"  ({r.Note})" : "");
+
+        var methods = outcomes.SelectMany(o => o.Value.Methods).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return new ActivityRowVm
+        {
+            Id = r.Id,
+            Time = TimeHelper.FormatShortTime(r.Time),
+            Ago = Ago(now, r.Time),
+            File = r.File,
+            FolderPath = r.FolderPath.Length > 0 ? r.FolderPath : r.Folder,
+            DriveUrl = r.DriveUrl,
+            Detail = detail,
+            RecipientsText = outcomes.Count == 0 ? "—" : string.Join(", ", outcomes.Select(o => o.Key)),
+            StatusText = status,
+            StatusKind = kind,
+            ShortStatus = shortStatus,
+            Failed = r.Blocked || r.AnyFailed,
+            UsedSession = methods.Contains("session_wake"),
+            UsedEmail = methods.Contains("email") || methods.Contains("backup_email"),
+            Note = r.Note,
+            Recipients = outcomes.Select(o => new ActivityRecipientVm(o.Key, OutcomeWord(o.Value).ToUpperInvariant(), OutcomeKind(o.Value), o.Value.Detail)).ToList()
+        };
+    }
+}

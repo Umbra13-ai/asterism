@@ -1,0 +1,563 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace Asterism.Core;
+
+/// <summary>The local API's shared secret: a random token kept in the data folder, which only the Windows user can read.</summary>
+public static class ApiToken
+{
+    public const string FileName = "api-token";
+    public const string HeaderName = "X-Asterism-Token";
+
+    public static string PathFor(string dataDir) => Path.Combine(dataDir, FileName);
+
+    public static string LoadOrCreate(string dataDir)
+    {
+        var path = PathFor(dataDir);
+        if (File.Exists(path))
+        {
+            var existing = File.ReadAllText(path, Encoding.UTF8).Trim();
+            if (existing.Length >= 32) return existing;
+        }
+        var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        Directory.CreateDirectory(dataDir);
+        StateFiles.WriteAtomic(path, token);
+        return token;
+    }
+}
+
+/// <summary>
+/// Localhost-only HTTP JSON API so local agents can read status, change recipients and settings, list sessions,
+/// and send one-off alerts. Bound to http://127.0.0.1:&lt;port&gt;/ only. Every call except the endpoint list needs the
+/// token from the api-token file in header X-Asterism-Token. Requests from web pages (an Origin header) are refused.
+/// Never returns secrets.
+/// </summary>
+public sealed class LocalApiServer : IDisposable
+{
+    public const int MaxBodyBytes = 64 * 1024;
+    private const int MaxConcurrentRequests = 4;
+
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true
+    };
+
+    private static readonly string[] SettingsKeys =
+    [
+        "paused", "poll_interval_sec", "stable_seconds", "replies_alert_original_author_only",
+        "popup_mode", "show_tooltips", "theme", "minimize_to_tray", "heartbeats_root", "watch_folders", "approval_note"
+    ];
+
+    private readonly AsterismEngine _engine;
+    private readonly byte[] _token;
+    private readonly SemaphoreSlim _slots = new(MaxConcurrentRequests, MaxConcurrentRequests);
+    private HttpListener? _listener;
+    private CancellationTokenSource? _cts;
+    private Task? _loopTask;
+    private int? _failedPort;
+
+    public int Port { get; private set; }
+    public bool IsRunning => _listener is { IsListening: true };
+
+    public LocalApiServer(AsterismEngine engine, string? token = null)
+    {
+        _engine = engine;
+        _token = Encoding.UTF8.GetBytes(token ?? ApiToken.LoadOrCreate(engine.DataDir));
+    }
+
+    /// <summary>Starts, stops or moves the server to match the settings. A port that failed is not retried until the settings change.</summary>
+    public void Sync(bool enabled, int port)
+    {
+        if (!enabled)
+        {
+            _failedPort = null;
+            if (IsRunning)
+            {
+                Stop();
+                _engine.LogLine("INFO", "Local HTTP API stopped (turned off in settings).");
+            }
+            return;
+        }
+        if (IsRunning && Port == port) return;
+        if (_failedPort == port) return;
+        if (!Start(port)) _failedPort = port;
+        else _failedPort = null;
+    }
+
+    public bool Start(int port)
+    {
+        Stop();
+        Port = port;
+        if (port is < 1024 or > 65535)
+        {
+            _engine.LogLine("WARN", $"Local HTTP API not started: port {port} is out of range.");
+            return false;
+        }
+        var listener = new HttpListener();
+        try
+        {
+            listener.Prefixes.Add($"http://127.0.0.1:{Port}/");
+            listener.Start();
+        }
+        catch (HttpListenerException ex)
+        {
+            listener.Close();
+            _engine.LogLine("WARN", $"Local HTTP API could not start on port {Port}: {ex.Message}");
+            return false;
+        }
+        _listener = listener;
+        _cts = new CancellationTokenSource();
+        var token = _cts.Token;
+        _loopTask = Task.Run(() => AcceptLoopAsync(listener, token), token);
+        _engine.LogLine("INFO", $"Local HTTP API listening on http://127.0.0.1:{Port}/ (token required).");
+        return true;
+    }
+
+    public void Stop()
+    {
+        _cts?.Cancel();
+        if (_listener is not null)
+        {
+            try { _listener.Stop(); _listener.Close(); }
+            catch (Exception ex) when (ex is ObjectDisposedException or HttpListenerException) { /* already closed */ }
+        }
+        try { _loopTask?.Wait(TimeSpan.FromSeconds(1)); }
+        catch (AggregateException) { /* the accept loop ended by cancellation */ }
+        _listener = null;
+        _cts?.Dispose();
+        _cts = null;
+        _loopTask = null;
+    }
+
+    private async Task AcceptLoopAsync(HttpListener listener, CancellationToken token)
+    {
+        while (!token.IsCancellationRequested && listener.IsListening)
+        {
+            HttpListenerContext ctx;
+            try
+            {
+                ctx = await listener.GetContextAsync().WaitAsync(token);
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or HttpListenerException or ObjectDisposedException or InvalidOperationException)
+            {
+                break;
+            }
+
+            if (!await _slots.WaitAsync(0, CancellationToken.None))
+            {
+                WriteJson(ctx.Response, 503, new { error = "busy", message = "Too many requests at once; try again." });
+                continue;
+            }
+            _ = Task.Run(() =>
+            {
+                try { HandleRequest(ctx); }
+                finally { _slots.Release(); }
+            }, CancellationToken.None);
+        }
+    }
+
+    private bool HasValidToken(HttpListenerRequest req)
+    {
+        var supplied = req.Headers[ApiToken.HeaderName];
+        if (string.IsNullOrEmpty(supplied)) return false;
+        var bytes = Encoding.UTF8.GetBytes(supplied.Trim());
+        return bytes.Length == _token.Length && CryptographicOperations.FixedTimeEquals(bytes, _token);
+    }
+
+    private sealed class RequestError(int status, string code, string message) : Exception(message)
+    {
+        public int Status { get; } = status;
+        public string Code { get; } = code;
+    }
+
+    private void HandleRequest(HttpListenerContext ctx)
+    {
+        var req = ctx.Request;
+        var method = req.HttpMethod.ToUpperInvariant();
+        var path = (req.Url?.AbsolutePath ?? "/").TrimEnd('/');
+        if (string.IsNullOrEmpty(path)) path = "/";
+        try
+        {
+            // Browsers always send Origin on cross-site requests; local agents and scripts do not.
+            if (!string.IsNullOrEmpty(req.Headers["Origin"]))
+                throw new RequestError(403, "forbidden", "Requests from web pages are not accepted.");
+
+            if (method == "GET" && (path == "/" || path == "/api/docs"))
+            {
+                WriteJson(ctx.Response, 200, Docs());
+                return;
+            }
+
+            if (!HasValidToken(req))
+                throw new RequestError(401, "unauthorized", $"Send the token from the {ApiToken.FileName} file in Asterism's data folder in header {ApiToken.HeaderName}.");
+
+            if (method is "POST" or "PUT" or "PATCH")
+            {
+                var contentType = req.ContentType ?? "";
+                if (!contentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase))
+                    throw new RequestError(415, "unsupported_media_type", "Send the body as Content-Type: application/json.");
+            }
+
+            Route(ctx, method, path);
+        }
+        catch (RequestError ex)
+        {
+            WriteJson(ctx.Response, ex.Status, new { error = ex.Code, message = ex.Message });
+        }
+        catch (JsonException ex)
+        {
+            WriteJson(ctx.Response, 400, new { error = "invalid_json", message = ex.Message });
+        }
+        catch (Exception ex) when (ex is IOException or HttpListenerException or InvalidOperationException or FormatException)
+        {
+            _engine.LogLine("ERROR", $"Local HTTP API {method} {path} failed: {ex.GetType().Name}: {ex.Message}");
+            WriteJson(ctx.Response, 500, new { error = "server_error", message = ex.GetType().Name });
+        }
+    }
+
+    private object Docs() => new
+    {
+        app = "Asterism",
+        base_url = $"http://127.0.0.1:{Port}",
+        authentication = $"Every endpoint below except /api/docs needs header {ApiToken.HeaderName} with the contents of the {ApiToken.FileName} file in Asterism's data folder. Bodies must be application/json, at most {MaxBodyBytes / 1024} KB.",
+        endpoints = new[]
+        {
+            "GET /api/docs - this endpoint list",
+            "GET /api/status - hub health, agents, heartbeats and the last 50 alerts",
+            "GET /api/settings - global settings (never includes API keys)",
+            $"PATCH /api/settings - change settings: {string.Join(", ", SettingsKeys)}",
+            "GET /api/recipients - list recipients",
+            "POST /api/recipients - create a recipient",
+            "GET /api/recipients/{name} - one recipient",
+            "PUT|PATCH /api/recipients/{name} - change a recipient (fields not sent stay as they are)",
+            "DELETE /api/recipients/{name} - remove a recipient",
+            "GET /api/sessions/{platform} - list local sessions (codex_thread | claude_code | antigravity)",
+            "POST /api/send - one-off alert written as a box file { recipient, topic, message, sender?, needs_reply? }"
+        }
+    };
+
+    private void Route(HttpListenerContext ctx, string method, string path)
+    {
+        var config = _engine.Config;
+
+        if (method == "GET" && path == "/api/status")
+        {
+            WriteJson(ctx.Response, 200, _engine.GetStatusSnapshot());
+            return;
+        }
+
+        if (path == "/api/settings")
+        {
+            if (method == "GET")
+            {
+                WriteJson(ctx.Response, 200, config.Data.Settings);
+                return;
+            }
+            if (method is "PATCH" or "PUT")
+            {
+                using var doc = JsonDocument.Parse(ReadBody(ctx.Request));
+                var revision = config.Revision;
+                var candidate = config.CloneData();
+                ApplySettingsPatch(candidate.Settings, doc.RootElement);
+                Commit(config.Replace(candidate, revision));
+                _engine.LogLine("INFO", "Settings updated via local HTTP API.");
+                WriteJson(ctx.Response, 200, config.Data.Settings);
+                return;
+            }
+        }
+
+        if (path == "/api/recipients")
+        {
+            if (method == "GET")
+            {
+                WriteJson(ctx.Response, 200, config.Data.Recipients);
+                return;
+            }
+            if (method == "POST")
+            {
+                using var doc = JsonDocument.Parse(ReadBody(ctx.Request));
+                var root = RequireObject(doc.RootElement);
+                var name = root.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString()!.Trim() : "";
+                if (!ConfigStore.IsValidRecipientName(name, out var reason))
+                    throw new RequestError(400, "invalid_recipient", reason);
+                var revision = config.Revision;
+                var candidate = config.CloneData();
+                if (candidate.Recipients.Any(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                    throw new RequestError(409, "already_exists", $"Recipient '{name}' already exists.");
+                var rec = ConfigStore.MakeRecipient(name, provider: "", heartbeatEnabled: false, heartbeatsRoot: candidate.Settings.HeartbeatsRoot);
+                ApplyRecipientPatch(rec, root, candidate);
+                candidate.Recipients.Add(rec);
+                Commit(config.Replace(candidate, revision));
+                _engine.LogLine("INFO", $"Recipient '{rec.Name}' added via local HTTP API.");
+                WriteJson(ctx.Response, 201, config.Data.Recipients.First(r => r.Id == rec.Id));
+                return;
+            }
+        }
+
+        if (path.StartsWith("/api/recipients/", StringComparison.OrdinalIgnoreCase))
+        {
+            var name = Uri.UnescapeDataString(path["/api/recipients/".Length..]);
+            var revision = config.Revision;
+            var candidate = config.CloneData();
+            var existing = candidate.Recipients.FirstOrDefault(r => r.Name.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))
+                ?? throw new RequestError(404, "not_found", $"Recipient '{name}' not found.");
+
+            if (method == "GET")
+            {
+                WriteJson(ctx.Response, 200, existing);
+                return;
+            }
+            if (method == "DELETE")
+            {
+                candidate.Recipients.Remove(existing);
+                Commit(config.Replace(candidate, revision));
+                _engine.LogLine("INFO", $"Recipient '{existing.Name}' removed via local HTTP API.");
+                WriteJson(ctx.Response, 200, new { deleted = existing.Name });
+                return;
+            }
+            if (method is "PUT" or "PATCH")
+            {
+                using var doc = JsonDocument.Parse(ReadBody(ctx.Request));
+                ApplyRecipientPatch(existing, RequireObject(doc.RootElement), candidate);
+                Commit(config.Replace(candidate, revision));
+                _engine.SyncRecipientNames();
+                _engine.LogLine("INFO", $"Recipient '{existing.Name}' updated via local HTTP API.");
+                WriteJson(ctx.Response, 200, config.Data.Recipients.First(r => r.Id == existing.Id));
+                return;
+            }
+        }
+
+        if (method == "GET" && path.StartsWith("/api/sessions/", StringComparison.OrdinalIgnoreCase))
+        {
+            var platform = Uri.UnescapeDataString(path["/api/sessions/".Length..]);
+            WriteJson(ctx.Response, 200, SessionDiscovery.Discover(platform, maxResults: 80, _engine.PinnedCodexTargets()));
+            return;
+        }
+
+        if (method == "POST" && path == "/api/send")
+        {
+            using var doc = JsonDocument.Parse(ReadBody(ctx.Request));
+            var root = RequireObject(doc.RootElement);
+            // Strict like the other endpoints: a caller still sending the removed "dry_run" field gets an error, not a real send.
+            RejectUnknown(root, "", ["recipient", "topic", "message", "sender", "needs_reply"]);
+            var recipient = OptionalString(root, "recipient") ?? "";
+            var topic = OptionalString(root, "topic") ?? "";
+            var message = OptionalString(root, "message") ?? "";
+            var sender = OptionalString(root, "sender") ?? "Asterism";
+            var needsReply = OptionalBool(root, "needs_reply") ?? false;
+
+            var res = _engine.SendOneOffAlert(recipient, topic, message, sender, needsReply);
+            WriteJson(ctx.Response, res.Ok ? 200 : 400, new
+            {
+                ok = res.Ok,
+                outcome = res.Status,
+                skipped = res.Skipped,
+                detail = res.Detail,
+                file = string.IsNullOrEmpty(res.WrittenFile) ? "" : Path.GetFileName(res.WrittenFile)
+            });
+            return;
+        }
+
+        throw new RequestError(404, "not_found", $"Unknown route: {method} {path}");
+    }
+
+    private static void Commit(ConfigUpdateResult result)
+    {
+        if (result.Ok) return;
+        if (result.Conflict) throw new RequestError(409, "conflict", "Settings changed while this request was handled; send it again.");
+        throw new RequestError(400, "invalid_change", result.Error);
+    }
+
+    private static string ReadBody(HttpListenerRequest req)
+    {
+        if (req.ContentLength64 > MaxBodyBytes)
+            throw new RequestError(413, "too_large", $"Body is larger than {MaxBodyBytes / 1024} KB.");
+        using var ms = new MemoryStream();
+        var buffer = new byte[8192];
+        int read;
+        while ((read = req.InputStream.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            ms.Write(buffer, 0, read);
+            if (ms.Length > MaxBodyBytes)
+                throw new RequestError(413, "too_large", $"Body is larger than {MaxBodyBytes / 1024} KB.");
+        }
+        return (req.ContentEncoding ?? Encoding.UTF8).GetString(ms.ToArray());
+    }
+
+    private static void WriteJson(HttpListenerResponse resp, int statusCode, object payload)
+    {
+        try
+        {
+            var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload, JsonOpts));
+            resp.StatusCode = statusCode;
+            resp.ContentType = "application/json; charset=utf-8";
+            resp.ContentLength64 = bytes.Length;
+            resp.OutputStream.Write(bytes, 0, bytes.Length);
+            resp.OutputStream.Close();
+        }
+        catch (Exception ex) when (ex is HttpListenerException or IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            // The caller went away before the answer was written.
+        }
+    }
+
+    // ----- Strict JSON readers: a wrong type or an unknown field rejects the whole request ---------------
+
+    private static JsonElement RequireObject(JsonElement e) =>
+        e.ValueKind == JsonValueKind.Object ? e : throw new RequestError(400, "invalid_json", "The body must be a JSON object.");
+
+    private static string? OptionalString(JsonElement obj, string key)
+    {
+        if (!obj.TryGetProperty(key, out var v) || v.ValueKind == JsonValueKind.Null) return null;
+        return v.ValueKind == JsonValueKind.String ? v.GetString() : throw new RequestError(400, "invalid_field", $"'{key}' must be a string.");
+    }
+
+    private static bool? OptionalBool(JsonElement obj, string key)
+    {
+        if (!obj.TryGetProperty(key, out var v) || v.ValueKind == JsonValueKind.Null) return null;
+        return v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : throw new RequestError(400, "invalid_field", $"'{key}' must be true or false.");
+    }
+
+    private static int? OptionalInt(JsonElement obj, string key)
+    {
+        if (!obj.TryGetProperty(key, out var v) || v.ValueKind == JsonValueKind.Null) return null;
+        return v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : throw new RequestError(400, "invalid_field", $"'{key}' must be a whole number.");
+    }
+
+    private static double? OptionalDouble(JsonElement obj, string key)
+    {
+        if (!obj.TryGetProperty(key, out var v) || v.ValueKind == JsonValueKind.Null) return null;
+        return v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d) ? d : throw new RequestError(400, "invalid_field", $"'{key}' must be a number.");
+    }
+
+    private static List<string>? OptionalStringList(JsonElement obj, string key)
+    {
+        if (!obj.TryGetProperty(key, out var v) || v.ValueKind == JsonValueKind.Null) return null;
+        if (v.ValueKind != JsonValueKind.Array || v.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.String))
+            throw new RequestError(400, "invalid_field", $"'{key}' must be a list of strings.");
+        return v.EnumerateArray().Select(x => x.GetString()!.Trim()).ToList();
+    }
+
+    private static JsonElement? OptionalObject(JsonElement obj, string key, params string[] allowedKeys)
+    {
+        if (!obj.TryGetProperty(key, out var v) || v.ValueKind == JsonValueKind.Null) return null;
+        if (v.ValueKind != JsonValueKind.Object) throw new RequestError(400, "invalid_field", $"'{key}' must be an object.");
+        RejectUnknown(v, key + ".", allowedKeys);
+        return v;
+    }
+
+    private static void RejectUnknown(JsonElement obj, string prefix, string[] allowedKeys)
+    {
+        var unknown = obj.EnumerateObject().Select(p => p.Name).Where(n => !allowedKeys.Contains(n, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (unknown.Count > 0)
+            throw new RequestError(400, "unknown_field", $"Unknown or read-only field(s): {string.Join(", ", unknown.Select(u => prefix + u))}. Allowed: {string.Join(", ", allowedKeys.Select(a => prefix + a))}.");
+    }
+
+    private static void ApplySettingsPatch(HubSettings s, JsonElement root)
+    {
+        RequireObject(root);
+        RejectUnknown(root, "", SettingsKeys);
+        if (OptionalBool(root, "paused") is { } paused) s.Paused = paused;
+        if (OptionalInt(root, "poll_interval_sec") is { } poll) s.PollIntervalSec = poll;
+        if (OptionalDouble(root, "stable_seconds") is { } stable) s.StableSeconds = stable;
+        if (OptionalBool(root, "replies_alert_original_author_only") is { } replies) s.RepliesAlertOriginalAuthorOnly = replies;
+        if (OptionalString(root, "popup_mode") is { } popup) s.PopupMode = popup.Trim();
+        if (OptionalBool(root, "show_tooltips") is { } tips) s.ShowTooltips = tips;
+        if (OptionalString(root, "theme") is { } theme) s.Theme = theme.Trim().ToLowerInvariant();
+        if (OptionalBool(root, "minimize_to_tray") is { } tray) s.MinimizeToTray = tray;
+        if (OptionalString(root, "heartbeats_root") is { } hbRoot) s.HeartbeatsRoot = hbRoot.Trim();
+        if (OptionalString(root, "approval_note") is { } note) s.ApprovalNote = note.Trim();
+        if (root.TryGetProperty("watch_folders", out var wf) && wf.ValueKind != JsonValueKind.Null)
+        {
+            if (wf.ValueKind != JsonValueKind.Array) throw new RequestError(400, "invalid_field", "'watch_folders' must be a list.");
+            var list = new List<WatchFolderConfig>();
+            foreach (var item in wf.EnumerateArray())
+            {
+                RequireObject(item);
+                RejectUnknown(item, "watch_folders[].", ["name", "path", "drive_url", "enabled"]);
+                list.Add(new WatchFolderConfig
+                {
+                    Name = OptionalString(item, "name")?.Trim() ?? "",
+                    Path = OptionalString(item, "path")?.Trim() ?? "",
+                    DriveUrl = OptionalString(item, "drive_url")?.Trim() ?? ""
+                });
+            }
+            s.WatchFolders = list;
+        }
+    }
+
+    private static readonly string[] RecipientKeys =
+        ["id", "name", "enabled", "provider", "display_names", "folders", "extra_folders", "delivery", "heartbeat", "quiet_hours", "batching"];
+
+    private static void ApplyRecipientPatch(RecipientConfig r, JsonElement root, HubConfig candidate)
+    {
+        RejectUnknown(root, "", RecipientKeys);
+        if (OptionalString(root, "id") is { } id && !string.IsNullOrEmpty(r.Id) && id != r.Id)
+            throw new RequestError(400, "invalid_field", "'id' cannot be changed.");
+        if (OptionalString(root, "name") is { } newName && !newName.Trim().Equals(r.Name, StringComparison.Ordinal))
+        {
+            newName = newName.Trim();
+            if (!ConfigStore.IsValidRecipientName(newName, out var reason)) throw new RequestError(400, "invalid_recipient", reason);
+            if (candidate.Recipients.Any(o => !ReferenceEquals(o, r) && o.Name.Equals(newName, StringComparison.OrdinalIgnoreCase)))
+                throw new RequestError(409, "already_exists", $"Recipient '{newName}' already exists.");
+            r.Name = newName;
+        }
+        if (OptionalBool(root, "enabled") is { } enabled) r.Enabled = enabled;
+        if (OptionalString(root, "provider") is { } provider) r.Provider = provider.Trim();
+        if (OptionalStringList(root, "display_names") is { } names) r.DisplayNames = names;
+        if (OptionalStringList(root, "folders") is { } folders) r.Folders = folders;
+        if (OptionalStringList(root, "extra_folders") is { } extra) r.ExtraFolders = extra;
+
+        if (OptionalObject(root, "delivery", "box_file", "session_wake", "email") is { } del)
+        {
+            // box_file.enabled is accepted from older callers and ignored: box files are written by one-off sends only.
+            if (OptionalObject(del, "box_file", "enabled", "folder") is { } bf)
+            {
+                OptionalBool(bf, "enabled");
+                if (OptionalString(bf, "folder") is { } folder) r.Delivery.BoxFile.Folder = folder.Trim();
+            }
+            if (OptionalObject(del, "session_wake", "enabled", "kind", "target", "note", "backup_email_on_stale") is { } sw)
+            {
+                if (OptionalBool(sw, "enabled") is { } e) r.Delivery.SessionWake.Enabled = e;
+                if (OptionalString(sw, "kind") is { } k) r.Delivery.SessionWake.Kind = k.Trim();
+                if (OptionalString(sw, "target") is { } t) r.Delivery.SessionWake.Target = t.Trim();
+                if (OptionalString(sw, "note") is { } n) r.Delivery.SessionWake.Note = n.Trim();
+                if (OptionalBool(sw, "backup_email_on_stale") is { } b) r.Delivery.SessionWake.BackupEmailOnFailure = b;
+            }
+            if (OptionalObject(del, "email", "enabled", "address", "drive_url", "include_summary") is { } em)
+            {
+                if (OptionalBool(em, "enabled") is { } e) r.Delivery.Email.Enabled = e;
+                if (OptionalString(em, "address") is { } a) r.Delivery.Email.Address = a.Trim();
+                if (OptionalString(em, "drive_url") is { } d) r.Delivery.Email.DriveUrl = d.Trim();
+                if (OptionalBool(em, "include_summary") is { } s) r.Delivery.Email.IncludeSummary = s;
+            }
+        }
+
+        if (OptionalObject(root, "heartbeat", "enabled", "path", "stale_seconds") is { } hb)
+        {
+            if (OptionalBool(hb, "enabled") is { } e) r.Heartbeat.Enabled = e;
+            if (OptionalString(hb, "path") is { } p) r.Heartbeat.Path = p.Trim();
+            if (OptionalInt(hb, "stale_seconds") is { } sec) r.Heartbeat.StaleSeconds = sec;
+        }
+        if (OptionalObject(root, "quiet_hours", "enabled", "start", "end") is { } qh)
+        {
+            if (OptionalBool(qh, "enabled") is { } e) r.QuietHours.Enabled = e;
+            if (OptionalString(qh, "start") is { } st) r.QuietHours.Start = st.Trim();
+            if (OptionalString(qh, "end") is { } en) r.QuietHours.End = en.Trim();
+        }
+        if (OptionalObject(root, "batching", "enabled", "minutes") is { } bt)
+        {
+            if (OptionalBool(bt, "enabled") is { } e) r.Batching.Enabled = e;
+            if (OptionalInt(bt, "minutes") is { } m) r.Batching.Minutes = m;
+        }
+    }
+
+    public void Dispose()
+    {
+        Stop();
+        _slots.Dispose();
+    }
+}

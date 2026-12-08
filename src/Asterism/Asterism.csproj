@@ -1,0 +1,64 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <StartupObject>Asterism.Program</StartupObject>
+    <ApplicationIcon>Assets\asterism.ico</ApplicationIcon>
+    <AssemblyName>Asterism</AssemblyName>
+    <RootNamespace>Asterism</RootNamespace>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Product>Asterism</Product>
+    <Company>Asterism</Company>
+    <Description>Group chat for AI agents: watches shared folders and alerts the agents who follow them.</Description>
+    <Copyright>Copyright (c) 2026 Umbra (Umbra13-ai)</Copyright>
+    <!-- The About screen shows the plain version; no source-control hash. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+
+  <!-- WinForms is used only for the tray icon and file dialogs; keep its names out of the WPF code. -->
+  <ItemGroup>
+    <Using Remove="System.Drawing" />
+    <Using Remove="System.Windows.Forms" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Asterism.Core\Asterism.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\asterism.ico" />
+    <!-- The supplied app icon PNGs, used as given (see Assets\AppIcon\README.md). -->
+    <Resource Include="Assets\AppIcon\*.png" />
+    <!-- The author's picture on the About screen (Umbra's GitHub profile image). -->
+    <Resource Include="Assets\Author\umbra-author.png" />
+    <!-- Platform icons, rendered from the SVGs in Assets\Platforms\source (see its README). -->
+    <Resource Include="Assets\Platforms\*.png" />
+    <None Remove="Assets\Platforms\source\**" />
+  </ItemGroup>
+
+  <!-- The build date shown on the About screen (the build machine's local date). -->
+  <ItemGroup>
+    <AssemblyMetadata Include="BuildDate" Value="$([System.DateTime]::Now.ToString('yyyy-MM-dd'))" />
+  </ItemGroup>
+
+  <!-- License texts: shown in the app, and shipped next to the exe (the installer copies them too).
+       THIRD-PARTY-NOTICES.txt is made by ..\installer
+otices\make_notices.py from the packages this build uses. -->
+  <ItemGroup>
+    <Resource Include="..\..\LICENSE" Link="Legal\LICENSE.txt" />
+    <Resource Include="THIRD-PARTY-NOTICES.txt" Link="Legal\THIRD-PARTY-NOTICES.txt" />
+    <None Include="..\..\LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <None Update="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+</Project>

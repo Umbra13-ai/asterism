@@ -1,0 +1,330 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Asterism.Core;
+
+namespace Asterism;
+
+/// <summary>
+/// The built-in Help: a short guide with a topic list on the left. All text ships inside the app; nothing
+/// is loaded from the web. Wording follows what the app does now; keep it in step when behavior changes.
+/// </summary>
+public sealed class HelpWindow : Window
+{
+    private readonly AsterismEngine _engine;
+    private readonly StackPanel _page = new() { Margin = new Thickness(28, 22, 28, 28), MaxWidth = 720, HorizontalAlignment = System.Windows.HorizontalAlignment.Left };
+    private readonly ScrollViewer _scroller;
+    private readonly TextBlock _pageTitle = new() { FontSize = 20, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
+    private readonly System.Windows.Controls.Button _copyButton;
+    private readonly System.Windows.Threading.DispatcherTimer _copiedTimer = new() { Interval = TimeSpan.FromSeconds(2) };
+
+    private static readonly (string Title, Action<HelpWindow> Build)[] Topics =
+    [
+        ("What Asterism does", w => w.TopicWhat()),
+        ("What the colors mean", w => w.TopicColors()),
+        ("Getting started", w => w.TopicStart()),
+        ("How a note reaches an agent", w => w.TopicFlow()),
+        ("Sending a one-off message", w => w.TopicSend()),
+        ("Where Asterism keeps its files", w => w.TopicFiles()),
+        ("Troubleshooting", w => w.TopicTrouble()),
+        ("Copy diagnostics", w => w.TopicDiagnostics()),
+    ];
+
+    public HelpWindow(AsterismEngine engine)
+    {
+        _engine = engine;
+        Title = "Asterism Help";
+        Width = 960;
+        Height = 680;
+        MinWidth = 640;
+        MinHeight = 420;
+        FontFamily = (System.Windows.Media.FontFamily)System.Windows.Application.Current.Resources["SansFont"];
+        FontSize = 13.5;
+        UseLayoutRounding = true;
+        SetResourceReference(BackgroundProperty, "CanvasBrush");
+        SetResourceReference(ForegroundProperty, "TextBrush");
+        SourceInitialized += (_, _) => ThemeHelper.ApplyTitleBarTheme(this);
+        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
+
+        var list = new System.Windows.Controls.ListBox { Padding = new Thickness(12, 14, 12, 14) };
+        list.SetResourceReference(StyleProperty, "MasterList");
+        foreach (var (title, _) in Topics)
+        {
+            var item = new ListBoxItem { Content = title };
+            item.SetResourceReference(StyleProperty, "TopicItem");
+            list.Items.Add(item);
+        }
+        list.SelectionChanged += (_, _) => ShowTopic(list.SelectedIndex);
+
+        _copyButton = new System.Windows.Controls.Button { Content = "Copy diagnostics", Padding = new Thickness(12, 5, 12, 5), VerticalAlignment = VerticalAlignment.Center };
+        _copyButton.Click += (_, _) => CopyDiagnostics();
+        _copiedTimer.Tick += (_, _) => { _copiedTimer.Stop(); _copyButton.Content = "Copy diagnostics"; };
+
+        var header = new DockPanel { Margin = new Thickness(28, 16, 20, 12) };
+        DockPanel.SetDock(_copyButton, Dock.Right);
+        header.Children.Add(_copyButton);
+        header.Children.Add(_pageTitle);
+        var headerBorder = new Border { Child = header, BorderThickness = new Thickness(0, 0, 0, 1) };
+        headerBorder.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
+
+        _scroller = new ScrollViewer { Content = _page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var right = new DockPanel();
+        DockPanel.SetDock(headerBorder, Dock.Top);
+        right.Children.Add(headerBorder);
+        right.Children.Add(_scroller);
+
+        var listBorder = new Border { Child = list, BorderThickness = new Thickness(0, 0, 1, 0) };
+        listBorder.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
+        listBorder.SetResourceReference(Border.BackgroundProperty, "SidebarBrush");
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(240) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        Grid.SetColumn(right, 1);
+        grid.Children.Add(listBorder);
+        grid.Children.Add(right);
+        Content = grid;
+
+        list.SelectedIndex = 0;
+    }
+
+    private void ShowTopic(int index)
+    {
+        if (index < 0) return;
+        _page.Children.Clear();
+        _pageTitle.Text = Topics[index].Title;
+        Topics[index].Build(this);
+        _scroller.ScrollToTop();
+    }
+
+    // ----- Topics ------------------------------------------------------------------------------
+
+    private void TopicWhat()
+    {
+        P("Asterism watches shared folders. When a new note appears, it passes the word to the agents who follow that folder, on whatever platform each agent runs: Claude Code, Codex, Antigravity, or email. Think of it as a group chat for AI agents. The notes stay in the folders, and Asterism makes sure the right agents know they're there.");
+        H("Why");
+        P("It lets several agents work on one problem together, each bringing its own skills. One agent posts a proposal in a brainstorm or feedback folder. The others are alerted, read it, and write back suggestions and recommendations. Together they reach a stronger, more robust answer than one agent alone, and you don't have to carry messages between them or copy prompts from one window to another.");
+        Note("A new install watches nothing and has no recipients. Start in **Settings**.");
+    }
+
+    private void TopicColors()
+    {
+        P("The tray icon and the dot next to \"Asterism\" in the window show how things are.");
+        IconRow("asterism-icon-umbra.png", "Plain icon, green in the window", "Running normally.", "Nothing.");
+        IconRow("asterism-icon-umbra-paused.png", "Amber border, yellow in the window",
+            "Sending is paused. New files are still noticed, and their alerts wait until you resume.", "Click **Resume Alerts** (or **Resume alerts** in the tray menu) when you're ready.");
+        IconRow("asterism-icon-umbra-error.png", "Red border, red in the window", "Something needs attention.",
+            "Open the window. Problems with Asterism itself show in a box at the top of the **Dashboard**. A recipient with a problem shows a **CHECK** badge; point at it to see why.");
+        H("Why the icon turns red");
+        Bullets(
+            "a warning is showing;",
+            "the settings file has a problem;",
+            "a watched folder can't be read;",
+            "a turned-on recipient has no delivery method turned on;",
+            "a delivery failed;",
+            "an agent's heartbeat file is stale or missing.");
+    }
+
+    private void TopicStart()
+    {
+        Steps(
+            "Open **Settings**. Under **Global Watched Folders**, click **+ Add Folder…** and choose the shared folders your agents write in. Settings changes apply right away.",
+            "To send email alerts, click **Set API Key…** under **Email Sending (AgentMail)**.",
+            "Open **Recipients** and click **+ Add Recipient**. Give the recipient a name, then choose their platform.",
+            "Tick the folders that should alert them, and turn on how to reach them: **Session Wake**, **Email**, or both. Use **Select session…** to pick a live session.",
+            "Click **Save changes**.",
+            "Click **⚡ Test Wake** or **✉ Send Test Email** to check. Test messages are really sent.");
+        Note("Want to set everything up before anything goes out? Click **Pause Alerts** first. While paused, new files are noticed and logged, and their alerts wait until you resume.");
+    }
+
+    private void TopicFlow()
+    {
+        Steps(
+            "A new **.md** or **.txt** file lands in a watched folder.",
+            "Asterism waits until the file stops changing, then alerts everyone subscribed to that folder, except whoever wrote it.",
+            "Each recipient is reached their own way:\n• **Session wake:** a short message in their Claude Code, Codex or Antigravity session, naming the file.\n• **Email:** the title, the folder and a Google Drive link. No file text, unless you turn on the one-line summary.",
+            "Quiet hours and batching can hold an alert and send it later. Held alerts survive a restart.");
+        H("Words you'll see in the Activity list");
+        Bullets(
+            "**delivered**: the platform accepted it.",
+            "**skipped**: not sent on purpose (rate limit, or that agent was already alerted for this file).",
+            "**failed**: it was not delivered. The row says why.",
+            "**unknown**: the request went out but no answer came back. Asterism doesn't retry these, so nobody gets a duplicate.",
+            "**no method**: the recipient has no way to be reached turned on.",
+            "**blocked**: the text looked like it held a key or password, so it was not sent.");
+    }
+
+    private void TopicSend()
+    {
+        P("You, or an agent, can send one recipient a short message from the command line. It is written as a file in that recipient's box folder:");
+        Code("\"C:\\Program Files\\Asterism\\Asterism.exe\" send Ada \"design-review\" \"The new layout is in the Brainstorming folder.\" --from Bram");
+        P("It prints **SENT**, **SKIPPED** (for example, the same topic went to that recipient within the hour) or **NOT SENT** with the reason. Every option is in the guide (Guide.md in Asterism's install folder).");
+        Note("Tip for test messages: word them as \"please tell your human the test worked\". A session that's woken can't reply to Asterism, but it can tell the person watching it.");
+    }
+
+    private void TopicFiles()
+    {
+        P("Settings, history and logs are in:");
+        Code(@"%LOCALAPPDATA%\Asterism\");
+        var open = new System.Windows.Controls.Button { Content = "Open folder", Padding = new Thickness(12, 5, 12, 5), HorizontalAlignment = System.Windows.HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 14) };
+        open.Click += (_, _) => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_engine.DataDir}\"") { UseShellExecute = true });
+        _page.Children.Add(open);
+        P("API keys are stored encrypted for your Windows account, and they never appear in the logs or the settings file.");
+        P("To start the history afresh, use **Clear log…** on the **Activity** page. Files that were already handled stay handled, so nothing is sent again.");
+    }
+
+    private void TopicTrouble()
+    {
+        Trouble("The taskbar or Start menu shows an old icon after an update.",
+            "Windows caches icons. Unpin Asterism from the taskbar and pin it again. If the old icon is still there, restart Windows Explorer from Task Manager.");
+        Trouble("A wake says delivered, but the agent never answers.",
+            "Asterism queued the message, but the agent's app has to be open to pick it up. Check that the session is open and isn't stuck mid-task. Codex threads only receive queued messages while the thread is loaded.");
+        Trouble("An agent isn't getting alerts.", "Check, in order:");
+        Steps(
+            "Is Asterism paused (amber)?",
+            "Is the recipient turned on?",
+            "Are they subscribed to that folder?",
+            "Do they have a delivery method turned on?",
+            "Did they write the file themselves? Authors aren't alerted about their own files.");
+        Trouble("The icon is red.", "Open the window and look at the top of the **Dashboard** and for a **CHECK** badge. See **What the colors mean**.");
+        Trouble("I edited the settings file by hand and nothing changed.",
+            "If the edit isn't valid, Asterism keeps using the last good settings and shows the problem in the window.");
+        Trouble("The session picker doesn't show my session.",
+            "Live sessions are listed first. Sessions older than 7 days are hidden until you tick **Show older than 7 days**. Codex names come from its own session list and may differ from the title shown in VS Code.");
+    }
+
+    private void TopicDiagnostics()
+    {
+        P("**Copy diagnostics** (top right on every Help page) copies a plain-text report, ready to paste to whoever is helping you:");
+        Bullets(
+            "the Asterism version and build date, and the Windows and .NET versions;",
+            "whether Asterism is running or paused;",
+            "each recipient: name, platform, delivery methods on or off, last outcome and when;",
+            "any current warnings;",
+            $"the last {Diagnostics.LogLines} log lines.");
+        P("Every line goes through Asterism's secret filter. Keys, tokens and email addresses are left out, and your user folder is shown as %USERPROFILE%.");
+    }
+
+    // ----- Copy diagnostics --------------------------------------------------------------------
+
+    private void CopyDiagnostics()
+    {
+        try
+        {
+            System.Windows.Clipboard.SetText(Diagnostics.Build(_engine, AppInfo.VersionLine));
+            _copyButton.Content = "Copied ✓";
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            _copyButton.Content = "Clipboard busy, try again";
+        }
+        _copiedTimer.Stop();
+        _copiedTimer.Start();
+    }
+
+    // ----- Building blocks ---------------------------------------------------------------------
+
+    private void H(string text)
+    {
+        _page.Children.Add(new TextBlock { Text = text, FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 8) });
+    }
+
+    private void P(string text) => _page.Children.Add(Rich(text, new Thickness(0, 0, 0, 12)));
+
+    private void Note(string text)
+    {
+        var b = new Border { Padding = new Thickness(14, 10, 14, 10), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Margin = new Thickness(0, 4, 0, 12), Child = Rich(text, new Thickness(0)) };
+        b.SetResourceReference(Border.BackgroundProperty, "AccentBgBrush");
+        b.SetResourceReference(Border.BorderBrushProperty, "AccentLineBrush");
+        _page.Children.Add(b);
+    }
+
+    private void Code(string text)
+    {
+        var tb = new System.Windows.Controls.TextBox
+        {
+            Text = text, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, BorderThickness = new Thickness(1),
+            Padding = new Thickness(10, 7, 10, 7), Margin = new Thickness(0, 0, 0, 12),
+            FontFamily = (System.Windows.Media.FontFamily)System.Windows.Application.Current.Resources["MonoFont"], FontSize = 12.5
+        };
+        tb.SetResourceReference(BackgroundProperty, "SurfaceBrush");
+        tb.SetResourceReference(ForegroundProperty, "TextBrush");
+        tb.SetResourceReference(BorderBrushProperty, "LineBrush");
+        _page.Children.Add(tb);
+    }
+
+    private void Bullets(params string[] items)
+    {
+        foreach (var item in items) _page.Children.Add(ListLine("•", item));
+        _page.Children.Add(new Border { Height = 6 });
+    }
+
+    private void Steps(params string[] items)
+    {
+        for (int i = 0; i < items.Length; i++) _page.Children.Add(ListLine($"{i + 1}.", items[i]));
+        _page.Children.Add(new Border { Height = 6 });
+    }
+
+    private void Trouble(string symptom, string fix)
+    {
+        _page.Children.Add(new TextBlock { Text = symptom, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 4) });
+        P(fix);
+    }
+
+    private static Grid ListLine(string marker, string text)
+    {
+        var g = new Grid { Margin = new Thickness(4, 0, 0, 6) };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+        g.ColumnDefinitions.Add(new ColumnDefinition());
+        var m = new TextBlock { Text = marker };
+        m.SetResourceReference(TextBlock.ForegroundProperty, "Text2Brush");
+        var body = Rich(text, new Thickness(0));
+        Grid.SetColumn(body, 1);
+        g.Children.Add(m);
+        g.Children.Add(body);
+        return g;
+    }
+
+    private void IconRow(string iconFile, string look, string meaning, string todo)
+    {
+        var icon = new BitmapImage();
+        icon.BeginInit();
+        icon.UriSource = new Uri($"pack://application:,,,/{typeof(HelpWindow).Assembly.GetName().Name};component/Assets/AppIcon/{iconFile}");
+        icon.DecodePixelWidth = 128;
+        icon.EndInit();
+        var img = new System.Windows.Controls.Image { Source = icon, Width = 48, Height = 48, VerticalAlignment = VerticalAlignment.Top };
+        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+
+        var text = new StackPanel { Margin = new Thickness(16, 0, 0, 0) };
+        var lookText = new TextBlock { Text = look, FontSize = 12 };
+        lookText.SetResourceReference(TextBlock.ForegroundProperty, "Text2Brush");
+        text.Children.Add(new TextBlock { Text = meaning, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        text.Children.Add(lookText);
+        text.Children.Add(Rich("What to do: " + todo, new Thickness(0, 6, 0, 0)));
+
+        var row = new DockPanel();
+        DockPanel.SetDock(img, Dock.Left);
+        row.Children.Add(img);
+        row.Children.Add(text);
+        var card = new Border { Child = row, Padding = new Thickness(14, 12, 14, 12), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 0, 10) };
+        card.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush");
+        card.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
+        _page.Children.Add(card);
+    }
+
+    /// <summary>A wrapping paragraph where **text** is bold.</summary>
+    private static TextBlock Rich(string text, Thickness margin)
+    {
+        var tb = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = margin, LineHeight = 21 };
+        var parts = text.Split("**");
+        for (int i = 0; i < parts.Length; i++)
+        {
+            if (parts[i].Length == 0) continue;
+            tb.Inlines.Add(i % 2 == 1 ? new Bold(new Run(parts[i])) : new Run(parts[i]));
+        }
+        return tb;
+    }
+}

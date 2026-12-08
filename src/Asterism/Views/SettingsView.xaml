@@ -1,0 +1,199 @@
+<UserControl x:Class="Asterism.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Asterism">
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Padding="22,18,22,14" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1">
+            <StackPanel>
+                <TextBlock Style="{StaticResource PageTitle}" Text="General Settings"/>
+                <TextBlock x:Name="TxtSub" Style="{StaticResource PageSub}"/>
+            </StackPanel>
+        </Border>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="22,18,22,24" MaxWidth="780" HorizontalAlignment="Left">
+
+                <!-- Global watched folders -->
+                <Border Style="{StaticResource SettingsCard}">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,12">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource BtnSm}" Content="+ Add Folder…" Click="OnAddFolderClick"/>
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="Global Watched Folders"/>
+                        </DockPanel>
+                        <ItemsControl x:Name="GlobalFolders">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type local:FolderVm}">
+                                    <Border Style="{StaticResource FolderItem}">
+                                        <DockPanel>
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button x:Name="CopyBtn" Style="{StaticResource BtnSm}" Content="Copy Drive link" Tag="{Binding DriveUrl}" Click="OnCopyDriveClick" ToolTip="{Binding DriveUrl}"/>
+                                                <TextBlock x:Name="LocalOnly" Text="Local only" FontSize="11.5" Foreground="{DynamicResource Text3Brush}" VerticalAlignment="Center" Visibility="Collapsed"
+                                                           ToolTip="Not inside a synced Google Drive folder: emails will not include a Drive link."/>
+                                                <Button Style="{StaticResource BtnSmGhost}" Content="✕" Margin="5,0,0,0" Tag="{Binding Path}" Click="OnRemoveFolderClick" ToolTip="Remove folder"/>
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock x:Name="Mark" Text="✓" FontWeight="Bold" Foreground="{DynamicResource GreenBrush}" Margin="0,0,8,0" VerticalAlignment="Center"
+                                                           ToolTip="Linked to Google Drive"/>
+                                                <TextBlock Text="{Binding Path}" Style="{StaticResource MonoText}" ToolTip="{Binding Path}"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding HasDriveUrl}" Value="False">
+                                            <Setter TargetName="CopyBtn" Property="Visibility" Value="Collapsed"/>
+                                            <Setter TargetName="LocalOnly" Property="Visibility" Value="Visible"/>
+                                            <Setter TargetName="Mark" Property="Text" Value="○"/>
+                                            <Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource Text3Brush}"/>
+                                            <Setter TargetName="Mark" Property="ToolTip" Value="Local only"/>
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock x:Name="TxtNoFolders" Style="{StaticResource Desc}" Visibility="Collapsed"
+                                   Text="No global folders yet. Add the shared folders your agents post feedback in; each recipient then picks which ones to follow."/>
+                    </StackPanel>
+                </Border>
+
+                <!-- AgentMail -->
+                <Border Style="{StaticResource SettingsCard}">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,12">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmPrimary}" Content="Set API Key…" Click="OnSetKeyClick"/>
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="Email Sending (AgentMail)"/>
+                        </DockPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+                                    <TextBlock Style="{StaticResource FieldLabel}" Text="Sender inbox" Margin="0"/>
+                                    <TextBlock x:Name="TxtAutoDetected" Text=" · Auto-detected" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource GreenBrush}" Visibility="Collapsed"/>
+                                </StackPanel>
+                                <TextBox x:Name="TxtInbox" Style="{StaticResource MonoBox}" local:Ui.Placeholder="inbox@agentmail.to" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="API key file (key never shown or logged)"/>
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="Browse…" Margin="8,0,0,0" Click="OnBrowseKeyClick"/>
+                                    <TextBox x:Name="TxtKeyFile" Style="{StaticResource MonoBox}" IsReadOnly="True" local:Ui.Placeholder="No key set"/>
+                                </DockPanel>
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock x:Name="TxtKeyStatus" Style="{StaticResource Desc}" Margin="0,8,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Monitoring & Windows -->
+                <Border Style="{StaticResource SettingsCard}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="Monitoring &amp; Windows Integration" Margin="0,0,0,12"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <StackPanel Margin="0,0,24,0">
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Poll interval (seconds)"/>
+                                <TextBox x:Name="TxtPoll" Width="120" HorizontalAlignment="Left" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="File stability wait (seconds)"/>
+                                <TextBox x:Name="TxtStable" Width="120" HorizontalAlignment="Left" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <Border Style="{StaticResource SettingRow}" BorderThickness="0,1,0,1">
+                            <DockPanel>
+                                <Border DockPanel.Dock="Right" Padding="3" CornerRadius="8" BorderThickness="1" Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource LineBrush}" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="SegOff" Style="{StaticResource Seg}" GroupName="Popup" Content="Off" Tag="off" Click="OnPopupClick"/>
+                                        <RadioButton x:Name="SegFailures" Style="{StaticResource Seg}" GroupName="Popup" Content="Failures only" Tag="failures" Click="OnPopupClick"/>
+                                        <RadioButton x:Name="SegAll" Style="{StaticResource Seg}" GroupName="Popup" Content="All alerts" Tag="all" Click="OnPopupClick"/>
+                                    </StackPanel>
+                                </Border>
+                                <StackPanel Margin="0,0,16,0">
+                                    <TextBlock Text="Desktop notifications" FontWeight="SemiBold"/>
+                                    <TextBlock Style="{StaticResource Desc}" Text="Choose when Windows tray pop-ups appear."/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource SettingRow}">
+                            <StackPanel>
+                                <DockPanel>
+                                    <ToggleButton x:Name="SwApi" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnApiClick"/>
+                                    <StackPanel Margin="0,0,16,0">
+                                        <TextBlock x:Name="TxtApiTitle" Text="Local HTTP API" FontWeight="SemiBold"/>
+                                        <TextBlock Style="{StaticResource Desc}" Text="Allows local AI agents to query status and manage folders/recipients."/>
+                                    </StackPanel>
+                                </DockPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <TextBlock Text="Port" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Text2Brush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <TextBox x:Name="TxtPort" Width="90" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                                    <Button x:Name="BtnCopyApi" Style="{StaticResource BtnSm}" Content="Copy URL" Margin="8,0,0,0" Click="OnCopyApiClick"/>
+                                </StackPanel>
+                                <TextBlock x:Name="TxtApiToken" Style="{StaticResource Desc}" Margin="0,8,0,0"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource SettingRow}">
+                            <DockPanel>
+                                <Border DockPanel.Dock="Right" Padding="3" CornerRadius="8" BorderThickness="1" Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource LineBrush}" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="SegThemeSystem" Style="{StaticResource Seg}" GroupName="Theme" Content="System" Tag="system" Click="OnThemeClick"/>
+                                        <RadioButton x:Name="SegThemeLight" Style="{StaticResource Seg}" GroupName="Theme" Content="Light" Tag="light" Click="OnThemeClick"/>
+                                        <RadioButton x:Name="SegThemeDark" Style="{StaticResource Seg}" GroupName="Theme" Content="Dark" Tag="dark" Click="OnThemeClick"/>
+                                    </StackPanel>
+                                </Border>
+                                <StackPanel Margin="0,0,16,0">
+                                    <TextBlock Text="Appearance" FontWeight="SemiBold"/>
+                                    <TextBlock Style="{StaticResource Desc}" Text="Light, dark, or follow the Windows setting."/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource SettingRow}">
+                            <DockPanel>
+                                <ToggleButton x:Name="SwTooltips" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnTooltipsClick"/>
+                                <StackPanel Margin="0,0,16,0">
+                                    <TextBlock Text="Show tooltips" FontWeight="SemiBold"/>
+                                    <TextBlock Style="{StaticResource Desc}" Text="Hover hints on buttons and fields."/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource SettingRow}">
+                            <DockPanel>
+                                <ToggleButton x:Name="SwTray" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnTrayClick"/>
+                                <StackPanel Margin="0,0,16,0">
+                                    <TextBlock Text="Minimize to system tray" FontWeight="SemiBold"/>
+                                    <TextBlock Style="{StaticResource Desc}" Text="Minimizing hides the window to the tray instead of the taskbar. Closing always keeps Asterism running in the tray."/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource SettingRow}" BorderThickness="0" Padding="0,10,0,0">
+                            <DockPanel>
+                                <ToggleButton x:Name="SwStartup" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnStartupClick"/>
+                                <StackPanel Margin="0,0,16,0">
+                                    <TextBlock Text="Start with Windows" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="TxtStartupDesc" Style="{StaticResource Desc}" Text="Runs quietly in the tray when you sign in."/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- Alert text -->
+                <Border Style="{StaticResource SettingsCard}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="Alert Text" Margin="0,0,0,12"/>
+                        <TextBlock Style="{StaticResource FieldLabel}" Text="Approval note"/>
+                        <TextBox x:Name="TxtApproval" local:Ui.Placeholder="No note" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                        <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0" Text="Printed at the end of brainstorm and proposal alerts. Leave blank to print nothing."/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</UserControl>

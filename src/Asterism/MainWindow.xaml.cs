@@ -1,0 +1,742 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Forms;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using Asterism.Core;
+
+namespace Asterism;
+
+public partial class MainWindow : Window, IHubShell
+{
+    private readonly AsterismEngine _engine;
+    private readonly LocalApiServer? _apiServer;
+    private readonly DispatcherTimer _refreshTimer;
+    private readonly DispatcherTimer _toastTimer;
+    private readonly NotifyIcon _trayIcon;
+    private readonly ToolStripMenuItem _trayPauseItem;
+
+    private HubStatusSnapshot _snapshot = new();
+    private string _currentView = "dashboard";
+    private string _lastTrayColor = "";
+    private string _appliedTheme = "";
+    private Icon? _currentTrayDrawingIcon;
+    private bool _reallyQuitting;
+
+    public AsterismEngine Engine => _engine;
+    public Window Window => this;
+    public HubStatusSnapshot Snapshot => _snapshot;
+
+    public MainWindow(AsterismEngine engine, bool startInTray)
+    {
+        InitializeComponent();
+        _engine = engine;
+        try
+        {
+            _apiServer = new LocalApiServer(_engine);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _engine.LogLine("ERROR", $"Local HTTP API is unavailable: its token file could not be created ({ex.GetType().Name}).");
+        }
+        _engine.OnNotificationEvent += HandleEngineNotification;
+
+        SourceInitialized += (_, _) =>
+        {
+            ThemeHelper.ApplyTitleBarTheme(this);
+            ThemeHelper.ApplyRoundedCorners(this);
+        };
+        StateChanged += OnWindowStateChanged;
+
+        // Native Windows system tray icon
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("Open", null, (_, _) => Dispatcher.Invoke(RestoreFromTray));
+        _trayPauseItem = new ToolStripMenuItem("Pause alerts", null, (_, _) => Dispatcher.Invoke(TogglePause));
+        menu.Items.Add(_trayPauseItem);
+        menu.Items.Add("Settings", null, (_, _) => Dispatcher.Invoke(() => { RestoreFromTray(); Navigate("settings"); }));
+        menu.Items.Add("Open log", null, (_, _) => Dispatcher.Invoke(OpenLog));
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Help", null, (_, _) => Dispatcher.Invoke(ShowHelp));
+        menu.Items.Add("About Asterism", null, (_, _) => Dispatcher.Invoke(ShowAbout));
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Quit", null, (_, _) => Dispatcher.Invoke(ConfirmQuit));
+
+        _currentTrayDrawingIcon = TrayIconFactory.CreateStatusIcon("green");
+        _trayIcon = new NotifyIcon
+        {
+            Icon = _currentTrayDrawingIcon,
+            Text = "Asterism: starting...",
+            ContextMenuStrip = menu,
+            Visible = true
+        };
+        _trayIcon.DoubleClick += (_, _) => Dispatcher.Invoke(RestoreFromTray);
+
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.6) };
+        _toastTimer.Tick += (_, _) => { _toastTimer.Stop(); AnimateToast(false); };
+
+        ViewDashboard.Init(this);
+        ViewRecipients.Init(this);
+        ViewActivity.Init(this);
+        ViewSettings.Init(this);
+
+        SyncApiServer();
+        _engine.Start();
+
+        _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _refreshTimer.Tick += (_, _) => RefreshView();
+        _refreshTimer.Start();
+
+        RefreshView();
+
+        if (startInTray)
+            Hide();
+    }
+
+    // ----- Window frame ----------------------------------------------------------------------
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
+
+    private void OnWindowStateChanged(object? sender, EventArgs e)
+    {
+        if (WindowState == WindowState.Minimized && _engine.Config.Data.Settings.MinimizeToTray)
+        {
+            HideToTray();
+            return;
+        }
+
+        // A maximized window that draws its own frame extends past the screen by the resize border: pad it back in.
+        if (WindowState == WindowState.Maximized)
+        {
+            var dpi = VisualTreeHelper.GetDpi(this);
+            double x = (GetSystemMetrics(32) + GetSystemMetrics(92)) / dpi.DpiScaleX; // SM_CXSIZEFRAME + SM_CXPADDEDBORDER
+            double y = (GetSystemMetrics(33) + GetSystemMetrics(92)) / dpi.DpiScaleY; // SM_CYSIZEFRAME + SM_CXPADDEDBORDER
+            Root.Margin = new Thickness(x, y, x, y);
+            BtnMaximize.Content = "❐";
+            BtnMaximize.ToolTip = "Restore";
+        }
+        else
+        {
+            Root.Margin = new Thickness(0);
+            BtnMaximize.Content = "□";
+            BtnMaximize.ToolTip = "Maximize";
+        }
+    }
+
+    private void OnMinimizeClick(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void OnMaximizeClick(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+    private void OnCloseClick(object sender, RoutedEventArgs e) => HideToTray();
+
+    public void RestoreFromTray()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
+        Activate();
+        Topmost = true;
+        Topmost = false;
+        Focus();
+        RefreshView();
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (!_reallyQuitting)
+        {
+            e.Cancel = true;
+            HideToTray();
+            return;
+        }
+        _refreshTimer.Stop();
+        _engine.OnNotificationEvent -= HandleEngineNotification;
+        _apiServer?.Dispose();
+        _trayIcon.Visible = false;
+        _trayIcon.Dispose();
+        _currentTrayDrawingIcon?.Dispose();
+        base.OnClosing(e);
+    }
+
+    private void HideToTray()
+    {
+        Hide();
+        if (!_engine.Config.Data.Settings.ShownTrayHint)
+        {
+            var res = _engine.Config.Update(c => c.Settings.ShownTrayHint = true);
+            if (!res.Ok) _engine.LogLine("WARN", $"Could not save the tray hint setting: {res.Error}");
+            ShowDesktopPopup("Asterism", "Asterism is still running in the tray.", ToolTipIcon.Info);
+        }
+    }
+
+    private void ShowDesktopPopup(string title, string message, ToolTipIcon icon)
+    {
+        try
+        {
+            _trayIcon.ShowBalloonTip(4000, title, message, icon);
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException)
+        {
+            // The tray icon is already gone (closing).
+        }
+    }
+
+    private void HandleEngineNotification(string kind, string summary)
+    {
+        var mode = (_engine.Config.Data.Settings.PopupMode ?? "failures").ToLowerInvariant();
+        if (mode == "off") return;
+        if (mode == "failures" && kind != "failure") return;
+
+        var title = kind == "failure" ? "Asterism — Delivery Failed" : "Asterism";
+        var icon = kind == "failure" ? ToolTipIcon.Error : ToolTipIcon.Info;
+        Dispatcher.BeginInvoke(() => ShowDesktopPopup(title, summary, icon));
+    }
+
+    private void ConfirmQuit()
+    {
+        RestoreFromTray();
+        var question = ViewRecipients.UnsavedRecipientName is { } unsaved
+            ? $"Changes to {unsaved} are not saved and will be lost.\n\nStop sending alerts and quit?"
+            : "Stop sending alerts?";
+        var answer = System.Windows.MessageBox.Show(this, question, "Quit Asterism", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes) return;
+
+        _reallyQuitting = true;
+        Close();
+        System.Windows.Application.Current.Shutdown();
+    }
+
+    // ----- Refresh ----------------------------------------------------------------------------
+
+    /// <summary>Runs on every refresh, so turning the API on or off or changing its port works however the settings were changed.</summary>
+    private void SyncApiServer()
+    {
+        var s = _engine.Config.Data.Settings;
+        _apiServer?.Sync(s.ApiEnabled, s.ApiPort);
+    }
+
+    public void RefreshNow() => RefreshView();
+
+    private void RefreshView()
+    {
+        SyncApiServer();
+        var snap = _engine.GetStatusSnapshot();
+        _snapshot = snap;
+        var settings = _engine.Config.Data.Settings;
+
+        // Theme setting changed (in Settings or through the API).
+        if (settings.Theme != _appliedTheme)
+        {
+            _appliedTheme = settings.Theme;
+            ThemeHelper.ApplyTheme(System.Windows.Application.Current.Resources, settings.Theme);
+        }
+
+        // Sidebar status
+        SidebarDot.State = snap.Color switch { "red" => "attention", "yellow" => "paused", _ => "running" };
+        TxtSidebarState.Text = snap.StateWord switch
+        {
+            "paused, attention needed" => "Paused · attention needed",
+            var w when w.Length > 0 => char.ToUpperInvariant(w[0]) + w[1..],
+            _ => "Running"
+        };
+        BtnPause.Content = snap.Paused ? "▶ Resume Alerts" : "⏸ Pause Alerts";
+        BtnPause.Style = (Style)FindResource(snap.Paused ? "BtnAmber" : "Btn");
+        BtnPause.ToolTip = snap.Paused
+            ? "Alerts are paused: folders are still watched and new files wait in the queue."
+            : "Pause alerts. Folders are still watched; new files wait until you resume.";
+        _trayPauseItem.Text = snap.Paused ? "Resume alerts" : "Pause alerts";
+
+        if (_apiServer?.IsRunning == true)
+        {
+            TxtApiAddress.Text = $"127.0.0.1:{_apiServer.Port}";
+            ApiDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "GreenBrush");
+            ApiChip.ToolTip = "Click to copy the local API address. Callers need the token; see Settings.";
+        }
+        else if (settings.ApiEnabled)
+        {
+            TxtApiAddress.Text = "API not running";
+            ApiDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "RedBrush");
+            ApiChip.ToolTip = "The local API is turned on but could not start (see the log). Click for Settings.";
+        }
+        else
+        {
+            TxtApiAddress.Text = "API off";
+            ApiDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Text3Brush");
+            ApiChip.ToolTip = "The local HTTP API is off. Click for Settings.";
+        }
+
+        var recipients = _engine.Config.Data.Recipients;
+        TxtNavRecCount.Text = $"{recipients.Count(r => r.Enabled)}/{recipients.Count}";
+        TxtNavActCount.Text = snap.RecentAlerts.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        // Tray
+        var tip = snap.Tooltip.Length > 63 ? snap.Tooltip[..60] + "..." : snap.Tooltip;
+        _trayIcon.Text = tip;
+        if (snap.Color != _lastTrayColor)
+        {
+            var nextIcon = TrayIconFactory.CreateStatusIcon(snap.Color);
+            var old = _currentTrayDrawingIcon;
+            _trayIcon.Icon = nextIcon;
+            _currentTrayDrawingIcon = nextIcon;
+            old?.Dispose();
+            _lastTrayColor = snap.Color;
+        }
+
+        if (!IsVisible) return;
+        switch (_currentView)
+        {
+            case "dashboard": ViewDashboard.Refresh(); break;
+            case "recipients": ViewRecipients.Refresh(); break;
+            case "activity": ViewActivity.Refresh(); break;
+            case "settings": ViewSettings.Refresh(); break;
+        }
+    }
+
+    // ----- Navigation -------------------------------------------------------------------------
+
+    private void OnNavChecked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.RadioButton { Tag: string view }) return;
+        if (ViewDashboard is null) return; // still loading the window
+        _currentView = view;
+        ViewDashboard.Visibility = view == "dashboard" ? Visibility.Visible : Visibility.Collapsed;
+        ViewRecipients.Visibility = view == "recipients" ? Visibility.Visible : Visibility.Collapsed;
+        ViewActivity.Visibility = view == "activity" ? Visibility.Visible : Visibility.Collapsed;
+        ViewSettings.Visibility = view == "settings" ? Visibility.Visible : Visibility.Collapsed;
+        RefreshView();
+    }
+
+    public void Navigate(string view)
+    {
+        var target = view switch
+        {
+            "recipients" => NavRecipients,
+            "activity" => NavActivity,
+            "settings" => NavSettings,
+            _ => NavDashboard
+        };
+        if (target.IsChecked == true) RefreshView();
+        else target.IsChecked = true;
+    }
+
+    public void OpenRecipient(string recipientId)
+    {
+        Navigate("recipients");
+        ViewRecipients.Select(recipientId);
+    }
+
+    public void ShowActivity(string alertId)
+    {
+        Navigate("activity");
+        ViewActivity.Expand(alertId);
+    }
+
+
+    private void OnTogglePauseClick(object sender, RoutedEventArgs e) => TogglePause();
+
+    private void TogglePause()
+    {
+        var pause = !_engine.Config.Data.Settings.Paused;
+        var res = _engine.SetPaused(pause);
+        if (!res.Ok) ShowToast($"Could not change pause: {res.Error}", error: true);
+        else ShowToast(pause ? "Alerts paused (still watching folders)" : "Alerts resumed");
+        RefreshView();
+    }
+
+    private void OnApiChipClick(object sender, MouseButtonEventArgs e)
+    {
+        if (_apiServer?.IsRunning == true)
+            CopyToClipboard($"http://127.0.0.1:{_apiServer.Port}/api/docs", "Copied local API URL");
+        else
+            Navigate("settings");
+    }
+
+    // ----- Shared actions ---------------------------------------------------------------------
+
+    public bool UpdateConfig(Action<HubConfig> change)
+    {
+        var res = _engine.Config.Update(change);
+        if (!res.Ok) ShowToast(res.Error, error: true);
+        return res.Ok;
+    }
+
+    public void OpenLog()
+    {
+        var logPath = Path.Combine(_engine.DataDir, HubLog.LogFileName);
+        try
+        {
+            if (!File.Exists(logPath)) File.WriteAllText(logPath, "");
+            Process.Start(new ProcessStartInfo(logPath) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception)
+        {
+            ShowToast($"Could not open the log: {ex.Message}", error: true);
+        }
+    }
+
+    public void CopyToClipboard(string text, string toast)
+    {
+        try
+        {
+            System.Windows.Clipboard.SetText(text);
+            ShowToast(toast);
+        }
+        catch (ExternalException)
+        {
+            ShowToast("The clipboard is busy; try again.", error: true);
+        }
+    }
+
+    private RecipientConfig? FindRecipient(string id) => _engine.Config.Data.Recipients.FirstOrDefault(r => r.Id == id);
+
+    /// <summary>Checks a new recipient name: allowed characters and not already used.</summary>
+    private bool CheckNewName(string name, string title, string? selfId = null)
+    {
+        string? problem = null;
+        if (!ConfigStore.IsValidRecipientName(name, out var reason)) problem = reason;
+        else if (_engine.Config.Data.Recipients.Any(r => r.Id != selfId && r.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+            problem = $"A recipient named '{name}' already exists.";
+        if (problem is null) return true;
+        System.Windows.MessageBox.Show(this, problem, title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        return false;
+    }
+
+    public void AddRecipient()
+    {
+        var name = InputDialogs.AskText(this, "Add Recipient", "Enter a name for the new recipient:");
+        if (string.IsNullOrWhiteSpace(name)) return;
+        var clean = name.Trim();
+        if (!CheckNewName(clean, "Add Recipient")) return;
+        var rec = ConfigStore.MakeRecipient(
+            clean,
+            provider: "Claude Code",
+            folders: [],
+            wakeKind: "claude_code",
+            emailEnabled: false,
+            heartbeatEnabled: false,
+            heartbeatsRoot: _engine.Config.Data.Settings.HeartbeatsRoot);
+        if (!UpdateConfig(c => c.Recipients.Add(rec))) return;
+        _engine.LogLine("INFO", $"Recipient '{clean}' added.");
+        ShowToast($"Added recipient '{clean}'");
+        OpenRecipient(rec.Id);
+    }
+
+    public void ToggleRecipientEnabled(string recipientId)
+    {
+        var rec = FindRecipient(recipientId);
+        if (rec is null) return;
+        bool enable = !rec.Enabled;
+        if (UpdateConfig(c => c.Recipients.First(r => r.Id == recipientId).Enabled = enable))
+        {
+            _engine.LogLine("INFO", enable ? $"Recipient '{rec.Name}' enabled." : $"Recipient '{rec.Name}' disabled.");
+            ShowToast(enable ? $"{rec.Name} enabled — alerts resumed" : $"{rec.Name} disabled — no alerts until enabled again");
+        }
+        RefreshView();
+    }
+
+    public void DuplicateRecipient(string recipientId)
+    {
+        var src = FindRecipient(recipientId);
+        if (src is null) return;
+        var newName = InputDialogs.AskText(this, "Duplicate Recipient", "Name for the duplicate recipient:", $"{src.Name} Copy");
+        if (string.IsNullOrWhiteSpace(newName)) return;
+        var clean = newName.Trim();
+        if (!CheckNewName(clean, "Duplicate Recipient")) return;
+
+        // The copy keeps the folders and options but starts turned off, with nothing that would reach the original's session or inbox.
+        var clone = ConfigStore.CloneRecipient(src);
+        clone.Id = ConfigStore.NewId();
+        clone.Name = clean;
+        clone.DisplayNames = [clean];
+        clone.Enabled = false;
+        clone.Delivery.SessionWake.Enabled = false;
+        clone.Delivery.SessionWake.Target = "";
+        clone.Delivery.SessionWake.Note = "";
+        clone.Delivery.SessionWake.BackupEmailOnFailure = false;
+        clone.Delivery.Email.Enabled = false;
+        clone.Delivery.Email.Address = "";
+        clone.Delivery.BoxFile.Folder = "";
+        clone.Heartbeat = new HeartbeatConfig
+        {
+            Enabled = false,
+            Path = ConfigStore.DefaultHeartbeatPath(clean, _engine.Config.Data.Settings.HeartbeatsRoot),
+            StaleSeconds = src.Heartbeat.StaleSeconds
+        };
+        if (!UpdateConfig(c => c.Recipients.Add(clone))) return;
+        _engine.LogLine("INFO", $"Recipient '{src.Name}' duplicated as '{clean}' (turned off).");
+        ShowToast($"Duplicated '{src.Name}' as '{clean}' (starts disabled, with no session or email)");
+        OpenRecipient(clone.Id);
+    }
+
+    public void RenameRecipient(string recipientId)
+    {
+        var rec = FindRecipient(recipientId);
+        if (rec is null) return;
+        var newName = InputDialogs.AskText(this, "Rename Recipient", "Enter a new name:", rec.Name);
+        if (string.IsNullOrWhiteSpace(newName)) return;
+        var clean = newName.Trim();
+        if (clean == rec.Name) return;
+        if (!CheckNewName(clean, "Rename Recipient", rec.Id)) return;
+        var oldName = rec.Name;
+        if (!UpdateConfig(c =>
+        {
+            var target = c.Recipients.First(r => r.Id == recipientId);
+            target.Name = clean;
+            target.DisplayNames = target.DisplayNames.Where(d => !d.Equals(oldName, StringComparison.OrdinalIgnoreCase))
+                .Prepend(clean).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        })) return;
+        _engine.SyncRecipientNames(); // carries history, queue and rate limits to the new name
+        _engine.LogLine("INFO", $"Recipient '{oldName}' renamed to '{clean}'.");
+        ShowToast($"Renamed '{oldName}' to '{clean}'");
+        RefreshView();
+    }
+
+    public void DeleteRecipient(string recipientId)
+    {
+        var rec = FindRecipient(recipientId);
+        if (rec is null) return;
+        var confirm = System.Windows.MessageBox.Show(this, $"Delete recipient '{rec.Name}'?", "Delete Recipient", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (confirm != MessageBoxResult.Yes) return;
+        if (!UpdateConfig(c => c.Recipients.RemoveAll(r => r.Id == recipientId))) return;
+        _engine.LogLine("INFO", $"Recipient '{rec.Name}' deleted.");
+        ShowToast($"Deleted '{rec.Name}'");
+        RefreshView();
+    }
+
+    /// <summary>Sends a harmless test through the recipient's session wake, or its email when the wake is not used.</summary>
+    private async void SendTestAlert(string recipientId)
+    {
+        var rec = FindRecipient(recipientId);
+        if (rec is null) return;
+        var target = ConfigStore.CloneRecipient(rec);
+        DeliveryResult res;
+        string what;
+        if (Platforms.SupportsSession(target.Provider) && target.Delivery.SessionWake.Enabled)
+        {
+            what = "Test wake";
+            ShowToast($"Sending a test wake to {target.Name}…");
+            res = await Task.Run(() => _engine.TestWake(target));
+        }
+        else if (target.Delivery.Email.Enabled)
+        {
+            what = "Test email";
+            ShowToast($"Sending a test email to {target.Name}…");
+            res = await Task.Run(() => _engine.TestEmail(target));
+        }
+        else
+        {
+            ShowToast($"{target.Name} has no delivery method turned on.", error: true);
+            return;
+        }
+        ShowToast($"{what} → {target.Name}: {res.Status}. {res.Detail}", error: !res.Ok);
+        RefreshView();
+    }
+
+    public void ShowRecipientMenu(string recipientId, FrameworkElement placementTarget, bool atMouse)
+    {
+        var rec = FindRecipient(recipientId);
+        if (rec is null) return;
+        var menu = new System.Windows.Controls.ContextMenu
+        {
+            PlacementTarget = placementTarget,
+            Placement = atMouse ? System.Windows.Controls.Primitives.PlacementMode.MousePoint : System.Windows.Controls.Primitives.PlacementMode.Bottom
+        };
+        void Add(string header, Action action, bool danger = false)
+        {
+            var item = new System.Windows.Controls.MenuItem { Header = header, Tag = danger ? "danger" : null };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+        Add("Edit settings", () => OpenRecipient(recipientId));
+        Add("Send test alert", () => SendTestAlert(recipientId));
+        menu.Items.Add(new Separator());
+        Add(rec.Enabled ? "Disable" : "Enable", () => ToggleRecipientEnabled(recipientId));
+        Add("Duplicate…", () => DuplicateRecipient(recipientId));
+        Add("Rename…", () => RenameRecipient(recipientId));
+        menu.Items.Add(new Separator());
+        Add("Delete", () => DeleteRecipient(recipientId), danger: true);
+        menu.IsOpen = true;
+    }
+
+    // ----- Toast ------------------------------------------------------------------------------
+
+    public void ShowToast(string message) => ShowToast(message, error: false);
+
+    private void ShowToast(string message, bool error)
+    {
+        TxtToast.Text = message;
+        Toast.SetResourceReference(BorderBrushProperty, error ? "RedLineBrush" : "AccentLineBrush");
+        _toastTimer.Stop();
+        _toastTimer.Interval = TimeSpan.FromSeconds(error ? 6 : 2.6);
+        AnimateToast(true);
+        _toastTimer.Start();
+    }
+
+    private void AnimateToast(bool show)
+    {
+        var duration = new Duration(TimeSpan.FromMilliseconds(200));
+        Toast.BeginAnimation(OpacityProperty, new DoubleAnimation(show ? 1 : 0, duration));
+        ToastShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(show ? 0 : 10, duration));
+    }
+
+    // ----- Session picker drawer --------------------------------------------------------------
+
+    private TaskCompletionSource<DiscoveredSession?>? _pickTask;
+    private List<DiscoveredSession> _drawerSessions = [];
+    private string _drawerKind = "";
+    private string _drawerLabel = "";
+    private List<(string Label, string Path)> _drawerPinned = [];
+    private int _drawerGeneration;
+
+    public Task<DiscoveredSession?> PickSessionAsync(string kind, string platformLabel, List<(string Label, string Path)> pinned)
+    {
+        _pickTask?.TrySetResult(null);
+        _pickTask = new TaskCompletionSource<DiscoveredSession?>();
+        _drawerKind = kind;
+        _drawerLabel = platformLabel;
+        _drawerPinned = pinned;
+        TxtDrawerTitle.Text = $"Select {platformLabel} Session";
+        TxtDrawerSearch.Text = "";
+        ChkDrawerOlder.IsChecked = false;
+        _drawerSessions = [];
+        DrawerList.ItemsSource = null;
+        DrawerOverlay.Visibility = Visibility.Visible;
+        LoadDrawerSessions();
+        return _pickTask.Task;
+    }
+
+    /// <summary>Reads the session lists off the window thread so large transcripts never freeze the window.</summary>
+    private async void LoadDrawerSessions()
+    {
+        int generation = ++_drawerGeneration;
+        TxtDrawerCount.Text = $"Looking for {_drawerLabel} sessions…";
+        var kind = _drawerKind;
+        var pinned = _drawerPinned;
+        var found = await Task.Run(() => SessionDiscovery.Discover(kind, maxResults: 120, pinned));
+        if (generation != _drawerGeneration || DrawerOverlay.Visibility != Visibility.Visible) return;
+        _drawerSessions = found;
+        ApplyDrawerFilter();
+    }
+
+    private void ApplyDrawerFilter()
+    {
+        var q = TxtDrawerSearch.Text.Trim();
+        bool showOlder = ChkDrawerOlder.IsChecked == true;
+        var filtered = _drawerSessions
+            .Where(s => showOlder || !s.IsOlderThanDays(7))
+            .Where(s => q.Length == 0
+                || s.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || s.Id.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || s.Status.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || s.Folder.Contains(q, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(s => s.IsRunning)
+            .Select(s => new SessionVm { Session = s })
+            .ToList();
+        DrawerList.ItemsSource = filtered;
+        int hiddenOld = showOlder ? 0 : _drawerSessions.Count(s => s.IsOlderThanDays(7));
+        TxtDrawerCount.Text = filtered.Count == 0
+            ? $"No matching {_drawerLabel} sessions found."
+            : hiddenOld > 0 ? $"{filtered.Count} sessions ({hiddenOld} older than 7 days hidden)" : $"{filtered.Count} sessions";
+    }
+
+    private void CloseDrawer(DiscoveredSession? picked)
+    {
+        DrawerOverlay.Visibility = Visibility.Collapsed;
+        _drawerGeneration++;
+        var task = _pickTask;
+        _pickTask = null;
+        task?.TrySetResult(picked);
+    }
+
+    private void OnSessionOptionClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: SessionVm vm }) CloseDrawer(vm.Session);
+    }
+
+    private void OnDrawerBackdropClick(object sender, MouseButtonEventArgs e) => CloseDrawer(null);
+    private void OnDrawerPanelMouseDown(object sender, MouseButtonEventArgs e) => e.Handled = true;
+    private void OnDrawerCloseClick(object sender, RoutedEventArgs e) => CloseDrawer(null);
+    private void OnDrawerRefreshClick(object sender, RoutedEventArgs e) => LoadDrawerSessions();
+    private void OnDrawerSearchChanged(object sender, TextChangedEventArgs e) => ApplyDrawerFilter();
+    private void OnDrawerFilterChanged(object sender, RoutedEventArgs e) => ApplyDrawerFilter();
+
+    // ----- Help and About ------------------------------------------------------------------------
+
+    private HelpWindow? _helpWindow;
+    private AboutWindow? _aboutWindow;
+
+    private void OnHelpMenuClick(object sender, RoutedEventArgs e)
+    {
+        var menu = new System.Windows.Controls.ContextMenu { PlacementTarget = BtnHelp, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        var help = new System.Windows.Controls.MenuItem { Header = "Help", InputGestureText = "F1" };
+        help.Click += (_, _) => ShowHelp();
+        var about = new System.Windows.Controls.MenuItem { Header = "About Asterism" };
+        about.Click += (_, _) => ShowAbout();
+        menu.Items.Add(help);
+        menu.Items.Add(about);
+        menu.IsOpen = true;
+    }
+
+    /// <summary>Opens Help, or brings the open one forward: only one copy at a time.</summary>
+    public void ShowHelp()
+    {
+        if (_helpWindow is { IsLoaded: true }) { Bring(_helpWindow); return; }
+        _helpWindow = new HelpWindow(_engine);
+        _helpWindow.Closed += (_, _) => _helpWindow = null;
+        Place(_helpWindow);
+        _helpWindow.Show();
+    }
+
+    /// <summary>Opens About, centered on the main window (or the screen when the window is hidden): one copy at a time.</summary>
+    public void ShowAbout()
+    {
+        if (_aboutWindow is { IsLoaded: true }) { Bring(_aboutWindow); return; }
+        _aboutWindow = new AboutWindow();
+        _aboutWindow.Closed += (_, _) => _aboutWindow = null;
+        Place(_aboutWindow);
+        _aboutWindow.Show();
+    }
+
+    private void Place(Window w)
+    {
+        if (IsVisible && WindowState != WindowState.Minimized)
+        {
+            w.Owner = this;
+            w.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        }
+        else
+        {
+            w.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        }
+    }
+
+    private static void Bring(Window w)
+    {
+        if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
+        w.Activate();
+    }
+
+    protected override void OnPreviewKeyDown(System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == Key.F1)
+        {
+            ShowHelp();
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Escape && DrawerOverlay.Visibility == Visibility.Visible)
+        {
+            CloseDrawer(null);
+            e.Handled = true;
+        }
+        base.OnPreviewKeyDown(e);
+    }
+}

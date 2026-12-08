@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="-1 -1 26 26" fill="none">
+  <defs>
+    <linearGradient id="agOrig" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#6366F1"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="12" cy="14" rx="9.5" ry="4.5" transform="rotate(-18 12 14)" stroke="url(#agOrig)" stroke-width="2"/>
+  <circle cx="12" cy="12" r="3.6" fill="url(#agOrig)"/>
+  <circle cx="19" cy="6.5" r="2" fill="#38BDF8"/>
+</svg>

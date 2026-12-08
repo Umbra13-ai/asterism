@@ -1,0 +1,1333 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace Asterism.Core;
+
+public sealed class RecentAlertRecord
+{
+    public string Id { get; set; } = "";
+    public double Time { get; set; }
+    public string TimeEt { get; set; } = "";
+    public string File { get; set; } = "";
+    public string Folder { get; set; } = "";
+    public string FolderPath { get; set; } = "";
+    public string DriveUrl { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Subject { get; set; } = "";
+    public string TopicSlug { get; set; } = "";
+    public string Body { get; set; } = "";
+    public bool NeedsReply { get; set; }
+    public string Summary { get; set; } = "";
+    public string NoticeType { get; set; } = "notice";
+    public List<BatchItemInfo>? BatchItems { get; set; }
+    /// <summary>Recorded by the automated tests' simulated engine; real alerts are never simulated.</summary>
+    public bool Simulated { get; set; }
+    public bool AnyFailed { get; set; }
+    /// <summary>Set when the alert was stopped by the secret check; only the id, time, file name and reason are kept.</summary>
+    public bool Blocked { get; set; }
+    /// <summary>Extra routing information, such as "author unknown".</summary>
+    public string Note { get; set; } = "";
+    public Dictionary<string, RecipientAlertOutcome> Recipients { get; set; } = new();
+}
+
+public sealed class RecipientAlertOutcome
+{
+    public bool Ok { get; set; }
+    /// <summary>delivered, simulated, skipped, failed, unknown, unsupported, no_method or blocked.</summary>
+    public string Outcome { get; set; } = "";
+    public string Detail { get; set; } = "";
+    /// <summary>The methods tried for this recipient: session_wake, email, backup_email. Empty in records from before 1.1.</summary>
+    public List<string> Methods { get; set; } = [];
+}
+
+/// <summary>One delivery method a recipient has turned on, with the result of its last use.</summary>
+public sealed class AgentMethodStatus
+{
+    public string Key { get; set; } = "";
+    public string Label { get; set; } = "";
+    public bool Failed { get; set; }
+    public string Outcome { get; set; } = "";
+    public string Detail { get; set; } = "";
+}
+
+public sealed class MethodStatusEntry
+{
+    public bool Ok { get; set; }
+    public bool Skipped { get; set; }
+    public string Outcome { get; set; } = "";
+    public string Detail { get; set; } = "";
+    public double Time { get; set; }
+}
+
+public sealed class HubWarning
+{
+    public string Key { get; set; } = "";
+    public string Message { get; set; } = "";
+    public double Time { get; set; }
+}
+
+public sealed class AgentStatusRow
+{
+    public string Name { get; set; } = "";
+    public string Provider { get; set; } = "";
+    public bool Enabled { get; set; }
+    public double? LastAlertTime { get; set; }
+    public string LastAlertDisplay { get; set; } = "-";
+    public string MethodsSummary { get; set; } = "";
+    public List<AgentMethodStatus> Methods { get; set; } = [];
+    public string PrimaryAlertPath { get; set; } = "-";
+    public string HeartbeatState { get; set; } = "no_watcher";
+    public string HeartbeatDetail { get; set; } = "";
+    public int PendingCount { get; set; }
+    public bool MethodFailed { get; set; }
+    public bool NoMethod { get; set; }
+    public bool NeedsAttention { get; set; }
+    public string AttentionReason { get; set; } = "";
+}
+
+public sealed class HubStatusSnapshot
+{
+    public string Color { get; set; } = "green";
+    public string StateWord { get; set; } = "running";
+    public string Tooltip { get; set; } = "";
+    public bool Paused { get; set; }
+    public string StartedAtStr { get; set; } = "";
+    public string StartedVia { get; set; } = "";
+    public string LastCheckStr { get; set; } = "";
+    public string PollError { get; set; } = "";
+    public string ConfigError { get; set; } = "";
+    public List<HubWarning> Warnings { get; set; } = [];
+    public List<AgentStatusRow> Agents { get; set; } = [];
+    public List<RecentAlertRecord> RecentAlerts { get; set; } = [];
+}
+
+/// <summary>
+/// Watches the subscribed folders and delivers alerts.
+/// Every delivery, immediate or deferred, goes through one persisted queue (pending.json):
+/// a new file's queue items are saved before the file is marked announced, so a crash can cause a duplicate but never a loss.
+/// </summary>
+public sealed class AsterismEngine : IDisposable
+{
+    private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
+    private const int MaxRecentAlerts = 50;
+
+    private sealed class AnnouncedEntry
+    {
+        public string Path { get; set; } = "";
+        public string FileName { get; set; } = "";
+        public double AnnouncedAt { get; set; }
+        public string LastStatus { get; set; } = "";
+        public string NoticeType { get; set; } = "";
+        public bool Seeded { get; set; }
+    }
+
+    public sealed class PendingItem
+    {
+        public string Id { get; set; } = "";
+        public string RecipientId { get; set; } = "";
+        public string RecipientName { get; set; } = "";
+        public double QueuedAt { get; set; }
+        /// <summary>True when the recipient batches alerts; the item waits for the batch window.</summary>
+        public bool Batch { get; set; }
+        /// <summary>The watched folder the file came from (normalized); the subscription is rechecked before sending.</summary>
+        public string Folder { get; set; } = "";
+        public string Note { get; set; } = "";
+        public NoticePayload Notice { get; set; } = new();
+    }
+
+    public string DataDir { get; }
+
+    /// <summary>Set only by the automated tests: nothing is sent; wakes and emails are logged and box files go to simulated-boxes.</summary>
+
+    public bool Simulate { get; }
+    public string StartedVia { get; }
+    public double StartedAt { get; }
+    public double? LastCheck { get; private set; }
+    public double? LastAlertTime { get; private set; }
+    public ConfigStore Config { get; }
+    public BoxFilePlugin BoxPlugin { get; }
+    public EmailPlugin EmailPlugin { get; }
+    public SessionWakePlugin WakePlugin { get; }
+    public HubLog Log { get; }
+
+    /// <summary>("alert" | "failure", text). Text is already scrubbed of secrets.</summary>
+    public event Action<string, string>? OnNotificationEvent;
+
+    private readonly Func<double> _clock;
+    private readonly int[] _retryBackoffMs;
+    private readonly bool _seedNewFolders;
+
+    // _sync guards the state below. It is held only briefly, never while a delivery runs.
+    private readonly object _sync = new();
+    private readonly object _pollGate = new();
+    private readonly Dictionary<string, (long Size, long MtimeTicks, double FirstSeen)> _stability = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _onceLogged = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, AnnouncedEntry> _announced;
+    private readonly HashSet<string> _seededFolders;
+    private readonly Dictionary<string, Dictionary<string, MethodStatusEntry>> _methodStatus;
+    private List<RecentAlertRecord> _recentAlerts;
+    private readonly List<PendingItem> _pending;
+    private readonly List<HubWarning> _warnings;
+    private readonly Dictionary<string, string> _knownNames; // recipient id -> name, to carry state across renames
+    private string _pollError = "";
+
+    private CancellationTokenSource _cts = new();
+    private Task? _loopTask;
+
+    public AsterismEngine(
+        string? dataDir = null,
+        string startedVia = "Started manually",
+        bool seedExisting = true,
+        int[]? retryBackoffMs = null,
+        Func<double>? clock = null,
+        bool simulate = false)
+    {
+        DataDir = dataDir ?? TimeHelper.DefaultDataDir;
+        Simulate = simulate;
+        Directory.CreateDirectory(DataDir);
+        StartedVia = startedVia;
+        _clock = clock ?? TimeHelper.UnixNow;
+        StartedAt = _clock();
+        _retryBackoffMs = retryBackoffMs ?? [1000, 3000, 6000];
+        _seedNewFolders = seedExisting;
+
+        Log = new HubLog(DataDir);
+        Config = new ConfigStore(DataDir);
+        BoxPlugin = new BoxFilePlugin(DataDir);
+        EmailPlugin = new EmailPlugin(DataDir);
+        WakePlugin = new SessionWakePlugin(DataDir);
+
+        _warnings = LoadState("warnings.json", new List<HubWarning>(), out _);
+        _methodStatus = new Dictionary<string, Dictionary<string, MethodStatusEntry>>(
+            LoadState("method-status.json", new Dictionary<string, Dictionary<string, MethodStatusEntry>>(), out _),
+            StringComparer.OrdinalIgnoreCase);
+        _recentAlerts = LoadState("recent-alerts.json", new List<RecentAlertRecord>(), out _);
+        if (_recentAlerts.Count > 0) LastAlertTime = _recentAlerts[0].Time;
+        _pending = LoadState("pending.json", new List<PendingItem>(), out _);
+        _knownNames = new Dictionary<string, string>(LoadState("recipient-names.json", new Dictionary<string, string>(), out _));
+
+        _seededFolders = new HashSet<string>(LoadState("seeded-folders.json", new List<string>(), out bool seededBad), StringComparer.OrdinalIgnoreCase);
+        _announced = new Dictionary<string, AnnouncedEntry>(
+            LoadState("announced.json", new Dictionary<string, AnnouncedEntry>(), out bool announcedBad),
+            StringComparer.OrdinalIgnoreCase);
+        if (announcedBad || seededBad)
+        {
+            // Without a trustworthy ledger every folder is seeded again, so existing files do not flood anyone.
+            _seededFolders.Clear();
+            SaveState("seeded-folders.json", _seededFolders.ToList());
+        }
+        // Folders are seeded lazily by the poller, each one only after its files were listed successfully.
+
+        if (Config.LoadError is not null)
+            Log.Write("ERROR", $"Settings problem: {Config.LoadError}");
+        SyncRecipientNames();
+    }
+
+    public void LogLine(string level, string message, string? file = null, string? recipient = null, string? method = null, bool? ok = null) =>
+        Log.Write(level, message, file, recipient, method, ok);
+
+    // ----- State files -------------------------------------------------------------------------
+
+    /// <summary>Loads a state file. A file that cannot be parsed is kept as evidence under a new name, logged and shown as a warning.</summary>
+    private T LoadState<T>(string fileName, T fallback, out bool damaged)
+    {
+        damaged = false;
+        var path = Path.Combine(DataDir, fileName);
+        if (!File.Exists(path)) return fallback;
+        try
+        {
+            return JsonSerializer.Deserialize<T>(StateFiles.ReadAllText(path), JsonOpts) ?? fallback;
+        }
+        catch (JsonException ex)
+        {
+            damaged = true;
+            var kept = StateFiles.SetAside(path);
+            var msg = $"{fileName} was damaged and could not be read ({ex.Message}). It was kept as {Path.GetFileName(kept ?? path)} and Asterism started that part fresh.";
+            Log.Write("ERROR", msg);
+            if (fileName != "warnings.json") AddWarning("damaged:" + fileName, msg);
+            return fallback;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            damaged = true;
+            var msg = $"{fileName} could not be read ({ex.GetType().Name}); Asterism started that part fresh.";
+            Log.Write("ERROR", msg);
+            if (fileName != "warnings.json") AddWarning("unreadable:" + fileName, msg);
+            return fallback;
+        }
+    }
+
+    private void SaveState<T>(string fileName, T value)
+    {
+        try
+        {
+            StateFiles.WriteAtomic(Path.Combine(DataDir, fileName), JsonSerializer.Serialize(value, JsonOpts));
+            ClearWarning("save:" + fileName);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            var msg = $"Could not save {fileName} ({ex.GetType().Name}: {ex.Message}).";
+            Log.Write("ERROR", msg);
+            if (fileName != "warnings.json") AddWarning("save:" + fileName, msg);
+        }
+    }
+
+    private void AddWarning(string key, string message)
+    {
+        lock (_sync)
+        {
+            if (_warnings?.Any(w => w.Key == key) == true) return;
+            _warnings?.Add(new HubWarning { Key = key, Message = SafetyChecks.Scrub(message), Time = _clock() });
+            if (_warnings is not null) SaveState("warnings.json", _warnings);
+        }
+    }
+
+    private void ClearWarning(string key)
+    {
+        lock (_sync)
+        {
+            if (_warnings is null || _warnings.RemoveAll(w => w.Key == key) == 0) return;
+            SaveState("warnings.json", _warnings);
+        }
+    }
+
+    /// <summary>Clears the warnings shown in the window (the user has read them).</summary>
+    public void DismissWarnings()
+    {
+        lock (_sync)
+        {
+            _warnings.Clear();
+            SaveState("warnings.json", _warnings);
+        }
+        Log.Write("INFO", "Warnings dismissed by user.");
+    }
+
+    private void WriteHeartbeat()
+    {
+        var now = _clock();
+        var settings = Config.Data.Settings;
+        SaveState("alive.json", new
+        {
+            pid = Environment.ProcessId,
+            time = now,
+            time_et = TimeHelper.FormatDateTime(now),
+            started_at = StartedAt,
+            started_via = StartedVia,
+            last_check = LastCheck,
+            paused = settings.Paused
+        });
+    }
+
+    // ----- Recipients --------------------------------------------------------------------------
+
+    public static bool ProviderSupportsSession(string? provider)
+    {
+        var p = (provider ?? "").Trim().ToLowerInvariant();
+        return p.Contains("claude") || p.Contains("codex") || p.Contains("antigravity");
+    }
+
+    private static bool WakeIsMethod(RecipientConfig r) => r.Delivery.SessionWake.Enabled && ProviderSupportsSession(r.Provider);
+
+    /// <summary>True when the recipient has at least one automatic delivery method turned on.</summary>
+    public static bool HasDeliveryMethod(RecipientConfig r) => WakeIsMethod(r) || r.Delivery.Email.Enabled;
+
+    /// <summary>
+    /// Carries per-recipient state (method status, queued alerts, wake and email history, rate limits, recent alerts)
+    /// to a recipient's new name. Renames are detected by recipient id, so they work for the window, the API and hand edits.
+    /// </summary>
+    public void SyncRecipientNames()
+    {
+        var cfg = Config.Data;
+        var renames = new List<(string Old, string New)>();
+        lock (_sync)
+        {
+            foreach (var r in cfg.Recipients)
+            {
+                if (_knownNames.TryGetValue(r.Id, out var old) && !old.Equals(r.Name, StringComparison.Ordinal))
+                    renames.Add((old, r.Name));
+                _knownNames[r.Id] = r.Name;
+            }
+            foreach (var id in _knownNames.Keys.Where(id => cfg.Recipients.All(r => r.Id != id)).ToList())
+                _knownNames.Remove(id);
+        }
+        foreach (var (oldName, newName) in renames) MoveRecipientState(oldName, newName);
+        lock (_sync) { SaveState("recipient-names.json", _knownNames); }
+    }
+
+    private void MoveRecipientState(string oldName, string newName)
+    {
+        if (oldName == newName) return;
+        lock (_sync)
+        {
+            if (_methodStatus.Remove(oldName, out var map)) _methodStatus[newName] = map;
+            foreach (var item in _pending.Where(p => p.RecipientName.Equals(oldName, StringComparison.OrdinalIgnoreCase)))
+                item.RecipientName = newName;
+            foreach (var rec in _recentAlerts)
+            {
+                var key = rec.Recipients.Keys.FirstOrDefault(k => k.Equals(oldName, StringComparison.OrdinalIgnoreCase));
+                if (key is not null && rec.Recipients.Remove(key, out var outcome)) rec.Recipients[newName] = outcome;
+            }
+            SaveState("method-status.json", _methodStatus);
+            SaveState("pending.json", _pending);
+            SaveState("recent-alerts.json", _recentAlerts);
+        }
+        foreach (var kind in SessionWakePlugin.HistoryKinds)
+        {
+            WakePlugin.History(kind, simulate: false).RenameRecipient(oldName, newName);
+            WakePlugin.History(kind, simulate: true).RenameRecipient(oldName, newName);
+        }
+        EmailPlugin.RenameRecipient(oldName, newName);
+        BoxFilePlugin.Limiter(DataDir, simulate: false).RenameRecipient(oldName, newName);
+        BoxFilePlugin.Limiter(DataDir, simulate: true).RenameRecipient(oldName, newName);
+        Log.Write("INFO", $"Recipient renamed: {oldName} -> {newName}; history carried over.");
+    }
+
+    /// <summary>Codex wake targets that are JSON files, labelled with their recipient, for the session picker.</summary>
+    public List<(string Label, string Path)> PinnedCodexTargets() =>
+        Config.Data.Recipients
+            .Where(r => r.Delivery.SessionWake.Kind == "codex_thread" && r.Delivery.SessionWake.Target.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            .Select(r => (r.Name, r.Delivery.SessionWake.Target))
+            .ToList();
+
+    // ----- Watching folders --------------------------------------------------------------------
+
+    private static List<(string FolderName, string Path)> WatchedDirs(HubConfig cfg)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<(string FolderName, string Path)>();
+        foreach (var r in cfg.Recipients)
+        {
+            if (!r.Enabled) continue;
+            foreach (var raw in r.Folders.Concat(r.ExtraFolders))
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                var full = ConfigStore.NormalizeFolderPath(raw, cfg.Settings.FeedbackRoot);
+                if (!seen.Add(full)) continue;
+                var label = Path.GetFileName(full.TrimEnd('\\', '/'));
+                result.Add((string.IsNullOrWhiteSpace(label) ? full : label, full));
+            }
+        }
+        return result;
+    }
+
+    private static bool IsCandidateFile(string filePath)
+    {
+        var name = Path.GetFileName(filePath);
+        if (string.IsNullOrEmpty(name)) return false;
+        if (name.StartsWith('.') || name.StartsWith('~')) return false;
+        var ext = Path.GetExtension(name);
+        if (!ext.Equals(".md", StringComparison.OrdinalIgnoreCase) && !ext.Equals(".txt", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return !name.StartsWith("readme", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string FileKey(FileInfo fi) =>
+        $"{Path.GetFullPath(fi.FullName).ToLowerInvariant()}|{fi.CreationTimeUtc.Ticks}";
+
+    /// <summary>Records a folder's current files as already announced. Returns false when the folder could not be listed.</summary>
+    private bool TrySeedFolder(string dir, List<string> files, out int count)
+    {
+        count = 0;
+        var now = _clock();
+        var added = new List<(string Key, AnnouncedEntry Entry)>();
+        foreach (var file in files)
+        {
+            if (!IsCandidateFile(file)) continue;
+            try
+            {
+                var fi = new FileInfo(file);
+                if (!fi.Exists) continue;
+                added.Add((FileKey(fi), new AnnouncedEntry { Path = fi.FullName, FileName = fi.Name, AnnouncedAt = now, Seeded = true }));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Log.Write("WARN", $"Could not read {Path.GetFileName(file)} while seeding {dir}: {ex.GetType().Name}. Folder will be seeded on the next check.");
+                return false;
+            }
+        }
+        lock (_sync)
+        {
+            foreach (var (key, entry) in added)
+                if (_announced.TryAdd(key, entry)) count++;
+            _seededFolders.Add(dir);
+            SaveState("announced.json", _announced);
+            SaveState("seeded-folders.json", _seededFolders.ToList());
+        }
+        return true;
+    }
+
+    private (bool Ready, FileInfo? Info) CheckFileReady(string filePath, double now, double stableSeconds)
+    {
+        FileInfo fi;
+        string key;
+        try
+        {
+            fi = new FileInfo(filePath);
+            if (!fi.Exists) return (false, null);
+            key = FileKey(fi);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (_onceLogged.Add("unreadable|" + filePath))
+                Log.Write("WARN", $"Skipping unreadable file {Path.GetFileName(filePath)}: {ex.GetType().Name}");
+            return (false, null);
+        }
+
+        lock (_sync)
+        {
+            if (_announced.ContainsKey(key)) return (false, null); // checked before the file is ever opened
+        }
+
+        double stableSec = Math.Max(0.1, stableSeconds);
+        long size = fi.Length;
+        long mtimeTicks = fi.LastWriteTimeUtc.Ticks;
+        if (!_stability.TryGetValue(filePath, out var prev) || prev.Size != size || prev.MtimeTicks != mtimeTicks)
+        {
+            _stability[filePath] = (size, mtimeTicks, now);
+            return (false, fi);
+        }
+
+        double unchangedFor = now - prev.FirstSeen;
+        double mtimeAge = now - new DateTimeOffset(fi.LastWriteTimeUtc).ToUnixTimeMilliseconds() / 1000.0;
+        if (unchangedFor < stableSec && mtimeAge < stableSec)
+            return (false, fi);
+
+        try
+        {
+            // Make sure the sync client is not still holding the file.
+            using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var buf = new byte[64];
+            _ = fs.Read(buf, 0, buf.Length);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (_onceLogged.Add("locked|" + filePath))
+                Log.Write("WARN", $"File locked or syncing, will retry later: {fi.Name} ({ex.GetType().Name})");
+            return (false, fi);
+        }
+
+        _onceLogged.Remove("locked|" + filePath);
+        return (true, fi);
+    }
+
+    private (List<RecipientConfig> Recipients, string Note) SelectRecipients(HubConfig cfg, FeedbackNotice notice, string normDir)
+    {
+        var authorCanonical = Config.MatchAuthorToRecipient(notice.Author);
+        if (authorCanonical is null && !string.IsNullOrWhiteSpace(notice.Author) && _onceLogged.Add("author|" + notice.Author))
+            Log.Write("INFO", $"Author '{SafetyChecks.ForWakeMessage(notice.Author, 60)}' of {notice.FileName} does not match any recipient.");
+
+        string? originalCanonical = null;
+        string note = "";
+        if (notice.NoticeType == "reply" && notice.FolderKey.Equals("Brainstorming", StringComparison.OrdinalIgnoreCase)
+            && cfg.Settings.RepliesAlertOriginalAuthorOnly)
+        {
+            originalCanonical = string.IsNullOrEmpty(notice.OriginalAuthorHint) ? null : Config.MatchAuthorToRecipient(notice.OriginalAuthorHint);
+            if (originalCanonical is null)
+            {
+                note = "author unknown";
+                Log.Write("INFO", $"Original author of the reply {notice.FileName} is unknown; alerting every subscriber of the folder.");
+            }
+        }
+
+        var selected = new List<RecipientConfig>();
+        foreach (var r in cfg.Recipients)
+        {
+            if (!r.Enabled) continue;
+            if (authorCanonical is not null && r.Name.Equals(authorCanonical, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!r.WatchesFolder(normDir, cfg.Settings.FeedbackRoot)) continue;
+            if (originalCanonical is not null && !r.Name.Equals(originalCanonical, StringComparison.OrdinalIgnoreCase)) continue;
+            selected.Add(r);
+        }
+        return (selected, note);
+    }
+
+    private void HandleNewFile(HubConfig cfg, FileInfo fi, string folderName, string folderPath)
+    {
+        FeedbackNotice parsed;
+        try
+        {
+            parsed = FeedbackParser.Parse(fi.FullName, folderName, folderPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Write("WARN", $"Could not read {fi.Name} ({ex.GetType().Name}); will retry.");
+            return;
+        }
+
+        var announced = new AnnouncedEntry
+        {
+            Path = fi.FullName,
+            FileName = fi.Name,
+            AnnouncedAt = _clock(),
+            LastStatus = parsed.Status,
+            NoticeType = parsed.NoticeType
+        };
+
+        if (cfg.Settings.Paused)
+        {
+            MarkAnnounced(fi, announced);
+            Log.Write("INFO", $"Paused: logged without sending: {fi.Name} ({parsed.NoticeType})");
+            return;
+        }
+
+        var normDir = ConfigStore.NormalizeFolderPath(folderPath, cfg.Settings.FeedbackRoot);
+        var (recipients, note) = SelectRecipients(cfg, parsed, normDir);
+        if (recipients.Count == 0)
+        {
+            MarkAnnounced(fi, announced);
+            Log.Write("INFO", $"No matching subscribers for {fi.Name} ({parsed.NoticeType})");
+            return;
+        }
+
+        var notice = new NoticePayload
+        {
+            Sender = "Asterism",
+            Subject = parsed.BuildSubject(),
+            TopicSlug = parsed.TopicSlug,
+            Body = parsed.BuildAlertBody(cfg.Settings.ApprovalNote),
+            NeedsReply = parsed.NeedsReply,
+            SourceFileName = parsed.FileName,
+            SourceFolder = parsed.FolderLabel,
+            SourceFolderPath = folderPath,
+            SourceDriveUrl = Config.GetDriveUrlForFolder(folderPath) ?? "",
+            Title = parsed.Title,
+            Summary = parsed.Summary,
+            NoticeType = parsed.NoticeType
+        };
+
+        if (SafetyChecks.HasSecret(notice.Body) || SafetyChecks.HasSecret(notice.Subject) || SafetyChecks.HasSecret(notice.Summary)
+            || SafetyChecks.HasSecret(notice.Title))
+        {
+            MarkAnnounced(fi, announced);
+            RecordBlocked(fi.Name, recipients.Select(r => r.Name), "text looks like it contains a key, token, or password");
+            return;
+        }
+
+        var now = _clock();
+        lock (_sync)
+        {
+            foreach (var r in recipients)
+            {
+                _pending.Add(new PendingItem
+                {
+                    Id = Guid.NewGuid().ToString("N")[..12],
+                    RecipientId = r.Id,
+                    RecipientName = r.Name,
+                    QueuedAt = now,
+                    Batch = r.Batching.Enabled,
+                    Folder = normDir,
+                    Note = note,
+                    Notice = notice
+                });
+            }
+            SaveState("pending.json", _pending); // saved before the file is marked announced
+        }
+        MarkAnnounced(fi, announced);
+        Log.Write("INFO", $"Queued {fi.Name} for {string.Join(", ", recipients.Select(r => r.Name))}.", fi.Name);
+    }
+
+    private void MarkAnnounced(FileInfo fi, AnnouncedEntry entry)
+    {
+        lock (_sync)
+        {
+            _announced[FileKey(fi)] = entry;
+            SaveState("announced.json", _announced);
+        }
+    }
+
+    // ----- Delivering --------------------------------------------------------------------------
+
+    private void RecordMethodResult(string recipientName, string method, DeliveryResult res)
+    {
+        lock (_sync)
+        {
+            if (!_methodStatus.TryGetValue(recipientName, out var map))
+            {
+                map = new Dictionary<string, MethodStatusEntry>(StringComparer.OrdinalIgnoreCase);
+                _methodStatus[recipientName] = map;
+            }
+            map[method] = new MethodStatusEntry
+            {
+                Ok = res.Ok,
+                Skipped = res.Skipped,
+                Outcome = res.Status,
+                Detail = SafetyChecks.Scrub(res.Detail),
+                Time = _clock()
+            };
+            SaveState("method-status.json", _methodStatus);
+        }
+    }
+
+    private void LogDelivery(string method, RecipientConfig recipient, NoticePayload notice, DeliveryResult res)
+    {
+        Log.Write(res.Ok ? "ALERT" : "ERROR",
+            $"{method} -> {recipient.Name} | {notice.SourceFileName} | {res.Status}: {res.Detail}",
+            notice.SourceFileName, recipient.Name, method, res.Ok);
+    }
+
+    private Dictionary<string, DeliveryResult> DeliverToRecipient(RecipientConfig recipient, NoticePayload notice, DeliveryContext ctx)
+    {
+        var results = new Dictionary<string, DeliveryResult>();
+
+        if (WakeIsMethod(recipient))
+        {
+            var res = DeliveryRetry.Run(WakePlugin, recipient, notice, ctx, _retryBackoffMs);
+            results["session_wake"] = res;
+            RecordMethodResult(recipient.Name, "session_wake", res);
+            LogDelivery("session_wake", recipient, notice, res);
+
+            // One email at most: the backup is only used when regular email is off.
+            if (!res.Ok && recipient.Delivery.SessionWake.BackupEmailOnFailure && !recipient.Delivery.Email.Enabled
+                && !string.IsNullOrWhiteSpace(recipient.Delivery.Email.Address) && !ctx.Cancel.IsCancellationRequested)
+            {
+                var em = DeliveryRetry.Run(EmailPlugin, recipient, notice, ctx, _retryBackoffMs);
+                results["backup_email"] = em;
+                RecordMethodResult(recipient.Name, "backup_email", em);
+                LogDelivery("backup_email", recipient, notice, em);
+            }
+        }
+
+        if (recipient.Delivery.Email.Enabled && !ctx.Cancel.IsCancellationRequested)
+        {
+            var res = DeliveryRetry.Run(EmailPlugin, recipient, notice, ctx, _retryBackoffMs);
+            results["email"] = res;
+            RecordMethodResult(recipient.Name, "email", res);
+            LogDelivery("email", recipient, notice, res);
+        }
+
+        if (results.Count == 0)
+            Log.Write("ERROR", $"{recipient.Name} has no delivery method turned on; {notice.SourceFileName} was not delivered.",
+                notice.SourceFileName, recipient.Name, null, false);
+        return results;
+    }
+
+    private static RecipientAlertOutcome Summarize(Dictionary<string, DeliveryResult> methods)
+    {
+        if (methods.Count == 0)
+            return new RecipientAlertOutcome { Ok = false, Outcome = "no_method", Detail = "no delivery method is turned on" };
+        var tried = methods.Keys.ToList();
+        var detail = SafetyChecks.Scrub(string.Join("; ", methods.Select(kv => $"{kv.Key}: {kv.Value.Detail}")));
+        // A backup email that worked makes up for the failed wake it stands in for.
+        var counted = methods.ContainsKey("backup_email") && methods["backup_email"].Ok
+            ? methods.Where(kv => kv.Key != "session_wake").Select(kv => kv.Value).ToList()
+            : methods.Values.ToList();
+        var bad = counted.FirstOrDefault(r => !r.Ok);
+        if (bad is not null) return new RecipientAlertOutcome { Ok = false, Outcome = bad.Status, Detail = detail, Methods = tried };
+        var outcome = counted.Any(r => r.Outcome == DeliveryOutcome.Delivered) ? "delivered"
+            : counted.Any(r => r.Outcome == DeliveryOutcome.Simulated) ? "simulated"
+            : "skipped";
+        return new RecipientAlertOutcome { Ok = true, Outcome = outcome, Detail = detail, Methods = tried };
+    }
+
+    private RecentAlertRecord RecordRecentAlert(NoticePayload notice, bool simulated, Dictionary<string, RecipientAlertOutcome> perRecipient, string note = "")
+    {
+        var now = _clock();
+        var record = new RecentAlertRecord
+        {
+            Id = Guid.NewGuid().ToString("N")[..8],
+            Time = now,
+            TimeEt = TimeHelper.FormatDateTime(now),
+            File = SafetyChecks.Scrub(notice.SourceFileName),
+            Folder = notice.SourceFolder,
+            FolderPath = notice.SourceFolderPath,
+            DriveUrl = notice.SourceDriveUrl,
+            Title = SafetyChecks.Scrub(notice.Title),
+            Subject = SafetyChecks.Scrub(notice.Subject),
+            TopicSlug = notice.TopicSlug,
+            Body = SafetyChecks.Scrub(notice.Body),
+            NeedsReply = notice.NeedsReply,
+            Summary = SafetyChecks.Scrub(notice.Summary),
+            NoticeType = notice.NoticeType,
+            BatchItems = notice.BatchItems,
+            Simulated = simulated,
+            AnyFailed = perRecipient.Values.Any(o => !o.Ok),
+            Note = note,
+            Recipients = perRecipient
+        };
+        AddRecent(record);
+
+        var names = string.Join(", ", perRecipient.Keys);
+        var file = SafetyChecks.ForWakeMessage(notice.SourceFileName, 80);
+        if (record.AnyFailed)
+            RaiseNotification("failure", $"Alert delivery failed for {file} ({string.Join(", ", perRecipient.Where(kv => !kv.Value.Ok).Select(kv => $"{kv.Key}: {kv.Value.Outcome}"))})");
+        else if (perRecipient.Values.All(o => o.Outcome is "delivered" or "simulated"))
+            RaiseNotification("alert", $"{(simulated ? "Simulated alert" : "Alert sent")} for {file} -> {names}");
+        return record;
+    }
+
+    private void RecordBlocked(string fileName, IEnumerable<string> recipientNames, string reason)
+    {
+        var safeName = SafetyChecks.HasSecret(fileName) ? SafetyChecks.Redacted : SafetyChecks.ForWakeMessage(fileName, 120);
+        Log.Write("WARN", $"Blocked alert for {safeName}: {reason}", safeName);
+        var now = _clock();
+        AddRecent(new RecentAlertRecord
+        {
+            Id = Guid.NewGuid().ToString("N")[..8],
+            Time = now,
+            TimeEt = TimeHelper.FormatDateTime(now),
+            File = safeName,
+            Title = safeName,
+            Blocked = true,
+            AnyFailed = true,
+            Note = reason,
+            Recipients = recipientNames.ToDictionary(n => n, _ => new RecipientAlertOutcome { Ok = false, Outcome = "blocked", Detail = reason })
+        });
+        RaiseNotification("failure", $"Alert blocked for {safeName}: {reason}");
+    }
+
+    private void AddRecent(RecentAlertRecord record)
+    {
+        lock (_sync)
+        {
+            LastAlertTime = record.Time;
+            _recentAlerts.Insert(0, record);
+            if (_recentAlerts.Count > MaxRecentAlerts) _recentAlerts = _recentAlerts.Take(MaxRecentAlerts).ToList();
+            SaveState("recent-alerts.json", _recentAlerts);
+        }
+    }
+
+    private void RaiseNotification(string kind, string text)
+    {
+        try
+        {
+            OnNotificationEvent?.Invoke(kind, SafetyChecks.Scrub(text));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        {
+            Log.Write("WARN", $"Could not show a notification: {ex.GetType().Name}");
+        }
+    }
+
+    private static NoticePayload CombineBatch(List<PendingItem> items)
+    {
+        if (items.Count == 1) return items[0].Notice;
+        var lines = new List<string> { $"{items.Count} new feedback items:" };
+        var meta = new List<BatchItemInfo>();
+        bool anyReply = false;
+        foreach (var n in items.Select(i => i.Notice))
+        {
+            anyReply |= n.NeedsReply;
+            var line = $"- [{n.NoticeType}] {n.SourceFileName} ({n.SourceFolder})";
+            if (!string.IsNullOrWhiteSpace(n.Summary))
+                line += ": " + (n.Summary.Length > 120 ? n.Summary[..120] : n.Summary);
+            lines.Add(line);
+            if (n.BatchItems is { Count: > 0 })
+            {
+                meta.AddRange(n.BatchItems);
+                continue;
+            }
+            meta.Add(new BatchItemInfo
+            {
+                Title = n.Title,
+                FileName = n.SourceFileName,
+                Folder = n.SourceFolder,
+                FolderPath = n.SourceFolderPath,
+                DriveUrl = n.SourceDriveUrl,
+                Summary = n.Summary
+            });
+        }
+        var body = string.Join("\n", lines);
+        if (body.Length > 1450) body = body[..1447] + "...";
+        var first = items[0].Notice;
+        bool oneFolder = items.All(i => string.Equals(i.Notice.SourceFolderPath, first.SourceFolderPath, StringComparison.OrdinalIgnoreCase));
+        var slugSeed = string.Join("|", meta.Select(m => m.FolderPath + "\\" + m.FileName));
+        return new NoticePayload
+        {
+            Sender = "Asterism",
+            Subject = $"{items.Count} new feedback items",
+            TopicSlug = SafetyChecks.MakeTopicSlug($"batch-{items.Count}-items-{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(slugSeed.ToLowerInvariant())))[..8].ToLowerInvariant()}"),
+            Body = body,
+            NeedsReply = anyReply,
+            SourceFileName = $"{items.Count} batched files",
+            SourceFolder = oneFolder ? first.SourceFolder : "several folders",
+            SourceFolderPath = oneFolder ? first.SourceFolderPath : "",
+            SourceDriveUrl = oneFolder ? first.SourceDriveUrl : "",
+            Title = $"{items.Count} batched feedback items",
+            Summary = $"{items.Count} new files",
+            NoticeType = "notice",
+            BatchItems = meta
+        };
+    }
+
+    /// <summary>
+    /// Delivers queued items that are due. Immediate items are due now; quiet hours hold everything for a recipient;
+    /// batching holds batched items until the oldest has waited the batch window. Each item is removed only after
+    /// its delivery attempt is recorded. The recipient and its subscription are rechecked first.
+    /// </summary>
+    private void DrainQueue(HubConfig cfg, double now, CancellationToken cancel)
+    {
+        if (cfg.Settings.Paused) return;
+
+        List<PendingItem> snapshot;
+        lock (_sync) { snapshot = _pending.ToList(); }
+        if (snapshot.Count == 0) return;
+
+        // One history row per file (or batch), listing every recipient it went to.
+        var rows = new List<(string Key, NoticePayload Notice, bool Simulated, Dictionary<string, RecipientAlertOutcome> Outcomes, List<string> Notes)>();
+
+        foreach (var group in snapshot.GroupBy(p => string.IsNullOrEmpty(p.RecipientId) ? "name:" + p.RecipientName.ToLowerInvariant() : p.RecipientId))
+        {
+            if (cancel.IsCancellationRequested) break; // results gathered so far are still recorded below
+            var items = group.OrderBy(i => i.QueuedAt).ToList();
+            var first = items[0];
+            var recipient = cfg.Recipients.FirstOrDefault(r => r.Id == first.RecipientId)
+                ?? cfg.Recipients.FirstOrDefault(r => string.IsNullOrEmpty(first.RecipientId) && r.Name.Equals(first.RecipientName, StringComparison.OrdinalIgnoreCase));
+
+            var dropped = items.Where(i => recipient is null || !recipient.Enabled
+                || (!string.IsNullOrEmpty(i.Folder) && !recipient.WatchesFolder(i.Folder, cfg.Settings.FeedbackRoot))).ToList();
+            if (dropped.Count > 0)
+            {
+                RemovePending(dropped);
+                Log.Write("INFO", $"Dropped {dropped.Count} queued alert(s) for {first.RecipientName}: recipient removed, turned off or no longer subscribed.");
+                items = items.Except(dropped).ToList();
+            }
+            if (recipient is null || items.Count == 0) continue;
+            if (TimeHelper.InQuietHours(recipient.QuietHours, now)) continue;
+
+            var batchWindow = Math.Max(1, recipient.Batching.Minutes) * 60.0;
+            var batchItems = items.Where(i => i.Batch).ToList();
+            bool batchDue = batchItems.Count > 0 && (!recipient.Batching.Enabled || now - batchItems.Min(i => i.QueuedAt) >= batchWindow);
+            var due = items.Where(i => !i.Batch || batchDue).ToList();
+            if (due.Count == 0) continue;
+
+            var notice = CombineBatch(due);
+            var ctx = new DeliveryContext(cfg.Settings, Simulate, cancel);
+            var results = DeliverToRecipient(recipient, notice, ctx);
+            var key = SessionWakePlugin.WakeKey(notice);
+            var row = rows.FirstOrDefault(r => r.Key == key && r.Simulated == ctx.Simulate);
+            if (row.Notice is null)
+            {
+                row = (key, notice, ctx.Simulate, new Dictionary<string, RecipientAlertOutcome>(), new List<string>());
+                rows.Add(row);
+            }
+            row.Outcomes[recipient.Name] = Summarize(results);
+            row.Notes.AddRange(due.Select(i => i.Note).Where(n => !string.IsNullOrEmpty(n)));
+            RemovePending(due); // the attempt is already in method-status and the log
+        }
+
+        foreach (var row in rows)
+            RecordRecentAlert(row.Notice, row.Simulated, row.Outcomes, string.Join("; ", row.Notes.Distinct()));
+    }
+
+    private void RemovePending(IEnumerable<PendingItem> items)
+    {
+        var ids = items.Select(i => i.Id).ToHashSet();
+        lock (_sync)
+        {
+            _pending.RemoveAll(p => ids.Contains(p.Id));
+            SaveState("pending.json", _pending);
+        }
+    }
+
+    public void PollOnce() => PollOnce(_cts.Token);
+
+    private void PollOnce(CancellationToken cancel)
+    {
+        lock (_pollGate)
+        {
+            var (changed, configError) = Config.Reload();
+            if (changed)
+            {
+                Log.Write("INFO", "Reloaded subscribers.json after an outside edit.");
+                ClearWarning("config");
+            }
+            else if (configError is not null && _onceLogged.Add("config|" + configError))
+            {
+                Log.Write("ERROR", $"{configError} The last good settings stay in use.");
+            }
+            SyncRecipientNames();
+
+            var cfg = Config.Data;
+            var now = _clock();
+            var errors = new List<string>();
+            var seenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var (folderName, dir) in WatchedDirs(cfg))
+            {
+                if (cancel.IsCancellationRequested) return;
+                List<string> files;
+                try
+                {
+                    if (!Directory.Exists(dir))
+                    {
+                        if (_onceLogged.Add("missing|" + dir))
+                            Log.Write("WARN", $"Watched folder not found: {dir}. It will be seeded when it appears.");
+                        continue;
+                    }
+                    files = Directory.EnumerateFiles(dir).OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    errors.Add($"could not list {folderName} ({ex.GetType().Name})");
+                    continue;
+                }
+                _onceLogged.Remove("missing|" + dir);
+
+                bool seeded;
+                lock (_sync) { seeded = _seededFolders.Contains(dir); }
+                if (!seeded && _seedNewFolders)
+                {
+                    if (TrySeedFolder(dir, files, out int count))
+                        Log.Write("INFO", $"Now watching '{folderName}': recorded {count} existing files so only new files trigger alerts.");
+                    else
+                        errors.Add($"could not seed {folderName}");
+                    continue;
+                }
+
+                foreach (var file in files)
+                {
+                    if (!IsCandidateFile(file)) continue;
+                    seenFiles.Add(file);
+                    try
+                    {
+                        var (ready, fi) = CheckFileReady(file, now, cfg.Settings.StableSeconds);
+                        if (ready && fi is not null) HandleNewFile(cfg, fi, folderName, dir);
+                    }
+                    catch (Exception ex) when (ex is not OutOfMemoryException)
+                    {
+                        // One bad file must not stop the others; it is retried on the next check.
+                        errors.Add($"could not handle {Path.GetFileName(file)} ({ex.GetType().Name})");
+                    }
+                }
+            }
+
+            foreach (var gone in _stability.Keys.Where(k => !seenFiles.Contains(k)).ToList())
+                _stability.Remove(gone);
+
+            DrainQueue(cfg, _clock(), cancel);
+
+            if (errors.Count == 0)
+            {
+                LastCheck = _clock();
+                _pollError = "";
+            }
+            else
+            {
+                _pollError = $"{TimeHelper.FormatShortTime(_clock())}: {string.Join("; ", errors)}";
+                if (_onceLogged.Add("poll|" + string.Join(";", errors)))
+                    Log.Write("ERROR", $"Folder check problem: {string.Join("; ", errors)}");
+            }
+            WriteHeartbeat();
+        }
+    }
+
+    public void Start()
+    {
+        if (_loopTask is not null && !_loopTask.IsCompleted) return;
+        if (_cts.IsCancellationRequested)
+        {
+            _cts.Dispose();
+            _cts = new CancellationTokenSource();
+        }
+        var token = _cts.Token;
+        Log.Write("INFO", $"Asterism started ({StartedVia}).");
+        _loopTask = Task.Run(async () =>
+        {
+            while (!token.IsCancellationRequested)
+            {
+                try { PollOnce(token); }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    // Last line of defence for the background loop: log it and keep watching.
+                    Log.Write("ERROR", $"Unexpected error in the folder check: {ex.GetType().Name}: {ex.Message}");
+                    _pollError = $"{TimeHelper.FormatShortTime(_clock())}: unexpected {ex.GetType().Name}";
+                }
+                int sec = Math.Max(2, Config.Data.Settings.PollIntervalSec);
+                try { await Task.Delay(TimeSpan.FromSeconds(sec), token); }
+                catch (OperationCanceledException) { break; }
+            }
+        });
+    }
+
+    /// <summary>Stops the watcher and cancels deliveries in flight (child processes are ended).</summary>
+    public void Stop()
+    {
+        if (_loopTask is null) return;
+        _cts.Cancel();
+        try
+        {
+            if (!_loopTask.Wait(TimeSpan.FromSeconds(10)))
+                Log.Write("WARN", "A delivery was still running when Asterism stopped; its result was not recorded.");
+        }
+        catch (AggregateException ex)
+        {
+            Log.Write("WARN", $"Folder check ended with {ex.InnerException?.GetType().Name ?? "an error"} while stopping.");
+        }
+        _loopTask = null;
+        Log.Write("INFO", "Asterism stopped.");
+    }
+
+    public ConfigUpdateResult SetPaused(bool paused)
+    {
+        var res = Config.Update(c => c.Settings.Paused = paused);
+        if (res.Ok)
+        {
+            Log.Write("INFO", paused ? "Sending PAUSED by user." : "Sending RESUMED by user.");
+            WriteHeartbeat();
+        }
+        else
+        {
+            Log.Write("ERROR", $"Could not {(paused ? "pause" : "resume")} sending: {res.Error}");
+        }
+        return res;
+    }
+
+    // ----- Manual actions ----------------------------------------------------------------------
+
+    private static string? ManualSendRefusal(HubConfig cfg, RecipientConfig? recipient, string recipientName)
+    {
+        if (recipient is null) return $"Recipient '{recipientName}' not found.";
+        if (!recipient.Enabled) return $"{recipient.Name} is turned off.";
+        if (cfg.Settings.Paused) return "Sending is paused.";
+        return null;
+    }
+
+    public (bool Ok, string Detail) ResendAlert(string alertId, string recipientName)
+    {
+        var cfg = Config.Data;
+        var recipient = cfg.Recipients.FirstOrDefault(r => r.Name.Equals((recipientName ?? "").Trim(), StringComparison.OrdinalIgnoreCase));
+        var refusal = ManualSendRefusal(cfg, recipient, recipientName ?? "");
+        if (refusal is not null) return (false, refusal);
+
+        RecentAlertRecord? target;
+        lock (_sync) { target = _recentAlerts.FirstOrDefault(r => r.Id == alertId); }
+        if (target is null) return (false, "Selected alert not found.");
+        if (target.Blocked) return (false, "This alert was blocked by the secret check and cannot be resent.");
+
+        var notice = new NoticePayload
+        {
+            Sender = "Asterism",
+            Subject = string.IsNullOrEmpty(target.Subject) ? target.File : target.Subject,
+            TopicSlug = string.IsNullOrEmpty(target.TopicSlug) ? "resend" : target.TopicSlug,
+            Body = string.IsNullOrEmpty(target.Body) ? $"Resent alert for {target.File}" : target.Body,
+            NeedsReply = target.NeedsReply,
+            SourceFileName = target.File,
+            SourceFolder = target.Folder,
+            SourceFolderPath = target.FolderPath,
+            SourceDriveUrl = target.DriveUrl,
+            Title = string.IsNullOrEmpty(target.Title) ? target.File : target.Title,
+            Summary = target.Summary,
+            NoticeType = target.NoticeType,
+            BatchItems = target.BatchItems,
+            BypassRateLimit = true
+        };
+        if (SafetyChecks.HasSecret(notice.Body) || SafetyChecks.HasSecret(notice.Subject) || SafetyChecks.HasSecret(notice.Summary)
+            || SafetyChecks.HasSecret(notice.Title) || notice.Body.Contains(SafetyChecks.Redacted, StringComparison.Ordinal))
+            return (false, "This alert's text looks like it contains a key, token, or password; it was not resent.");
+
+        var ctx = new DeliveryContext(cfg.Settings, Simulate, _cts.Token);
+        var results = DeliverToRecipient(recipient!, notice, ctx);
+        var outcome = Summarize(results);
+        RecordRecentAlert(notice, ctx.Simulate, new Dictionary<string, RecipientAlertOutcome> { [recipient!.Name] = outcome }, "resend");
+        return (outcome.Ok, $"{outcome.Outcome}: {outcome.Detail}");
+    }
+
+    public DeliveryResult TestWake(RecipientConfig recipient)
+    {
+        var cfg = Config.Data;
+        var notice = new NoticePayload
+        {
+            Sender = "Asterism",
+            Subject = $"Test wake for {recipient.Name}",
+            TopicSlug = "test-wake",
+            Body = TestAlert.Message(recipient.Name),
+            SourceFileName = "(test wake)",
+            SourceFolder = "(Asterism)",
+            Title = $"Test wake for {recipient.Name}",
+            IsTest = true
+        };
+        var res = WakePlugin.Deliver(recipient, notice, new DeliveryContext(cfg.Settings, Simulate, _cts.Token));
+        RecordMethodResult(recipient.Name, "session_wake", res);
+        Log.Write(res.Ok ? "INFO" : "ERROR", $"Test wake -> {recipient.Name}: {res.Status} ({res.Detail})");
+        return res;
+    }
+
+    public DeliveryResult TestEmail(RecipientConfig recipient)
+    {
+        var cfg = Config.Data;
+        var notice = new NoticePayload
+        {
+            Sender = "Asterism",
+            Subject = $"Test email for {recipient.Name}",
+            TopicSlug = "test-email",
+            Body = TestAlert.Message(recipient.Name),
+            SourceFileName = "test-email.md",
+            SourceFolder = "(Asterism)",
+            Title = $"Test email for {recipient.Name}",
+            Summary = TestAlert.Message(recipient.Name),
+            IsTest = true
+        };
+        var res = EmailPlugin.Deliver(recipient, notice, new DeliveryContext(cfg.Settings, Simulate, _cts.Token));
+        RecordMethodResult(recipient.Name, "email", res);
+        Log.Write(res.Ok ? "INFO" : "ERROR", $"Test email -> {recipient.Name}: {res.Status} ({res.Detail})");
+        return res;
+    }
+
+    /// <summary>Writes a one-off box file (local API). Refused for unknown or turned-off recipients and while paused.</summary>
+    public DeliveryResult SendOneOffAlert(string recipientName, string topic, string message, string sender = "Asterism", bool needsReply = false) =>
+        OneOffSender.Send(Config, BoxPlugin, Log, recipientName, topic, message, sender, needsReply, Simulate, _cts.Token);
+
+    /// <summary>
+    /// Clears the activity history (the Activity page) and deletes the log files. Which files were handled, queued alerts,
+    /// rate limits and settings are kept, so clearing never makes old files alert again.
+    /// </summary>
+    public (bool Ok, string Detail) ClearLogs()
+    {
+        lock (_sync)
+        {
+            _recentAlerts.Clear();
+            LastAlertTime = null;
+            SaveState("recent-alerts.json", _recentAlerts);
+        }
+        var (removed, failed) = HubLog.ClearFiles(DataDir);
+        Log.Write("INFO", $"Logs cleared ({removed} log file(s) removed{(failed.Count > 0 ? $"; could not remove {string.Join(", ", failed)}" : "")}).");
+        return failed.Count == 0
+            ? (true, "Activity log cleared.")
+            : (false, $"Activity cleared, but {failed.Count} log file(s) are in use and were not removed: {string.Join(", ", failed)}.");
+    }
+
+    // ----- Status ------------------------------------------------------------------------------
+
+    public int PendingCount(string recipientName)
+    {
+        lock (_sync) { return _pending.Count(p => p.RecipientName.Equals(recipientName, StringComparison.OrdinalIgnoreCase)); }
+    }
+
+    public HubStatusSnapshot GetStatusSnapshot()
+    {
+        var now = _clock();
+        var cfg = Config.Data;
+        var settings = cfg.Settings;
+        bool anyAttention = false;
+        var rows = new List<AgentStatusRow>();
+
+        List<RecentAlertRecord> recentAll;
+        List<HubWarning> warnings;
+        Dictionary<string, Dictionary<string, MethodStatusEntry>> methodStatus;
+        Dictionary<string, int> pendingCounts;
+        lock (_sync)
+        {
+            recentAll = _recentAlerts.ToList();
+            warnings = _warnings.Select(w => new HubWarning { Key = w.Key, Message = w.Message, Time = w.Time }).ToList();
+            methodStatus = _methodStatus.ToDictionary(kv => kv.Key, kv => new Dictionary<string, MethodStatusEntry>(kv.Value), StringComparer.OrdinalIgnoreCase);
+            pendingCounts = _pending.GroupBy(p => p.RecipientName, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+        }
+
+        foreach (var r in cfg.Recipients)
+        {
+            methodStatus.TryGetValue(r.Name, out var saved);
+            var parts = new List<string>();
+            var methods = new List<AgentMethodStatus>();
+            var reasons = new List<string>();
+            bool methodFailed = false;
+            double? lastAlertTime = null;
+
+            void TrackTime(double t)
+            {
+                if (t > 0 && (!lastAlertTime.HasValue || t > lastAlertTime.Value)) lastAlertTime = t;
+            }
+
+            void AddMethod(string key, string label, bool enabled)
+            {
+                if (!enabled) return;
+                if (saved is not null && saved.TryGetValue(key, out var st))
+                {
+                    TrackTime(st.Time);
+                    if (!st.Ok)
+                    {
+                        parts.Add($"{label} ({(string.IsNullOrEmpty(st.Outcome) ? "failed" : st.Outcome).ToUpperInvariant()})");
+                        methods.Add(new AgentMethodStatus { Key = key, Label = label, Failed = true, Outcome = string.IsNullOrEmpty(st.Outcome) ? "failed" : st.Outcome, Detail = st.Detail });
+                        methodFailed = true;
+                        reasons.Add($"{label.ToLowerInvariant()} {(string.IsNullOrEmpty(st.Outcome) ? "failed" : st.Outcome)}");
+                        return;
+                    }
+                }
+                parts.Add(label);
+                methods.Add(new AgentMethodStatus { Key = key, Label = label });
+            }
+
+            AddMethod("session_wake", "Session", WakeIsMethod(r));
+            AddMethod("email", "Email", r.Delivery.Email.Enabled);
+
+            foreach (var rec in recentAll)
+            {
+                if (rec.Recipients.Keys.Any(k => k.Equals(r.Name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    TrackTime(rec.Time);
+                    break; // newest first
+                }
+            }
+
+            string lastAlertDisplay = "-";
+            if (lastAlertTime.HasValue)
+            {
+                double ageSec = Math.Max(0.0, now - lastAlertTime.Value);
+                string ago = ageSec < 60 ? "just now" : $"{TimeHelper.FormatDuration(ageSec)} ago";
+                lastAlertDisplay = $"{TimeHelper.FormatShortTime(lastAlertTime.Value)} ({ago})";
+            }
+
+            bool noMethod = !HasDeliveryMethod(r);
+            if (noMethod) reasons.Add("no delivery method turned on");
+            var (hbState, _, hbDetail) = HeartbeatReader.Read(r.Heartbeat, now);
+            if (hbState == "stale") reasons.Add($"watcher heartbeat {hbDetail}");
+
+            bool attention = r.Enabled && reasons.Count > 0;
+            if (attention) anyAttention = true;
+
+            var primaryExtra = r.ExtraFolders.FirstOrDefault(f => !string.IsNullOrWhiteSpace(f));
+            rows.Add(new AgentStatusRow
+            {
+                Name = r.Name,
+                Provider = r.Provider,
+                Enabled = r.Enabled,
+                LastAlertTime = lastAlertTime,
+                LastAlertDisplay = lastAlertDisplay,
+                MethodsSummary = parts.Count == 0 ? "None" : string.Join(", ", parts),
+                Methods = methods,
+                PrimaryAlertPath = string.IsNullOrWhiteSpace(primaryExtra) ? "-" : ConfigStore.NormalizeFolderPath(primaryExtra, settings.FeedbackRoot),
+                HeartbeatState = hbState,
+                HeartbeatDetail = hbDetail,
+                PendingCount = pendingCounts.GetValueOrDefault(r.Name),
+                MethodFailed = methodFailed,
+                NoMethod = noMethod,
+                NeedsAttention = attention,
+                AttentionReason = string.Join("; ", reasons)
+            });
+        }
+
+        var configError = Config.LoadError ?? "";
+        bool hubProblem = warnings.Count > 0 || configError.Length > 0 || _pollError.Length > 0;
+        string color, stateWord;
+        if (hubProblem) { color = "red"; stateWord = "attention needed"; }
+        else if (settings.Paused) { color = "yellow"; stateWord = "paused"; }
+        else if (anyAttention) { color = "red"; stateWord = "attention needed"; }
+        else { color = "green"; stateWord = "running"; }
+        if (settings.Paused && hubProblem) stateWord = "paused, attention needed";
+
+        var lastAlertStr = LastAlertTime.HasValue ? TimeHelper.FormatShortTime(LastAlertTime.Value) : "none yet";
+        var tooltip = $"Asterism: {stateWord}, last alert {lastAlertStr}";
+
+        return new HubStatusSnapshot
+        {
+            Color = color,
+            StateWord = stateWord,
+            Tooltip = tooltip,
+            Paused = settings.Paused,
+            StartedAtStr = TimeHelper.FormatDateTime(StartedAt),
+            StartedVia = StartedVia,
+            LastCheckStr = LastCheck.HasValue ? TimeHelper.FormatDateTime(LastCheck.Value) : "not yet",
+            PollError = _pollError,
+            ConfigError = configError,
+            Warnings = warnings,
+            Agents = rows,
+            RecentAlerts = recentAll
+        };
+    }
+
+    public void Dispose()
+    {
+        Stop();
+        _cts.Dispose();
+    }
+}

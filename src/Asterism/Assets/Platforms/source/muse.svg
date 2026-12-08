@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="-1 -1 26 26" fill="none">
+  <defs>
+    <linearGradient id="museOrig" x1="2" y1="4" x2="22" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EC4899"/>
+      <stop offset="100%" stop-color="#A855F7"/>
+    </linearGradient>
+  </defs>
+  <path d="M2.5 13c2.4-5.2 5.2-5.2 7.6 0s5.2 5.2 7.6 0c1.2-2.6 2.5-3.6 3.8-3.6" stroke="url(#museOrig)" stroke-width="2.2" stroke-linecap="round"/>
+  <circle cx="11.5" cy="5.5" r="1.8" fill="#EC4899"/>
+  <circle cx="18.5" cy="18.5" r="1.8" fill="#A855F7"/>
+</svg>
