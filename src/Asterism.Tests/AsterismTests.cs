@@ -875,8 +875,8 @@ public sealed class AsterismTests : IDisposable
     [Fact]
     public void AntigravityWake_PrefersTheAppHub_OverANewerCommandLineHub()
     {
-        var appHub = new SessionWakePlugin.AntigravityHub(49743, "app", IsAppHub: true, new DateTime(2026, 12, 8, 7, 37, 0, DateTimeKind.Utc));
-        var cliHub = new SessionWakePlugin.AntigravityHub(56861, "cli", IsAppHub: false, new DateTime(2026, 12, 8, 11, 19, 0, DateTimeKind.Utc));
+        var appHub = new AntigravityHub(48748, 49743, "app", IsAppHub: true, new DateTime(2026, 12, 8, 7, 37, 0, DateTimeKind.Utc));
+        var cliHub = new AntigravityHub(30672, 56861, "cli", IsAppHub: false, new DateTime(2026, 12, 8, 11, 19, 0, DateTimeKind.Utc));
         var olderApp = appHub with { HttpPort = 1, WrittenUtc = appHub.WrittenUtc.AddDays(-1) };
 
         // The 8 Dec case: a newer agy.exe hub must not take the wake from the app the user is watching.
@@ -885,6 +885,100 @@ public sealed class AsterismTests : IDisposable
         // Without the app, the command-line hub is still used.
         Assert.Equal(56861, SessionWakePlugin.PickAntigravityHub([cliHub])!.HttpPort);
         Assert.Null(SessionWakePlugin.PickAntigravityHub([]));
+    }
+
+    [Fact]
+    public void DuplicateServers_ExplainTheRisk_AndWhatToClose()
+    {
+        var app = new AntigravityHub(48748, 49743, "app", IsAppHub: true, DateTime.UtcNow);
+        var cli = new AntigravityHub(30672, 56861, "cli", IsAppHub: false, DateTime.UtcNow, StartedBy: "VS Code");
+
+        Assert.Empty(AgentServerCheck.Evaluate([app], []));
+        var p = Assert.Single(AgentServerCheck.Evaluate([cli, app], []));
+        Assert.Equal("dup:antigravity:30672,48748", p.Key);
+        Assert.Contains("Antigravity is running twice: the Antigravity app and a command-line copy (agy.exe) started by VS Code.", p.Message);
+        Assert.Contains("can't see each other's turns", p.Message);
+        Assert.Contains("Use one app at a time", p.Message);
+        Assert.Contains("Close or restart VS Code", p.Message);
+        Assert.Contains("Use one app at a time", p.Popup);
+
+        var unknownStarter = Assert.Single(AgentServerCheck.Evaluate([app, cli with { StartedBy = "" }], []));
+        Assert.Contains("End agy.exe (process 30672) in Task Manager", unknownStarter.Message);
+
+        // Claude Code: one session held by two processes is a problem; two different sessions are not.
+        Assert.Empty(AgentServerCheck.Evaluate([], [new("s-1", "Writer", 10), new("s-2", "Editor", 11)]));
+        var c = Assert.Single(AgentServerCheck.Evaluate([], [new("s-1", "Writer", 10), new("s-1", "Writer", 12)]));
+        Assert.Contains("Claude Code session \"Writer\" is open twice (processes 10, 12)", c.Message);
+    }
+
+    [Fact]
+    public void ClaudeProcesses_ReadOnlyLiveSessions()
+    {
+        var root = Path.Combine(_root, "claude-root");
+        var sessions = Path.Combine(root, "sessions");
+        Directory.CreateDirectory(sessions);
+        File.WriteAllText(Path.Combine(sessions, "1.json"), "{\"pid\":1,\"sessionId\":\"s-1\",\"name\":\"Writer\"}");
+        File.WriteAllText(Path.Combine(sessions, "2.json"), "{\"pid\":2,\"sessionId\":\"s-1\",\"name\":\"Writer\"}");
+        File.WriteAllText(Path.Combine(sessions, "3.json"), "{\"pid\":3,\"sessionId\":\"s-1\",\"name\":\"Writer\"}");
+        File.WriteAllText(Path.Combine(sessions, "4.json"), "not json");
+
+        var live = AgentServerCheck.ListClaudeProcesses(root, pid => pid is 1 or 2);
+        Assert.Equal([1, 2], live.Select(l => l.Pid).OrderBy(x => x));
+        Assert.Single(AgentServerCheck.Evaluate([], live));
+    }
+
+    [Fact]
+    public void DuplicateServers_WarnOnce_StayDismissed_AndClearWhenGone()
+    {
+        var current = new List<AgentServerProblem>();
+        var popups = new List<(string Kind, string Text)>();
+        _engine.AgentServerProbe = _ => current.ToList();
+        _engine.OnNotificationEvent += (k, t) => popups.Add((k, t));
+        var dup = new AgentServerProblem("dup:antigravity:1,2", "Antigravity is running twice.", "Use one app at a time.");
+
+        _engine.PollOnce();
+        Assert.Empty(_engine.GetStatusSnapshot().Warnings);
+
+        current.Add(dup);
+        _clock.Advance(30);
+        _engine.PollOnce(); // checked at most once a minute
+        Assert.Empty(_engine.GetStatusSnapshot().Warnings);
+        _clock.Advance(31);
+        _engine.PollOnce();
+        Assert.Equal("Antigravity is running twice.", Assert.Single(_engine.GetStatusSnapshot().Warnings).Message);
+        Assert.Equal(("warning", "Use one app at a time."), Assert.Single(popups));
+
+        // Still there: no second popup. Dismissed: stays dismissed while the same duplicate lasts.
+        _clock.Advance(61);
+        _engine.PollOnce();
+        Assert.Single(popups);
+        _engine.DismissWarnings();
+        _clock.Advance(61);
+        _engine.PollOnce();
+        Assert.Empty(_engine.GetStatusSnapshot().Warnings);
+
+        // It ends and starts again: announced again.
+        current.Clear();
+        _clock.Advance(61);
+        _engine.PollOnce();
+        current.Add(dup);
+        _clock.Advance(61);
+        _engine.PollOnce();
+        Assert.Equal(2, popups.Count);
+
+        // A restart with the duplicate still there does not announce it again.
+        Restart();
+        _engine.AgentServerProbe = _ => current.ToList();
+        _engine.OnNotificationEvent += (k, t) => popups.Add((k, t));
+        _engine.PollOnce();
+        Assert.Equal(2, popups.Count);
+        Assert.Single(_engine.GetStatusSnapshot().Warnings);
+
+        // Gone: the warning clears by itself.
+        current.Clear();
+        _clock.Advance(61);
+        _engine.PollOnce();
+        Assert.Empty(_engine.GetStatusSnapshot().Warnings);
     }
 
     [Fact]

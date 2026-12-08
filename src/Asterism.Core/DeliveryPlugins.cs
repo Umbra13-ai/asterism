@@ -915,51 +915,14 @@ public sealed class SessionWakePlugin : IDeliveryPlugin
         }
     }
 
-    /// <summary>A running Antigravity hub. IsAppHub: the Antigravity app's own language server, as opposed to a
-    /// command-line hub (agy.exe) that another tool started.</summary>
-    internal sealed record AntigravityHub(int HttpPort, string CsrfToken, bool IsAppHub, DateTime WrittenUtc);
-
     /// <summary>
     /// Picks the hub to send a wake through: the Antigravity app's hub first, then the newest. Each hub loads a
     /// conversation into its own memory, so a wake sent through a second hub (such as an agy.exe that another tool
     /// started) runs the agent there while the app's window, holding the same conversation, never sees that turn.
-    /// Both then write to the same transcript.
+    /// Both then write to the same transcript. AgentServerCheck warns the user when more than one hub runs.
     /// </summary>
     internal static AntigravityHub? PickAntigravityHub(IEnumerable<AntigravityHub> live) =>
         live.OrderByDescending(h => h.IsAppHub).ThenByDescending(h => h.WrittenUtc).FirstOrDefault();
-
-    private static AntigravityHub? FindLiveAntigravityHub()
-    {
-        var daemonDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            ".gemini", "antigravity", "daemon");
-        if (!Directory.Exists(daemonDir)) return null;
-
-        var live = new List<AntigravityHub>();
-        foreach (var file in Directory.EnumerateFiles(daemonDir, "hub_*.json"))
-        {
-            try
-            {
-                using var doc = JsonDocument.Parse(File.ReadAllText(file, Encoding.UTF8));
-                var root = doc.RootElement;
-                if (!root.TryGetProperty("pid", out var pidProp) || !pidProp.TryGetInt32(out int pid)) continue;
-                using var proc = Process.GetProcessById(pid);
-                if (proc.HasExited) continue;
-
-                if (!root.TryGetProperty("httpPort", out var portProp) || !portProp.TryGetInt32(out int port)) continue;
-                var token = root.TryGetProperty("csrfToken", out var tokProp) ? tokProp.GetString() : null;
-                if (port <= 0 || string.IsNullOrWhiteSpace(token)) continue;
-                // The app starts language_server.exe as its hub; agy.exe is the command-line hub.
-                bool isApp = proc.ProcessName.Equals("language_server", StringComparison.OrdinalIgnoreCase);
-                live.Add(new AntigravityHub(port, token, isApp, File.GetLastWriteTimeUtc(file)));
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException)
-            {
-                // Stale hub file or exited process; try the next one.
-            }
-        }
-        return PickAntigravityHub(live);
-    }
 
     private DeliveryResult DeliverAntigravity(RecipientConfig recipient, NoticePayload notice, DeliveryContext ctx)
     {
@@ -986,7 +949,7 @@ public sealed class SessionWakePlugin : IDeliveryPlugin
                 return DeliveryResult.Simulated($"[simulated] Would wake Antigravity session for {recipient.Name}.");
             }
 
-            var hub = FindLiveAntigravityHub();
+            var hub = PickAntigravityHub(AgentServerCheck.ListAntigravityHubs());
             if (hub is null)
                 return DeliveryResult.Fail("Antigravity is not running (no live daemon hub found)");
 

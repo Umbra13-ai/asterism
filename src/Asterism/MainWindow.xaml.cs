@@ -193,10 +193,14 @@ public partial class MainWindow : Window, IHubShell
     {
         var mode = (_engine.Config.Data.Settings.PopupMode ?? "failures").ToLowerInvariant();
         if (mode == "off") return;
-        if (mode == "failures" && kind != "failure") return;
+        if (mode == "failures" && kind is not ("failure" or "warning")) return;
 
-        var title = kind == "failure" ? "Asterism — Delivery Failed" : "Asterism";
-        var icon = kind == "failure" ? ToolTipIcon.Error : ToolTipIcon.Info;
+        var (title, icon) = kind switch
+        {
+            "failure" => ("Asterism — Delivery Failed", ToolTipIcon.Error),
+            "warning" => ("Asterism — Check your agent apps", ToolTipIcon.Warning),
+            _ => ("Asterism", ToolTipIcon.Info)
+        };
         Dispatcher.BeginInvoke(() => ShowDesktopPopup(title, summary, icon));
     }
 

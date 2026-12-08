@@ -189,6 +189,8 @@ public sealed class HelpWindow : Window
             "Are they subscribed to that folder?",
             "Do they have a delivery method turned on?",
             "Did they write the file themselves? Authors aren't alerted about their own files.");
+        Trouble("An agent replied twice, or doesn't remember a reply it wrote.",
+            "Its app is probably running twice, for example the Antigravity app plus a copy that VS Code started, or one Claude Code session open in two windows. Each copy works on its own but writes to the same conversation. Asterism checks for this every minute and shows a warning on the **Dashboard** that names the extra copy. Use one app at a time for your agents: close the extra copy, then reopen the agent's conversation so it sees every turn.");
         Trouble("The icon is red.", "Open the window and look at the top of the **Dashboard** and for a **CHECK** badge. See **What the colors mean**.");
         Trouble("I edited the settings file by hand and nothing changed.",
             "If the edit isn't valid, Asterism keeps using the last good settings and shows the problem in the window.");

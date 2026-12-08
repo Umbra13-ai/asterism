@@ -151,8 +151,14 @@ public sealed class AsterismEngine : IDisposable
     public SessionWakePlugin WakePlugin { get; }
     public HubLog Log { get; }
 
-    /// <summary>("alert" | "failure", text). Text is already scrubbed of secrets.</summary>
+    /// <summary>("alert" | "failure" | "warning", text). Text is already scrubbed of secrets.</summary>
     public event Action<string, string>? OnNotificationEvent;
+
+    /// <summary>Finds agent servers running more than once (see AgentServerCheck). Tests replace it; a simulated engine checks nothing by default.</summary>
+    public Func<HubConfig, IReadOnlyList<AgentServerProblem>> AgentServerProbe { get; set; }
+    public const double AgentServerCheckSeconds = 60;
+    private double _lastAgentServerCheck = double.MinValue;
+    private HashSet<string> _agentServerKeys = new(StringComparer.Ordinal);
 
     private readonly Func<double> _clock;
     private readonly int[] _retryBackoffMs;
@@ -199,6 +205,9 @@ public sealed class AsterismEngine : IDisposable
         WakePlugin = new SessionWakePlugin(DataDir);
 
         _warnings = LoadState("warnings.json", new List<HubWarning>(), out _);
+        // Known duplicates from the last run: not announced again, and cleared if they are gone.
+        _agentServerKeys = _warnings.Where(w => w.Key.StartsWith("dup:", StringComparison.Ordinal)).Select(w => w.Key).ToHashSet(StringComparer.Ordinal);
+        AgentServerProbe = simulate ? _ => [] : AgentServerCheck.Find;
         _methodStatus = new Dictionary<string, Dictionary<string, MethodStatusEntry>>(
             LoadState("method-status.json", new Dictionary<string, Dictionary<string, MethodStatusEntry>>(), out _),
             StringComparer.OrdinalIgnoreCase);
@@ -913,6 +922,37 @@ public sealed class AsterismEngine : IDisposable
             RecordRecentAlert(row.Notice, row.Simulated, row.Outcomes, string.Join("; ", row.Notes.Distinct()));
     }
 
+    /// <summary>
+    /// Once a minute, looks for agent servers running more than once. A duplicate is logged, shown on the Dashboard
+    /// and announced once when it first appears; its warning is cleared when it is gone. A warning the user dismissed
+    /// stays dismissed until that duplicate ends and a new one starts.
+    /// </summary>
+    private void CheckAgentServers(HubConfig cfg, double now)
+    {
+        if (now - _lastAgentServerCheck < AgentServerCheckSeconds) return;
+        _lastAgentServerCheck = now;
+        IReadOnlyList<AgentServerProblem> found;
+        try { found = AgentServerProbe(cfg); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Log.Write("WARN", $"Could not check for duplicate agent servers ({ex.GetType().Name}).");
+            return;
+        }
+        var keys = found.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+        foreach (var p in found.Where(p => !_agentServerKeys.Contains(p.Key)))
+        {
+            Log.Write("WARN", p.Message);
+            AddWarning(p.Key, p.Message);
+            RaiseNotification("warning", p.Popup);
+        }
+        foreach (var gone in _agentServerKeys.Where(k => !keys.Contains(k)))
+        {
+            ClearWarning(gone);
+            Log.Write("INFO", "An agent app that was running twice is now running once; its warning was cleared.");
+        }
+        _agentServerKeys = keys;
+    }
+
     private void RemovePending(IEnumerable<PendingItem> items)
     {
         var ids = items.Select(i => i.Id).ToHashSet();
@@ -999,6 +1039,7 @@ public sealed class AsterismEngine : IDisposable
                 _stability.Remove(gone);
 
             DrainQueue(cfg, _clock(), cancel);
+            CheckAgentServers(cfg, _clock());
 
             if (errors.Count == 0)
             {

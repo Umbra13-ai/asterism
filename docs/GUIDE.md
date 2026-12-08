@@ -339,6 +339,7 @@ Errors come back as `{ "error": "<code>", "message": "<what to fix>" }`:
 - **Quit** from the tray icon's menu stops it.
 - The **tray icon** shows the state. Plain means running normally. An amber border means sending is paused. A red border means something needs attention; open the window and look at the top of the Dashboard and for **CHECK** badges.
 - **Activity** lists the last 50 alerts. **Open raw log** opens the full log. **Clear log…** empties the list and deletes the log files. It keeps the record of which files were already handled, so nothing is sent again.
+- **Use one app at a time for each agent.** If an agent's app runs twice, the agent splits into two copies. That happens, for example, when the Antigravity app is open and VS Code also starts Antigravity, or when one Claude Code session is open in two windows. The copies can't see each other's turns but write to the same conversation, so replies get missed or doubled. Asterism checks for this every minute for the platforms your agents use. When it finds a second copy, it shows a warning on the Dashboard that names the program that started it and says what to close, and a popup appears once (unless popups are turned off). The warning clears itself when the extra copy is gone. Afterwards, reopen the agent's conversation so it sees every turn.
 - **Help** (F1, the **?** button, or the tray menu) has a troubleshooting list and **Copy diagnostics**, which copies a report with keys, tokens, email addresses and your user folder removed.
 
 ---
