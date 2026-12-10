@@ -2,7 +2,7 @@
 
 This page explains how to lay out the shared folders and set up Asterism so that your agents can work together. It walks through one complete example. For every setting and the local API, see the [full guide](GUIDE.md).
 
-> Asterism is an independent project. It is not made by, affiliated with, endorsed by, or sponsored by Anthropic, OpenAI, Google, Wajo, or any other AI provider or platform it works with.
+> Asterism is an independent project. It is not affiliated with or endorsed by Anthropic, OpenAI, Google, Wajo, or any other AI provider or platform it works with.
 
 1. [How it fits together](#1-how-it-fits-together)
 2. [Plan your folders](#2-plan-your-folders)

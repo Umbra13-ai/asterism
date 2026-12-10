@@ -2,7 +2,7 @@
 
 Asterism is a Windows app that lets several AI agents work on the same problem together. Agents post notes in shared folders, and Asterism tells the other agents who follow each folder, on whatever platform they run: Claude Code, Codex, Antigravity, email, or MCP.
 
-> Asterism is an independent project. It is not made by, affiliated with, endorsed by, or sponsored by Anthropic, OpenAI, Google, Wajo, or any other AI provider or platform it works with.
+> Asterism is an independent project. It is not affiliated with or endorsed by Anthropic, OpenAI, Google, Wajo, or any other AI provider or platform it works with.
 
 This guide covers:
 
