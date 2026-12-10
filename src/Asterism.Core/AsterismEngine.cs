@@ -100,6 +100,8 @@ public sealed class HubStatusSnapshot
     public List<HubWarning> Warnings { get; set; } = [];
     public List<AgentStatusRow> Agents { get; set; } = [];
     public List<RecentAlertRecord> RecentAlerts { get; set; } = [];
+    /// <summary>Alerts held by a wake guard and alerts that were not delivered, newest first.</summary>
+    public List<AttentionItem> Attention { get; set; } = [];
 }
 
 /// <summary>
@@ -137,6 +139,15 @@ public sealed class AsterismEngine : IDisposable
         /// <summary>"" for a normal alert. "email" or "backup_email" for an email held for an AgentMail sending
         /// limit: only that email is still owed, and it goes out when the account may send again.</summary>
         public string OnlyMethod { get; set; } = "";
+        /// <summary>The note's identity (a hash of its text) and the reply chain it belongs to.</summary>
+        public string EventId { get; set; } = "";
+        public string Chain { get; set; } = "";
+        public int Hop { get; set; }
+        /// <summary>"" when free to go; "loop" (waits for the owner) or "budget" (waits until the wake budget allows).</summary>
+        public string HeldBy { get; set; } = "";
+        public string HeldWhy { get; set; } = "";
+        /// <summary>The owner released it: it goes out past the wake guards.</summary>
+        public bool Released { get; set; }
     }
 
     public string DataDir { get; }
@@ -151,6 +162,7 @@ public sealed class AsterismEngine : IDisposable
     public ConfigStore Config { get; }
     public BoxFilePlugin BoxPlugin { get; }
     public EmailPlugin EmailPlugin { get; }
+    public McpTaskPlugin McpPlugin { get; }
     public SessionWakePlugin WakePlugin { get; }
     public HubLog Log { get; }
 
@@ -179,6 +191,11 @@ public sealed class AsterismEngine : IDisposable
     private readonly List<PendingItem> _pending;
     private readonly List<HubWarning> _warnings;
     private readonly Dictionary<string, string> _knownNames; // recipient id -> name, to carry state across renames
+    private readonly GuardLedger _guards;
+    private List<UndeliveredItem> _undelivered;
+    private const int MaxUndelivered = 100;
+    /// <summary>Notes shorter than this are not compared by text: short notes like "done" are often posted again on purpose.</summary>
+    public const int MinDedupeLength = 40;
     private string _pollError = "";
 
     private CancellationTokenSource _cts = new();
@@ -206,6 +223,7 @@ public sealed class AsterismEngine : IDisposable
         BoxPlugin = new BoxFilePlugin(DataDir);
         EmailPlugin = new EmailPlugin(DataDir, _clock);
         WakePlugin = new SessionWakePlugin(DataDir);
+        McpPlugin = new McpTaskPlugin(DataDir, clock: _clock);
 
         _warnings = LoadState("warnings.json", new List<HubWarning>(), out _);
         // Known duplicates from the last run: not announced again, and cleared if they are gone.
@@ -218,6 +236,8 @@ public sealed class AsterismEngine : IDisposable
         if (_recentAlerts.Count > 0) LastAlertTime = _recentAlerts[0].Time;
         _pending = LoadState("pending.json", new List<PendingItem>(), out _);
         _knownNames = new Dictionary<string, string>(LoadState("recipient-names.json", new Dictionary<string, string>(), out _));
+        _guards = new GuardLedger(DataDir);
+        _undelivered = LoadState("undelivered.json", new List<UndeliveredItem>(), out _);
 
         _seededFolders = new HashSet<string>(LoadState("seeded-folders.json", new List<string>(), out bool seededBad), StringComparer.OrdinalIgnoreCase);
         _announced = new Dictionary<string, AnnouncedEntry>(
@@ -341,8 +361,14 @@ public sealed class AsterismEngine : IDisposable
 
     private static bool WakeIsMethod(RecipientConfig r) => r.Delivery.SessionWake.Enabled && ProviderSupportsSession(r.Provider);
 
+    /// <summary>
+    /// MCP tasks are for platforms without local sessions (such as Fo). Claude Code, Codex and Antigravity offer no
+    /// MCP server that reaches a running session, so for them MCP is never used; Session Wake is their direct route.
+    /// </summary>
+    public static bool McpIsMethod(RecipientConfig r) => r.Delivery.McpTask.Enabled && !ProviderSupportsSession(r.Provider);
+
     /// <summary>True when the recipient has at least one automatic delivery method turned on.</summary>
-    public static bool HasDeliveryMethod(RecipientConfig r) => WakeIsMethod(r) || r.Delivery.Email.Enabled;
+    public static bool HasDeliveryMethod(RecipientConfig r) => WakeIsMethod(r) || McpIsMethod(r) || r.Delivery.Email.Enabled;
 
     /// <summary>
     /// Carries per-recipient state (method status, queued alerts, wake and email history, rate limits, recent alerts)
@@ -380,6 +406,10 @@ public sealed class AsterismEngine : IDisposable
                 var key = rec.Recipients.Keys.FirstOrDefault(k => k.Equals(oldName, StringComparison.OrdinalIgnoreCase));
                 if (key is not null && rec.Recipients.Remove(key, out var outcome)) rec.Recipients[newName] = outcome;
             }
+            foreach (var u in _undelivered.Where(u => u.RecipientName.Equals(oldName, StringComparison.OrdinalIgnoreCase)))
+                u.RecipientName = newName;
+            SaveState("undelivered.json", _undelivered);
+            _guards.RenameRecipient(oldName, newName);
             SaveState("method-status.json", _methodStatus);
             SaveState("pending.json", _pending);
             SaveState("recent-alerts.json", _recentAlerts);
@@ -390,6 +420,7 @@ public sealed class AsterismEngine : IDisposable
             WakePlugin.History(kind, simulate: true).RenameRecipient(oldName, newName);
         }
         EmailPlugin.RenameRecipient(oldName, newName);
+        McpPlugin.RenameRecipient(oldName, newName);
         BoxFilePlugin.Limiter(DataDir, simulate: false).RenameRecipient(oldName, newName);
         BoxFilePlugin.Limiter(DataDir, simulate: true).RenameRecipient(oldName, newName);
         Log.Write("INFO", $"Recipient renamed: {oldName} -> {newName}; history carried over.");
@@ -411,10 +442,8 @@ public sealed class AsterismEngine : IDisposable
         foreach (var r in cfg.Recipients)
         {
             if (!r.Enabled) continue;
-            foreach (var raw in r.Folders.Concat(r.ExtraFolders))
+            foreach (var full in GroupRouting.EffectiveFolders(cfg, r).Select(f => f.Path))
             {
-                if (string.IsNullOrWhiteSpace(raw)) continue;
-                var full = ConfigStore.NormalizeFolderPath(raw, cfg.Settings.FeedbackRoot);
                 if (!seen.Add(full)) continue;
                 var label = Path.GetFileName(full.TrimEnd('\\', '/'));
                 result.Add((string.IsNullOrWhiteSpace(label) ? full : label, full));
@@ -523,7 +552,7 @@ public sealed class AsterismEngine : IDisposable
         return (true, fi);
     }
 
-    private (List<RecipientConfig> Recipients, string Note) SelectRecipients(HubConfig cfg, FeedbackNotice notice, string normDir)
+    private (List<RecipientConfig> Recipients, string Note, string? Author) SelectRecipients(HubConfig cfg, FeedbackNotice notice, string normDir)
     {
         var authorCanonical = Config.MatchAuthorToRecipient(notice.Author);
         if (authorCanonical is null && !string.IsNullOrWhiteSpace(notice.Author) && _onceLogged.Add("author|" + notice.Author))
@@ -547,19 +576,21 @@ public sealed class AsterismEngine : IDisposable
         {
             if (!r.Enabled) continue;
             if (authorCanonical is not null && r.Name.Equals(authorCanonical, StringComparison.OrdinalIgnoreCase)) continue;
-            if (!r.WatchesFolder(normDir, cfg.Settings.FeedbackRoot)) continue;
+            if (!GroupRouting.Watches(cfg, r, normDir)) continue; // own folders and active groups' folders, each recipient once
             if (originalCanonical is not null && !r.Name.Equals(originalCanonical, StringComparison.OrdinalIgnoreCase)) continue;
             selected.Add(r);
         }
-        return (selected, note);
+        return (selected, note, authorCanonical);
     }
 
     private void HandleNewFile(HubConfig cfg, FileInfo fi, string folderName, string folderPath)
     {
         FeedbackNotice parsed;
+        string text;
         try
         {
             parsed = FeedbackParser.Parse(fi.FullName, folderName, folderPath);
+            text = File.ReadAllText(fi.FullName, Encoding.UTF8);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -576,18 +607,36 @@ public sealed class AsterismEngine : IDisposable
             NoticeType = parsed.NoticeType
         };
 
-        if (cfg.Settings.Paused)
+        // One note is one event: the same text under another name, or copied to another watched folder, wakes no one again.
+        var eventId = GuardLedger.ContentId(text);
+        bool compareText = text.Trim().Length >= MinDedupeLength;
+        SeenContent? seen;
+        lock (_sync) { seen = compareText ? _guards.SeenBefore(eventId, _clock()) : null; }
+        if (seen is not null)
         {
             MarkAnnounced(fi, announced);
+            Log.Write("INFO", $"{fi.Name} has the same text as {seen.File} ({seen.Folder}, announced {TimeHelper.FormatDateTime(seen.Time)}); not announced again.", fi.Name);
+            return;
+        }
+        // Remembered only together with marking the file announced, after its alerts are saved, so a crash never loses a note.
+        void Announce()
+        {
+            if (compareText) RememberText(eventId, fi.Name, parsed.FolderLabel);
+            MarkAnnounced(fi, announced);
+        }
+
+        if (cfg.Settings.Paused)
+        {
+            Announce();
             Log.Write("INFO", $"Paused: logged without sending: {fi.Name} ({parsed.NoticeType})");
             return;
         }
 
         var normDir = ConfigStore.NormalizeFolderPath(folderPath, cfg.Settings.FeedbackRoot);
-        var (recipients, note) = SelectRecipients(cfg, parsed, normDir);
+        var (recipients, note, author) = SelectRecipients(cfg, parsed, normDir);
         if (recipients.Count == 0)
         {
-            MarkAnnounced(fi, announced);
+            Announce();
             Log.Write("INFO", $"No matching subscribers for {fi.Name} ({parsed.NoticeType})");
             return;
         }
@@ -598,6 +647,10 @@ public sealed class AsterismEngine : IDisposable
             Subject = parsed.BuildSubject(),
             TopicSlug = parsed.TopicSlug,
             Body = parsed.BuildAlertBody(cfg.Settings.ApprovalNote),
+            Author = parsed.Author,
+            EventId = eventId,
+            Kind = McpAlertText.KindLine(text),
+            PostedAt = _clock(),
             NeedsReply = parsed.NeedsReply,
             SourceFileName = parsed.FileName,
             SourceFolder = parsed.FolderLabel,
@@ -611,12 +664,23 @@ public sealed class AsterismEngine : IDisposable
         if (SafetyChecks.HasSecret(notice.Body) || SafetyChecks.HasSecret(notice.Subject) || SafetyChecks.HasSecret(notice.Summary)
             || SafetyChecks.HasSecret(notice.Title))
         {
-            MarkAnnounced(fi, announced);
+            Announce();
             RecordBlocked(fi.Name, recipients.Select(r => r.Name), "text looks like it contains a key, token, or password");
             return;
         }
 
+        notice.Body = $"{notice.Body}\n\n{notice.TrustNote()}";
+
         var now = _clock();
+        // The loop guard: count agent notes in a row on one reply chain; past the limit, the owner decides.
+        var authorRecipient = author is null ? null : cfg.Recipients.FirstOrDefault(r => r.Name.Equals(author, StringComparison.OrdinalIgnoreCase));
+        bool authorIsAgent = authorRecipient is not null && !(authorRecipient.Provider ?? "").Contains("human", StringComparison.OrdinalIgnoreCase);
+        (string Chain, int Hop) chain;
+        lock (_sync) { chain = _guards.ChainFor(authorRecipient?.Name, authorIsAgent, eventId, now); }
+        int hopLimit = cfg.Settings.LoopHopLimit;
+        bool loopHeld = hopLimit > 0 && chain.Hop > hopLimit;
+        var loopWhy = loopHeld ? $"{chain.Hop} agent notes in a row on one reply chain with no note from a person (the limit is {hopLimit})" : "";
+
         lock (_sync)
         {
             foreach (var r in recipients)
@@ -630,13 +694,35 @@ public sealed class AsterismEngine : IDisposable
                     Batch = r.Batching.Enabled,
                     Folder = normDir,
                     Note = note,
-                    Notice = notice
+                    Notice = notice,
+                    EventId = eventId,
+                    Chain = chain.Chain,
+                    Hop = chain.Hop,
+                    HeldBy = loopHeld ? "loop" : "",
+                    HeldWhy = loopWhy
                 });
             }
             SaveState("pending.json", _pending); // saved before the file is marked announced
         }
-        MarkAnnounced(fi, announced);
+        Announce();
+        if (loopHeld)
+        {
+            var file = SafetyChecks.ForWakeMessage(fi.Name, 80);
+            Log.Write("WARN", $"Loop guard held {fi.Name} for {string.Join(", ", recipients.Select(r => r.Name))}: {loopWhy}.", fi.Name);
+            AddWarning("loop:" + chain.Chain, $"Loop guard: {file} was held, not sent: {loopWhy}. Release or discard it under Needs you on the Dashboard.");
+            RaiseNotification("warning", $"Loop guard held {file}: agents have replied to each other {chain.Hop} times in a row. Open the Dashboard to release or discard it.");
+            return;
+        }
         Log.Write("INFO", $"Queued {fi.Name} for {string.Join(", ", recipients.Select(r => r.Name))}.", fi.Name);
+    }
+
+    private void RememberText(string eventId, string fileName, string folderLabel)
+    {
+        lock (_sync)
+        {
+            _guards.RememberContent(eventId, fileName, folderLabel, _clock());
+            _guards.Save();
+        }
     }
 
     private void MarkAnnounced(FileInfo fi, AnnouncedEntry entry)
@@ -691,6 +777,26 @@ public sealed class AsterismEngine : IDisposable
 
             // One email at most: the backup is only used when regular email is off.
             if (!res.Ok && recipient.Delivery.SessionWake.BackupEmailOnFailure && !recipient.Delivery.Email.Enabled
+                && !string.IsNullOrWhiteSpace(recipient.Delivery.Email.Address) && !ctx.Cancel.IsCancellationRequested)
+            {
+                var em = DeliveryRetry.Run(EmailPlugin, recipient, notice, ctx, _retryBackoffMs);
+                results["backup_email"] = em;
+                RecordMethodResult(recipient.Name, "backup_email", em);
+                LogDelivery("backup_email", recipient, notice, em);
+            }
+        }
+
+        if (McpIsMethod(recipient) && !ctx.Cancel.IsCancellationRequested)
+        {
+            // Never retried: a task that may have arrived is not sent again.
+            var res = McpPlugin.Deliver(recipient, notice, ctx);
+            results["mcp_task"] = res;
+            RecordMethodResult(recipient.Name, "mcp_task", res);
+            LogDelivery("mcp_task", recipient, notice, res);
+
+            // A definite failure gets the backup email (one at most); an unknown result does not, to avoid a double alert.
+            if (res.Outcome == DeliveryOutcome.Failed && recipient.Delivery.McpTask.BackupEmailOnFailure && !recipient.Delivery.Email.Enabled
+                && !results.ContainsKey("backup_email")
                 && !string.IsNullOrWhiteSpace(recipient.Delivery.Email.Address) && !ctx.Cancel.IsCancellationRequested)
             {
                 var em = DeliveryRetry.Run(EmailPlugin, recipient, notice, ctx, _retryBackoffMs);
@@ -776,9 +882,9 @@ public sealed class AsterismEngine : IDisposable
             return new RecipientAlertOutcome { Ok = false, Outcome = "no_method", Detail = "no delivery method is turned on" };
         var tried = methods.Keys.ToList();
         var detail = SafetyChecks.Scrub(string.Join("; ", methods.Select(kv => $"{kv.Key}: {kv.Value.Detail}")));
-        // A backup email that worked makes up for the failed wake it stands in for.
+        // A backup email that worked makes up for the failed wake or MCP task it stands in for.
         var counted = methods.ContainsKey("backup_email") && methods["backup_email"].Ok
-            ? methods.Where(kv => kv.Key != "session_wake").Select(kv => kv.Value).ToList()
+            ? methods.Where(kv => kv.Key is not ("session_wake" or "mcp_task")).Select(kv => kv.Value).ToList()
             : methods.Values.ToList();
         var bad = counted.FirstOrDefault(r => !r.Ok);
         if (bad is not null) return new RecipientAlertOutcome { Ok = false, Outcome = bad.Status, Detail = detail, Methods = tried };
@@ -893,7 +999,11 @@ public sealed class AsterismEngine : IDisposable
                 Folder = n.SourceFolder,
                 FolderPath = n.SourceFolderPath,
                 DriveUrl = n.SourceDriveUrl,
-                Summary = n.Summary
+                Summary = n.Summary,
+                Author = n.Author,
+                Kind = n.Kind,
+                NeedsReply = n.NeedsReply,
+                PostedAt = n.PostedAt
             });
         }
         var body = string.Join("\n", lines);
@@ -915,7 +1025,8 @@ public sealed class AsterismEngine : IDisposable
             Title = $"{items.Count} batched feedback items",
             Summary = $"{items.Count} new files",
             NoticeType = "notice",
-            BatchItems = meta
+            BatchItems = meta,
+            Author = string.Join(", ", items.Select(i => i.Notice.Author).Where(a => !string.IsNullOrWhiteSpace(a)).Distinct(StringComparer.OrdinalIgnoreCase))
         };
     }
 
@@ -944,7 +1055,7 @@ public sealed class AsterismEngine : IDisposable
                 ?? cfg.Recipients.FirstOrDefault(r => string.IsNullOrEmpty(first.RecipientId) && r.Name.Equals(first.RecipientName, StringComparison.OrdinalIgnoreCase));
 
             var dropped = items.Where(i => recipient is null || !recipient.Enabled
-                || (!string.IsNullOrEmpty(i.Folder) && !recipient.WatchesFolder(i.Folder, cfg.Settings.FeedbackRoot))
+                || (!string.IsNullOrEmpty(i.Folder) && !GroupRouting.Watches(cfg, recipient, i.Folder))
                 || (i.OnlyMethod == "email" && !recipient.Delivery.Email.Enabled)
                 || (i.OnlyMethod == "backup_email" && !recipient.Delivery.SessionWake.BackupEmailOnFailure)).ToList();
             if (dropped.Count > 0)
@@ -954,6 +1065,8 @@ public sealed class AsterismEngine : IDisposable
                 items = items.Except(dropped).ToList();
             }
             if (recipient is null || items.Count == 0) continue;
+            items = items.Where(i => i.HeldBy != "loop").ToList(); // a held loop waits for the owner
+            if (items.Count == 0) continue;
             if (TimeHelper.InQuietHours(recipient.QuietHours, now)) continue;
 
             // Emails held for the AgentMail limit go out together once the account may send again.
@@ -972,6 +1085,7 @@ public sealed class AsterismEngine : IDisposable
                     RecordMethodResult(recipient.Name, method, res);
                     LogDelivery(method, recipient, heldNotice, res);
                     var heldOutcome = Summarize(new Dictionary<string, DeliveryResult> { [method] = res });
+                    if (!heldOutcome.Ok) AddUndelivered(recipient, heldNotice, heldOutcome);
                     rows.Add((SessionWakePlugin.WakeKey(heldNotice) + "|held", heldNotice, heldCtx.Simulate,
                         new Dictionary<string, RecipientAlertOutcome> { [recipient.Name] = heldOutcome },
                         new List<string> { "held email, sent once the AgentMail limit allowed" }));
@@ -986,6 +1100,19 @@ public sealed class AsterismEngine : IDisposable
             var due = items.Where(i => !i.Batch || batchDue).ToList();
             if (due.Count == 0) continue;
 
+            // Wake budgets: past a limit, alerts wait until the budget allows them (or the owner sends them now).
+            if (!due.Any(i => i.Released))
+            {
+                (string Why, double? FreeAt) block;
+                lock (_sync) { block = _guards.BudgetBlock(recipient.Name, cfg.Settings, now); }
+                if (block.Why.Length > 0)
+                {
+                    HoldForBudget(recipient, due, block.Why, block.FreeAt);
+                    continue;
+                }
+            }
+            if (due.Any(i => i.HeldBy == "budget")) ReleaseBudgetHold(recipient, due);
+
             var notice = CombineBatch(due);
             // Tell a batching recipient so, every time: otherwise a file that already has replies looks puzzling.
             if (recipient.Batching.Enabled && due.Any(i => i.Batch))
@@ -999,8 +1126,12 @@ public sealed class AsterismEngine : IDisposable
                 row = (key, notice, ctx.Simulate, new Dictionary<string, RecipientAlertOutcome>(), new List<string>());
                 rows.Add(row);
             }
-            row.Outcomes[recipient.Name] = Summarize(results);
+            var summary = Summarize(results);
+            row.Outcomes[recipient.Name] = summary;
             row.Notes.AddRange(due.Select(i => i.Note).Where(n => !string.IsNullOrEmpty(n)));
+            if (results.Values.Any(r => r.Outcome is DeliveryOutcome.Delivered or DeliveryOutcome.Simulated or DeliveryOutcome.Unknown))
+                CountWake(recipient.Name, due, now);
+            if (!summary.Ok) AddUndelivered(recipient, notice, summary);
             RemovePending(due); // the attempt is already in method-status and the log
         }
 
@@ -1037,6 +1168,185 @@ public sealed class AsterismEngine : IDisposable
             Log.Write("INFO", "An agent app that was running twice is now running once; its warning was cleared.");
         }
         _agentServerKeys = keys;
+    }
+
+    // ----- Wake guards and the "Needs you" list ---------------------------------------------------
+
+    /// <summary>Counts one wake and remembers the furthest reply chain it carried, for the budgets and the loop guard.</summary>
+    private void CountWake(string recipientName, List<PendingItem> due, double now)
+    {
+        lock (_sync)
+        {
+            _guards.CountWake(recipientName, now);
+            var furthest = due.Where(i => !string.IsNullOrEmpty(i.Chain)).OrderByDescending(i => i.Hop).FirstOrDefault();
+            if (furthest is not null) _guards.MarkWoken(recipientName, furthest.Chain, furthest.Released ? 0 : furthest.Hop, now);
+            _guards.Save();
+        }
+    }
+
+    private void HoldForBudget(RecipientConfig recipient, List<PendingItem> due, string why, double? freeAt)
+    {
+        var when = freeAt is { } t ? $" They go out from about {TimeHelper.FormatShortTime(t)}, or send them now under Needs you on the Dashboard." : "";
+        bool newHold;
+        lock (_sync)
+        {
+            newHold = due.Any(i => i.HeldBy != "budget");
+            foreach (var item in due)
+            {
+                item.HeldBy = "budget";
+                item.HeldWhy = why;
+            }
+            if (newHold) SaveState("pending.json", _pending);
+        }
+        if (!newHold) return;
+        Log.Write("WARN", $"Wake budget: {due.Count} alert(s) for {recipient.Name} are waiting because {why}.{when}", null, recipient.Name);
+        if (_warnings.Any(w => w.Key == "budget:" + recipient.Name)) return;
+        AddWarning("budget:" + recipient.Name, $"Wake budget: alerts for {recipient.Name} are waiting because {why}.{when}");
+        RaiseNotification("warning", $"Wake budget reached: {why}. Alerts wait until the budget allows them.");
+    }
+
+    private void ReleaseBudgetHold(RecipientConfig recipient, List<PendingItem> due)
+    {
+        lock (_sync)
+        {
+            foreach (var item in due.Where(i => i.HeldBy == "budget"))
+            {
+                item.HeldBy = "";
+                item.HeldWhy = "";
+            }
+        }
+        ClearWarning("budget:" + recipient.Name);
+        Log.Write("INFO", $"Wake budget allows {recipient.Name} again; waiting alerts are going out.", null, recipient.Name);
+    }
+
+    private void AddUndelivered(RecipientConfig recipient, NoticePayload notice, RecipientAlertOutcome outcome)
+    {
+        lock (_sync)
+        {
+            _undelivered.Insert(0, new UndeliveredItem
+            {
+                Id = Guid.NewGuid().ToString("N")[..12],
+                Time = _clock(),
+                RecipientId = recipient.Id,
+                RecipientName = recipient.Name,
+                Outcome = outcome.Outcome,
+                Detail = outcome.Detail,
+                Notice = notice
+            });
+            if (_undelivered.Count > MaxUndelivered) _undelivered = _undelivered.Take(MaxUndelivered).ToList();
+            SaveState("undelivered.json", _undelivered);
+        }
+    }
+
+    /// <summary>Alerts held by a wake guard and alerts that were not delivered, newest first.</summary>
+    public List<AttentionItem> AttentionItems()
+    {
+        lock (_sync)
+        {
+            var held = _pending.Where(p => p.HeldBy.Length > 0).Select(p => new AttentionItem
+            {
+                Id = p.Id,
+                Kind = p.HeldBy,
+                RecipientName = p.RecipientName,
+                File = SafetyChecks.Scrub(p.Notice.SourceFileName),
+                Folder = p.Notice.SourceFolder,
+                Reason = p.HeldWhy,
+                Time = p.QueuedAt
+            });
+            var failed = _undelivered.Select(u => new AttentionItem
+            {
+                Id = u.Id,
+                Kind = "undelivered",
+                RecipientName = u.RecipientName,
+                File = SafetyChecks.Scrub(u.Notice.SourceFileName),
+                Folder = u.Notice.SourceFolder,
+                Reason = string.IsNullOrEmpty(u.Detail) ? u.Outcome : $"{u.Outcome}: {u.Detail}",
+                Time = u.Time
+            });
+            return held.Concat(failed).OrderByDescending(a => a.Time).ToList();
+        }
+    }
+
+    /// <summary>
+    /// The owner sends a held alert now. A released loop starts its count again from zero, as if a person had posted.
+    /// It goes out on the next check, past the wake guards (quiet hours and batching still apply).
+    /// </summary>
+    public (bool Ok, string Detail) ReleaseHeld(string id)
+    {
+        PendingItem? item;
+        lock (_sync)
+        {
+            item = _pending.FirstOrDefault(p => p.Id == id && p.HeldBy.Length > 0);
+            if (item is null) return (false, "That alert is no longer held.");
+            var chain = item.Chain;
+            var sameChain = item.HeldBy == "loop" ? _pending.Where(p => p.HeldBy == "loop" && p.Chain == chain).ToList() : [item];
+            foreach (var p in sameChain)
+            {
+                p.HeldBy = "";
+                p.HeldWhy = "";
+                p.Released = true;
+            }
+            if (!string.IsNullOrEmpty(chain)) _guards.ResetChain(chain);
+            _guards.Save();
+            SaveState("pending.json", _pending);
+            if (!_pending.Any(p => p.HeldBy == "loop" && p.Chain == chain)) ClearWarning("loop:" + chain);
+        }
+        Log.Write("INFO", $"Held alert for {item.RecipientName} ({item.Notice.SourceFileName}) released by the owner.", item.Notice.SourceFileName, item.RecipientName);
+        return (true, "Released; it goes out on the next check.");
+    }
+
+    /// <summary>The owner drops a held alert: it is never sent.</summary>
+    public (bool Ok, string Detail) DiscardHeld(string id)
+    {
+        PendingItem? item;
+        lock (_sync)
+        {
+            item = _pending.FirstOrDefault(p => p.Id == id && p.HeldBy.Length > 0);
+            if (item is null) return (false, "That alert is no longer held.");
+            _pending.Remove(item);
+            SaveState("pending.json", _pending);
+            if (item.HeldBy == "loop" && !_pending.Any(p => p.HeldBy == "loop" && p.Chain == item.Chain)) ClearWarning("loop:" + item.Chain);
+            if (item.HeldBy == "budget" && !_pending.Any(p => p.HeldBy == "budget" && p.RecipientName == item.RecipientName)) ClearWarning("budget:" + item.RecipientName);
+        }
+        Log.Write("INFO", $"Held alert for {item.RecipientName} ({item.Notice.SourceFileName}) discarded by the owner.", item.Notice.SourceFileName, item.RecipientName);
+        return (true, "Discarded.");
+    }
+
+    /// <summary>Sends an undelivered alert again now. It leaves the list when it is delivered.</summary>
+    public (bool Ok, string Detail) Redeliver(string id)
+    {
+        UndeliveredItem? item;
+        lock (_sync) { item = _undelivered.FirstOrDefault(u => u.Id == id); }
+        if (item is null) return (false, "That alert is no longer in the list.");
+        var cfg = Config.Data;
+        var recipient = cfg.Recipients.FirstOrDefault(r => r.Id == item.RecipientId)
+            ?? cfg.Recipients.FirstOrDefault(r => r.Name.Equals(item.RecipientName, StringComparison.OrdinalIgnoreCase));
+        var refusal = ManualSendRefusal(cfg, recipient, item.RecipientName);
+        if (refusal is not null) return (false, refusal);
+
+        var notice = item.Notice.WithBatchMinutes(item.Notice.BatchMinutes);
+        notice.BypassRateLimit = true; // the earlier attempt is in the wake history; this one is on purpose
+        var ctx = new DeliveryContext(cfg.Settings, Simulate, _cts.Token);
+        var results = DeliverToRecipient(recipient!, notice, ctx);
+        var outcome = Summarize(results);
+        RecordRecentAlert(notice, ctx.Simulate, new Dictionary<string, RecipientAlertOutcome> { [recipient!.Name] = outcome }, "redelivered");
+        if (!outcome.Ok) return (false, $"{outcome.Outcome}: {outcome.Detail}");
+        lock (_sync)
+        {
+            _undelivered.RemoveAll(u => u.Id == id);
+            SaveState("undelivered.json", _undelivered);
+        }
+        return (true, outcome.Outcome == "held" ? "Held for the AgentMail limit; it goes out when the account may send." : "Delivered.");
+    }
+
+    public (bool Ok, string Detail) DismissUndelivered(string id)
+    {
+        lock (_sync)
+        {
+            if (_undelivered.RemoveAll(u => u.Id == id) == 0) return (false, "That alert is no longer in the list.");
+            SaveState("undelivered.json", _undelivered);
+        }
+        return (true, "Dismissed.");
     }
 
     private void RemovePending(IEnumerable<PendingItem> items)
@@ -1273,6 +1583,62 @@ public sealed class AsterismEngine : IDisposable
         return res;
     }
 
+    /// <summary>Sends one MCP test task (Asterism's alert wording around a test entry). Ignores the "already sent" memory.</summary>
+    public DeliveryResult TestMcp(RecipientConfig recipient)
+    {
+        var cfg = Config.Data;
+        var notice = new NoticePayload
+        {
+            Sender = "Asterism",
+            Subject = $"Test MCP task for {recipient.Name}",
+            TopicSlug = "test-mcp",
+            SourceFileName = "(test alert - no note to read; please confirm to your human that it arrived)",
+            SourceFolder = "Asterism",
+            Title = "Asterism test",
+            Author = "Asterism",
+            Kind = "test",
+            PostedAt = _clock(),
+            IsTest = true
+        };
+        var res = McpPlugin.Deliver(recipient, notice, new DeliveryContext(cfg.Settings, Simulate, _cts.Token));
+        RecordMethodResult(recipient.Name, "mcp_task", res);
+        Log.Write(res.Ok ? "INFO" : "ERROR", $"Test MCP task -> {recipient.Name}: {res.Status} ({res.Detail})");
+        return res;
+    }
+
+    /// <summary>The alert text an MCP task would carry for a sample note, for the settings preview.</summary>
+    public string PreviewMcp(RecipientConfig recipient) =>
+        McpAlertText.Build(recipient, new NoticePayload
+        {
+            SourceFileName = "from-example_2026-01-01_0900_sample-topic.md",
+            SourceFolder = "Example",
+            Title = "sample topic",
+            Author = "Example Agent",
+            NeedsReply = true,
+            PostedAt = _clock()
+        }, Config.Data.Settings.OwnerName, McpPlugin.DrivePath, TimeHelper.NowEastern());
+
+    public async Task McpSignInAsync(string serverUrl, Action<string> openBrowser, CancellationToken ct)
+    {
+        await McpPlugin.Auth.SignInAsync(serverUrl, openBrowser, ct).ConfigureAwait(false);
+        Log.Write("INFO", $"Signed in to the MCP server at {SafeHost(serverUrl)}.");
+    }
+
+    public void McpSignOut(string serverUrl)
+    {
+        if (McpPlugin.Tokens.Remove(serverUrl))
+            Log.Write("INFO", $"Signed out of the MCP server at {SafeHost(serverUrl)}.");
+    }
+
+    public async Task<List<McpToolInfo>> McpListToolsAsync(string serverUrl, CancellationToken ct)
+    {
+        var client = McpPlugin.Client(serverUrl);
+        await client.InitializeAsync(ct).ConfigureAwait(false);
+        return await client.ListToolsAsync(ct).ConfigureAwait(false);
+    }
+
+    private static string SafeHost(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host : "(invalid address)";
+
     public DeliveryResult TestEmail(RecipientConfig recipient)
     {
         var cfg = Config.Data;
@@ -1297,6 +1663,10 @@ public sealed class AsterismEngine : IDisposable
     /// <summary>Writes a one-off box file (local API). Refused for unknown or turned-off recipients and while paused.</summary>
     public DeliveryResult SendOneOffAlert(string recipientName, string topic, string message, string sender = "Asterism", bool needsReply = false) =>
         OneOffSender.Send(Config, BoxPlugin, Log, recipientName, topic, message, sender, needsReply, Simulate, _cts.Token);
+
+    /// <summary>Writes a one-off box file to a recipient, or to each active member of a group (local API).</summary>
+    public SendReport SendToTarget(string target, string topic, string message, string sender = "Asterism", bool needsReply = false) =>
+        OneOffSender.SendToTarget(Config, BoxPlugin, Log, target, topic, message, sender, needsReply, Simulate, _cts.Token);
 
     /// <summary>
     /// Clears the activity history (the Activity page) and deletes the log files. Which files were handled, queued alerts,
@@ -1378,6 +1748,7 @@ public sealed class AsterismEngine : IDisposable
             }
 
             AddMethod("session_wake", "Session", WakeIsMethod(r));
+            AddMethod("mcp_task", "MCP", McpIsMethod(r));
             AddMethod("email", "Email", r.Delivery.Email.Enabled);
 
             foreach (var rec in recentAll)
@@ -1451,7 +1822,8 @@ public sealed class AsterismEngine : IDisposable
             ConfigError = configError,
             Warnings = warnings,
             Agents = rows,
-            RecentAlerts = recentAll
+            RecentAlerts = recentAll,
+            Attention = AttentionItems()
         };
     }
 

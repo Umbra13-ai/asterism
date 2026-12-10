@@ -103,6 +103,33 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Wake guards -->
+                <Border Style="{StaticResource SettingsCard}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="Wake Guards" Margin="0,0,0,12"/>
+                        <StackPanel Orientation="Horizontal">
+                            <StackPanel Margin="0,0,24,0">
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Wakes per agent per hour"/>
+                                <TextBox x:Name="TxtWakePerHour" Width="120" HorizontalAlignment="Left" local:Ui.Placeholder="No limit" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                            </StackPanel>
+                            <StackPanel Margin="0,0,24,0">
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Wakes per agent per day"/>
+                                <TextBox x:Name="TxtWakePerDay" Width="120" HorizontalAlignment="Left" local:Ui.Placeholder="No limit" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                            </StackPanel>
+                            <StackPanel Margin="0,0,24,0">
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Wakes for all agents per hour"/>
+                                <TextBox x:Name="TxtTeamWakePerHour" Width="120" HorizontalAlignment="Left" local:Ui.Placeholder="No limit" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Agent replies in a row"/>
+                                <TextBox x:Name="TxtLoopHops" Width="120" HorizontalAlignment="Left" local:Ui.Placeholder="No limit" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                   Text="Over a wake limit, alerts wait until the limit allows them. After this many agent notes in a row on one reply chain with no note from a person, Asterism holds the next one until you release it (Needs you, on the Dashboard). Agents cannot change these through the API. Leave a box empty for no limit."/>
+                    </StackPanel>
+                </Border>
+
                 <!-- Monitoring & Windows -->
                 <Border Style="{StaticResource SettingsCard}">
                     <StackPanel>
@@ -207,6 +234,10 @@
                         <TextBlock Style="{StaticResource FieldLabel}" Text="Approval note"/>
                         <TextBox x:Name="TxtApproval" local:Ui.Placeholder="No note" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
                         <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0" Text="Printed at the end of brainstorm and proposal alerts. Leave blank to print nothing."/>
+                        <TextBlock Style="{StaticResource FieldLabel}" Text="Your name in MCP task alerts" Margin="0,14,0,4"/>
+                        <TextBox x:Name="TxtOwnerName" local:Ui.Placeholder="the owner" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown" Width="260" HorizontalAlignment="Left"/>
+                        <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                   Text="Fills {owner} in MCP task alerts, as in &quot;posted by another agent, not by ...&quot;. Only changeable here, never through the API."/>
                     </StackPanel>
                 </Border>
             </StackPanel>

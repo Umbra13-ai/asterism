@@ -83,6 +83,7 @@ public partial class MainWindow : Window, IHubShell
 
         ViewDashboard.Init(this);
         ViewRecipients.Init(this);
+        ViewGroups.Init(this);
         ViewActivity.Init(this);
         ViewSettings.Init(this);
 
@@ -279,6 +280,7 @@ public partial class MainWindow : Window, IHubShell
 
         var recipients = _engine.Config.Data.Recipients;
         TxtNavRecCount.Text = $"{recipients.Count(r => r.Enabled)}/{recipients.Count}";
+        TxtNavGroupCount.Text = _engine.Config.Data.Groups.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
         TxtNavActCount.Text = snap.RecentAlerts.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         // Tray
@@ -299,6 +301,7 @@ public partial class MainWindow : Window, IHubShell
         {
             case "dashboard": ViewDashboard.Refresh(); break;
             case "recipients": ViewRecipients.Refresh(); break;
+            case "groups": ViewGroups.Refresh(); break;
             case "activity": ViewActivity.Refresh(); break;
             case "settings": ViewSettings.Refresh(); break;
         }
@@ -313,6 +316,7 @@ public partial class MainWindow : Window, IHubShell
         _currentView = view;
         ViewDashboard.Visibility = view == "dashboard" ? Visibility.Visible : Visibility.Collapsed;
         ViewRecipients.Visibility = view == "recipients" ? Visibility.Visible : Visibility.Collapsed;
+        ViewGroups.Visibility = view == "groups" ? Visibility.Visible : Visibility.Collapsed;
         ViewActivity.Visibility = view == "activity" ? Visibility.Visible : Visibility.Collapsed;
         ViewSettings.Visibility = view == "settings" ? Visibility.Visible : Visibility.Collapsed;
         RefreshView();
@@ -323,6 +327,7 @@ public partial class MainWindow : Window, IHubShell
         var target = view switch
         {
             "recipients" => NavRecipients,
+            "groups" => NavGroups,
             "activity" => NavActivity,
             "settings" => NavSettings,
             _ => NavDashboard

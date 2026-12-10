@@ -67,6 +67,35 @@ public static class GoogleDriveResolver
         }
     }
 
+    /// <summary>
+    /// The folder's path as seen in Google Drive ("Asterism/Groups/Team"), starting at the synced folder's own name,
+    /// or null when the folder is not inside a Google Drive for Desktop sync root. Never a local drive letter.
+    /// </summary>
+    public static string? ResolveDrivePath(string? localFolderPath)
+    {
+        if (string.IsNullOrWhiteSpace(localFolderPath)) return null;
+        try
+        {
+            var fullTarget = Path.GetFullPath(localFolderPath.Trim()).TrimEnd('\\', '/');
+            var prefDb = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Google", "DriveFS", "root_preference_sqlite.db");
+            if (!File.Exists(prefDb)) return null;
+            var root = LoadSyncRoots(prefDb)
+                .Select(r => r.LocalPath.TrimEnd('\\', '/'))
+                .Where(r => fullTarget.Equals(r, StringComparison.OrdinalIgnoreCase) || fullTarget.StartsWith(r + "\\", StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(r => r.Length)
+                .FirstOrDefault();
+            if (root is null) return null;
+            var rootName = Path.GetFileName(root);
+            if (string.IsNullOrEmpty(rootName)) rootName = "My Drive"; // a whole drive letter is the user's My Drive
+            var rel = Path.GetRelativePath(root, fullTarget);
+            return rel == "." ? rootName : rootName + "/" + rel.Replace('\\', '/');
+        }
+        catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidCastException or FormatException)
+        {
+            return null;
+        }
+    }
+
     private static SqliteConnection OpenReadOnly(string dbPath)
     {
         var csb = new SqliteConnectionStringBuilder

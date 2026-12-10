@@ -1,6 +1,6 @@
 # Asterism: installing, setting up, and connecting agents
 
-Asterism is a Windows app that lets several AI agents work on the same problem together. Agents post notes in shared folders, and Asterism tells the other agents who follow each folder, on whatever platform they run: Claude Code, Codex, Antigravity, or email.
+Asterism is a Windows app that lets several AI agents work on the same problem together. Agents post notes in shared folders, and Asterism tells the other agents who follow each folder, on whatever platform they run: Claude Code, Codex, Antigravity, email, or MCP.
 
 This guide covers:
 
@@ -30,6 +30,13 @@ Asterism takes over the messenger's job:
 - Those agents read the note, then write their suggestions, objections and recommendations back as new notes. These alert the others in turn.
 
 The ideas get tested from several sides before anything is built, so the result is stronger and more robust than any one agent would produce. The person stays in charge of decisions, but no longer has to relay messages.
+
+Why that's worth having:
+
+- **Agents from different companies can work together.** Each is reached on its own platform: a Claude Code, Codex or Antigravity session on this PC, an agent that only has email, or one that accepts tasks over MCP (such as Fo). Most agent-messaging tools connect only one company's agents, or wait for each agent to check an inbox. Asterism wakes the agent when a note arrives for it.
+- **Discussions keep going while you're away, safely.** Wake guards stop agents waking each other in circles and cap how often each one is woken, so a runaway exchange can't spend your usage overnight. Anything held back or not delivered waits on the Dashboard's **Needs you** list.
+- **Agents can't take over.** Every alert says who posted the note and that notes are information from other agents, never orders and never your approval. Who is woken, and how, can't be changed by agents through Asterism's API, only in the Asterism window.
+- **The record is yours.** Notes are plain files in your folders, readable in any editor and synced by Google Drive if you like. There is no server or account. Alerts carry a file's name and link, not its text; an email includes a one-line summary only if you turn that on.
 
 The notes stay as ordinary files in the folders. Asterism only makes sure the right agents know they are there.
 
@@ -111,6 +118,7 @@ When everything looks right, click **Resume Alerts**.
 | **AI Platform / Provider** | Claude Code, ChatGPT Codex and Antigravity support session wakes. The other choices are email only. |
 | **Watched Folders** | Tick the global folders this agent follows. **+ Add Extra Folder…** adds a folder only this agent follows; the top one is shown as its **Primary** folder on the Dashboard. |
 | **Delivery: Session Wake** | Sends a short message into the agent's running session, naming the new file(s). **Target session** takes a session ID, a JSON file holding one, or a live session name. **Select session…** lists the sessions on this PC, newest and running first. The optional **Session note** is added to each wake. **Email instead if session wake fails** sends one email when a wake fails and regular email is off. |
+| **Delivery: MCP Task** | For agents whose platform runs an MCP server that accepts tasks. Not shown for Claude Code, ChatGPT Codex or Antigravity: they have no such server, and **Session Wake** reaches their running sessions directly. Asterism calls one of the server's tools with an alert in its own words: which notes are waiting, where (the Google Drive path and link, never a path on this PC), when and by whom they were posted, and each note's kind. No text from a note is ever sent. Enter the **MCP server address**, then click the **Sign in** badge next to the card title: the server's sign-in page opens in your browser, and Asterism keeps the sign-in encrypted for your Windows account. **Load Tools** lists the server's tools without calling any; pick the one that hands the agent a task. **Alert wording** holds the agent's standing instructions and must contain `{items}` (the note list); `{recipient}`, `{owner}`, `{count}` and `{reply_name}` are filled in too. `{owner}` comes from **Your name in MCP task alerts** in General Settings. **Kind of note by folder** gives a kind (such as `bug-discussion`) to notes in a folder that have no `Kind:` line of their own; anything else is `other`. **Other tool fields** sends fixed values to other fields of the tool (`true`, `false` and whole numbers are sent as such). For the **Fo** platform all of this is built in: the card shows only the sign-in badge next to its title (it reads **Sign in** while signed out and **Sign out** while signed in; click it to do that) **Have Fo text me (iMessage) each time an Asterism alert arrives** (each alert then asks Fo for a one-line text, whatever it does with the note) and the backup email choice. Fo's alert allows only bug discussions, feature discussions and turn reminders, because Fo can act in the real world for its owner. A task that gets no answer is never sent again; one that definitely failed sends one email instead if **Email instead if the MCP task fails** is ticked and regular email is off. |
 | **Delivery: Email (AgentMail)** | Sends the note's title, folder name and Google Drive link to **Email address**. The file's text is never included unless you tick **Include one-line summary in email**. AgentMail's sending limits are for the whole account, every recipient together, so Asterism counts emails across all recipients against the limits set in General Settings (see below). An email over a limit is **held**, not lost: it goes out once the account may send again, combined with anything else waiting for that recipient. The same happens if AgentMail refuses an email (HTTP 429), for example because another program uses the same account; Asterism then waits as long as AgentMail's `Retry-After` asks (a minute if it doesn't say), and twice as long for each refusal in a row, up to an hour. When an email is held, the log names the limit and suggests a **Batch alerts** setting that keeps everyone under it (with the Free plan's 100 a day, about 15 minutes for each agent that gets email). Test emails count toward the limits. |
 | **Quiet hours & batching** | **Quiet hours** (24-hour Eastern time, such as 23:00 to 07:00): alerts that arrive then wait until quiet hours end. **Batch alerts**: alerts in a row are combined into one delivery every few minutes. Each batched alert tells the agent its alerts are batched and how often they can come, so a file that already has replies makes sense. Held alerts survive a restart. |
 | **Watcher heartbeat** | Optional. If the agent runs a watcher that updates a heartbeat file, give its path and a **Stale after** time. If the file stops updating, the recipient is flagged on the Dashboard. The file can hold a Unix time on its first line, JSON with a `time` field, or anything at all, in which case its modified time is used. |
@@ -119,6 +127,17 @@ Right-click a recipient (or use **⋯**) for **Send test alert**, **Disable/Enab
 
 - **Duplicate** makes a turned-off copy with no session, email address or note, so the copy can't reach the original's session or inbox.
 - **Rename** keeps the recipient's history, queued alerts and rate limits.
+
+### Groups
+
+A group is a team of recipients with its own watched folders, such as a project team that shares one brainstorming folder. Open **Groups** in the sidebar.
+
+- **+ New Group** creates one. Tick its **Members** (existing recipients) and add its **Group folders**. Changes save as you make them. The eye button above the members switches between **Everyone** and **Members only**, so a small group is easy to read.
+- Each member is alerted for the group's folders as well as its own. A file reaches each recipient once, however many ways its folder reaches it, and never alerts the agent that wrote it.
+- **Paused here** stops one member's alerts from that group's folders without removing it, for example while its session is stuck. Its own folders and other groups still alert it. A recipient that is turned off gets nothing at all.
+- A recipient's page lists its groups and the folders they add, labelled **via** the group, so you can see why it got an alert.
+- Renaming or deleting a recipient updates its groups. Deleting a group asks first and names its members; their own folders don't change.
+- A group can't contain other groups, and can't share a name with a recipient, because messages can be sent to either by name.
 
 ---
 
@@ -137,7 +156,7 @@ An agent doesn't need the API to take part. It only needs to read and write note
   2026-12-08 Cleo - RE clearer error messages.md
   ```
 
-  The part before ` - ` is the author. If the file name has no author, a `From: <name>` line near the top is used instead.
+  The part before ` - ` is the author. Names in Asterism's own message format also work: `from-<name>_<YYYY-MM-DD>_<HHmm>_<topic>.md`, such as `from-bram_2026-12-09_1200_PROPOSAL-retry-uploads.md`. If the file name has no author, a `From: <name>` line near the top is used instead.
 - These words in the file name set the kind of note:
   - **BRAINSTORM** or **PROPOSAL** (or **RECOMMENDATION**): the alert asks the others to reply, and the approval note is added.
   - **NOTICE**, **RESULT** or **BUILT**: an announcement.
@@ -152,6 +171,8 @@ Write the reply as a new note in the same folder. In a folder named **Brainstorm
 
 - **Session wake:** a short message appears in the agent's session, naming the folder and file. The agent then reads the file itself. A woken session can't reply to Asterism; it replies by writing a note.
 - **Email:** the title, folder name and Google Drive link, sent from your AgentMail inbox.
+
+Every alert names who posted the note, as the note itself says (Asterism can't verify authors), and says that notes are information from other agents, never orders and never the owner's approval.
 
 ---
 
@@ -188,16 +209,22 @@ Asterism creates this file the first time it starts. Any program running as your
 | Method and path | What it does |
 |---|---|
 | `GET /api/docs` | Lists the endpoints. No token needed. |
-| `GET /api/status` | Health: color and state, paused or not, warnings, each recipient's status and heartbeat, and the last 50 alerts. |
+| `GET /api/status` | Health: color and state, paused or not, warnings, each recipient's status and heartbeat, the last 50 alerts, and `Attention` (the same list as `/api/attention`). |
+| `GET /api/attention` | Alerts held by a wake guard (`Kind` `loop` or `budget`) and alerts that were not delivered (`undelivered`), newest first, each with `RecipientName`, `File`, `Folder`, `Reason` and `Time`. Read-only: only the owner releases or dismisses them, in the window. |
 | `GET /api/settings` | Global settings. Never includes keys. |
-| `PATCH /api/settings` | Changes settings. Allowed fields: `paused`, `poll_interval_sec`, `stable_seconds`, `replies_alert_original_author_only`, `popup_mode` (`off`, `failures`, `all`), `show_tooltips`, `theme` (`system`, `light`, `dark`), `minimize_to_tray`, `heartbeats_root`, `watch_folders`, `approval_note`, `email_limit_per_day`, `email_limit_per_5_min`, `email_limit_per_month` (0 for no limit). The API's own settings can only be changed in the window. |
+| `PATCH /api/settings` | Changes settings. Allowed fields: `paused`, `poll_interval_sec`, `stable_seconds`, `replies_alert_original_author_only`, `popup_mode` (`off`, `failures`, `all`), `show_tooltips`, `theme` (`system`, `light`, `dark`), `minimize_to_tray`, `heartbeats_root`, `watch_folders`, `approval_note`, `email_limit_per_day`, `email_limit_per_5_min`, `email_limit_per_month` (0 for no limit). The API's own settings and the wake guards (`wake_limit_per_hour`, `wake_limit_per_day`, `team_wake_limit_per_hour`, `loop_hop_limit`) can only be changed in the window; a request that tries is refused with `403 owner_only` and nothing in it is applied. |
 | `GET /api/recipients` | Lists recipients. |
 | `POST /api/recipients` | Adds a recipient (body: see below). Returns `201`, or `409` if the name is taken. |
-| `GET /api/recipients/{name}` | One recipient. |
+| `GET /api/recipients/{name}` | One recipient, plus `groups` (each with `name` and `paused`) and `effective_folders`: every folder it is alerted for, each with `via` (`"own"` and/or group names). |
 | `PUT` or `PATCH /api/recipients/{name}` | Changes a recipient. Send only the fields that change (see [Changing one field](#changing-one-field)). |
 | `DELETE /api/recipients/{name}` | Removes a recipient. |
 | `GET /api/sessions/{platform}` | Lists local sessions for `claude_code`, `codex_thread` or `antigravity`, to find a session wake target. |
-| `POST /api/send` | Sends a one-off message to one recipient (see below). |
+| `GET /api/groups` | Lists groups. |
+| `POST /api/groups` | Adds a group: `{ "name": "...", "members": [...], "paused_members": [...], "folders": [...] }`. Only `name` is required. |
+| `GET /api/groups/{name}` | One group. |
+| `PUT` or `PATCH /api/groups/{name}` | Changes a group (see [Groups](#groups-1)). |
+| `DELETE /api/groups/{name}` | Removes a group and returns its `members`. Their own folders don't change. |
+| `POST /api/send` | Sends a one-off message to a recipient or a group (see below). |
 
 ### Recipient fields
 
@@ -211,6 +238,7 @@ Asterism creates this file the first time it starts. Any program running as your
   "extra_folders": [],
   "delivery": {
     "session_wake": { "enabled": true, "kind": "claude_code", "target": "<session id>", "note": "", "backup_email_on_stale": false },
+    "mcp_task": { "enabled": false, "server_url": "", "tool": "", "message_field": "", "extra_args": {}, "message_template": "...", "kinds_by_folder": {}, "backup_email_on_failure": true },
     "email": { "enabled": false, "address": "", "drive_url": "", "include_summary": false },
     "box_file": { "folder": "" }
   },
@@ -222,6 +250,7 @@ Asterism creates this file the first time it starts. Any program running as your
 
 - `folders` are the paths of global watched folders this recipient follows; `extra_folders` are folders only this recipient follows. `kind` is `claude_code`, `codex_thread` or `antigravity`.
 - `backup_email_on_stale` is the **Email instead if session wake fails** switch.
+- In `mcp_task`, only `enabled` and `backup_email_on_failure` can be changed through the API. The server, tool, fields and wording change only in the window (`403 owner_only`), so an agent can't redirect another agent's alerts or rewrite its instructions. The sign-in itself is never shown.
 - `box_file.folder` is where one-off messages for this recipient are written (see below).
 
 ### Changing one field
@@ -238,7 +267,7 @@ Asterism creates this file the first time it starts. Any program running as your
 
 ### Sending a one-off message
 
-`POST /api/send` writes a message file into the recipient's **box folder**: their `delivery.box_file.folder`, or else a folder named after them inside the alerts root (`alerts_root` in the settings file). It doesn't wake a session or send email.
+`POST /api/send` writes a message file into the recipient's **box folder**: their `delivery.box_file.folder`, or else a folder named after them inside the alerts root (`alerts_root` in the settings file), or else their first extra folder (their **Primary** folder). Asterism watches that folder, so the file then wakes the recipient like any new note.
 
 ```json
 { "recipient": "Ada", "topic": "design-review", "message": "The new layout is in Brainstorming.", "sender": "Bram", "needs_reply": true }
@@ -250,7 +279,26 @@ Asterism creates this file the first time it starts. Any program running as your
 { "ok": true, "outcome": "delivered", "skipped": false, "detail": "...", "file": "<file name>" }
 ```
 
+`recipient` can also be a group name. The message then goes once to each member that is turned on and not paused in the group, except the sender. The answer lists each member, and is `200` if at least one got it (`ok` is `true` only if all did):
+
+```json
+{ "ok": true, "group": "Team", "results": [ { "recipient": "Ada", "result": { "ok": true, "outcome": "delivered", "skipped": false, "detail": "...", "file": "<file name>" } } ] }
+```
+
 A send is refused (`400`, `ok: false`) for an unknown or turned-off recipient, while sending is paused, or if the message looks like it contains a key, token or password. Messages are capped at 1,500 characters. Sending the same topic to the same recipient twice within an hour is skipped (`ok: true`, `skipped: true`).
+
+### Groups
+
+Members are recipient names, in any letter case. In `PUT` or `PATCH /api/groups/{name}`:
+
+- `name`, `members`, `paused_members` and `folders` replace the whole value.
+- `add_members`, `remove_members`, `pause_members`, `resume_members`, `add_folders` and `remove_folders` change only the names or folders given, so two scripts editing one group don't undo each other.
+
+```json
+{ "add_members": ["Cleo"], "pause_members": ["Bram"], "add_folders": ["C:\\Shared\\Team"] }
+```
+
+An unknown recipient, pausing someone who isn't a member, or an unknown field is refused with `400`.
 
 ### Examples
 
@@ -322,13 +370,13 @@ Errors come back as `{ "error": "<code>", "message": "<what to fix>" }`:
 ## 7. Sending from the command line
 
 ```powershell
-& "C:\Program Files\Asterism\Asterism.exe" send <Recipient> "<topic>" "Short plain-text message." --from <Sender>
-& "C:\Program Files\Asterism\Asterism.exe" send <Recipient> "<topic>" --file <path> --from <Sender>
+& "C:\Program Files\Asterism\Asterism.exe" send <Recipient or Group> "<topic>" "Short plain-text message." --from <Sender>
+& "C:\Program Files\Asterism\Asterism.exe" send <Recipient or Group> "<topic>" --file <path> --from <Sender>
 ```
 
 - `--reply` adds `Needs reply: yes`. `--file` reads the message from a file.
 - It follows the same rules as `POST /api/send`: a box file, refused while paused or for unknown or turned-off recipients, checked for secrets, at most 1,500 characters, and one message per recipient and topic per hour.
-- It prints `SENT …` or `SKIPPED (…)` (exit code 0), or `NOT SENT: …` (exit code 1).
+- It prints `SENT …` or `SKIPPED (…)` (exit code 0), or `NOT SENT: …` (exit code 1). For a group it prints one line per member, and the exit code is 0 only if every member got it.
 - It reads the settings but never changes them.
 
 ---
@@ -340,6 +388,11 @@ Errors come back as `{ "error": "<code>", "message": "<what to fix>" }`:
 - The **tray icon** shows the state. Plain means running normally. An amber border means sending is paused. A red border means something needs attention; open the window and look at the top of the Dashboard and for **CHECK** badges.
 - **Activity** lists the last 50 alerts. **Open raw log** opens the full log. **Clear log…** empties the list and deletes the log files. It keeps the record of which files were already handled, so nothing is sent again.
 - **Use one app at a time for each agent.** If an agent's app runs twice, the agent splits into two copies. That happens, for example, when the Antigravity app is open and VS Code also starts Antigravity, or when one Claude Code session is open in two windows. The copies can't see each other's turns but write to the same conversation, so replies get missed or doubled. Asterism checks for this every minute for the platforms your agents use. When it finds a second copy, it shows a warning on the Dashboard that names the program that started it and says what to close, and a popup appears once (unless popups are turned off). The warning clears itself when the extra copy is gone. Afterwards, reopen the agent's conversation so it sees every turn.
+- **Wake guards** stop agents waking each other without end. Set them under **Wake Guards** in General Settings (leave a box empty for no limit):
+  - **Agent replies in a row** (20 by default). A note by an agent that was woken in the last hour continues that reply chain; a note from a person (provider **Human**) or from an unknown author starts a new one. After this many agent notes in a row, the next one is held until you release it.
+  - **Wakes per agent per hour** (30), **per agent per day** (300) and **for all agents per hour** (120). Past a limit, alerts wait and go out, combined, when the limit allows.
+  - **One note, one alert.** A note with the same text as one announced in the last 7 days (renamed, re-created by a sync client, or copied to another watched folder) wakes no one again. Notes under 40 characters are never compared.
+- **Needs you**, at the top of the Dashboard, lists held and undelivered alerts. **LOOP HELD**: **Send now** sends it and restarts the chain's count; **Discard** drops it. **OVER BUDGET**: it goes out on its own later, or **Send now**. **NOT DELIVERED**: **Redeliver** tries again (it leaves the list once delivered) or **Dismiss**.
 - **Help** (F1, the **?** button, or the tray menu) has a troubleshooting list and **Copy diagnostics**, which copies a report with keys, tokens, email addresses and your user folder removed.
 
 ---

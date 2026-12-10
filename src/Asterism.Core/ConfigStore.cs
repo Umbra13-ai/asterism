@@ -11,6 +11,7 @@ public sealed class HubConfig
     [JsonPropertyName("version")] public int Version { get; set; } = CurrentVersion;
     [JsonPropertyName("settings")] public HubSettings Settings { get; set; } = new();
     [JsonPropertyName("recipients")] public List<RecipientConfig> Recipients { get; set; } = [];
+    [JsonPropertyName("groups")] public List<GroupConfig> Groups { get; set; } = [];
 }
 
 public sealed class WatchFolderConfig
@@ -35,7 +36,14 @@ public sealed class HubSettings
     [JsonPropertyName("email_limit_per_day")] public int EmailLimitPerDay { get; set; } = 100;
     [JsonPropertyName("email_limit_per_5_min")] public int EmailLimitPer5Min { get; set; } = 0;
     [JsonPropertyName("email_limit_per_month")] public int EmailLimitPerMonth { get; set; } = 0;
+    // Wake guards (0 = no limit). Wakes over a budget wait until the budget allows them; a held loop waits for the owner.
+    [JsonPropertyName("wake_limit_per_hour")] public int WakeLimitPerHour { get; set; } = 30;
+    [JsonPropertyName("wake_limit_per_day")] public int WakeLimitPerDay { get; set; } = 300;
+    [JsonPropertyName("team_wake_limit_per_hour")] public int TeamWakeLimitPerHour { get; set; } = 120;
+    [JsonPropertyName("loop_hop_limit")] public int LoopHopLimit { get; set; } = 20;
     [JsonPropertyName("approval_note")] public string ApprovalNote { get; set; } = "";
+    /// <summary>The owner's name, used in MCP alert text ("not by {owner}"). Empty: "the owner".</summary>
+    [JsonPropertyName("owner_name")] public string OwnerName { get; set; } = "";
     [JsonPropertyName("popup_mode")] public string PopupMode { get; set; } = "failures"; // off | failures | all
     [JsonPropertyName("show_tooltips")] public bool ShowTooltips { get; set; } = true;
     [JsonPropertyName("theme")] public string Theme { get; set; } = "system"; // system | light | dark
@@ -72,6 +80,7 @@ public sealed class DeliveryConfig
     [JsonPropertyName("box_file")] public BoxFileConfig BoxFile { get; set; } = new();
     [JsonPropertyName("session_wake")] public SessionWakeConfig SessionWake { get; set; } = new();
     [JsonPropertyName("email")] public EmailDeliveryConfig Email { get; set; } = new();
+    [JsonPropertyName("mcp_task")] public McpTaskConfig McpTask { get; set; } = new();
 }
 
 public sealed class BoxFileConfig
@@ -87,6 +96,28 @@ public sealed class SessionWakeConfig
     [JsonPropertyName("note")] public string Note { get; set; } = "";
     /// <summary>Send one email when the wake fails (only used when regular email is off). Stored name kept for compatibility.</summary>
     [JsonPropertyName("backup_email_on_stale")] public bool BackupEmailOnFailure { get; set; } = false;
+}
+
+/// <summary>
+/// Alerts by calling a tool on the agent platform's MCP server, such as a tool that hands the agent a task.
+/// Only Asterism's own alert text is sent (the template), never text from a note. The sign-in is kept apart, encrypted.
+/// </summary>
+public sealed class McpTaskConfig
+{
+    [JsonPropertyName("enabled")] public bool Enabled { get; set; } = false;
+    [JsonPropertyName("server_url")] public string ServerUrl { get; set; } = "";
+    [JsonPropertyName("tool")] public string Tool { get; set; } = "";
+    /// <summary>The tool input that receives the alert text.</summary>
+    [JsonPropertyName("message_field")] public string MessageField { get; set; } = "";
+    /// <summary>Other required tool inputs, as fixed text values.</summary>
+    [JsonPropertyName("extra_args")] public Dictionary<string, string> ExtraArgs { get; set; } = new();
+    [JsonPropertyName("message_template")] public string MessageTemplate { get; set; } = McpAlertText.DefaultTemplate;
+    /// <summary>Folder -> kind for notes without a "Kind:" line, e.g. an inbox -> turn-reminder.</summary>
+    [JsonPropertyName("kinds_by_folder")] public Dictionary<string, string> KindsByFolder { get; set; } = new();
+    /// <summary>Send one email when the MCP call fails (only used when regular email is off).</summary>
+    [JsonPropertyName("backup_email_on_failure")] public bool BackupEmailOnFailure { get; set; } = true;
+    /// <summary>For a platform that can text its owner (Fo): each alert also asks the agent to text the owner that it arrived.</summary>
+    [JsonPropertyName("notify_owner")] public bool NotifyOwner { get; set; } = false;
 }
 
 public sealed class EmailDeliveryConfig
@@ -290,6 +321,10 @@ public sealed class ConfigStore
         if (s.EmailLimitPerDay is < 0 or > 10_000_000) return "Emails per day must be 0 (no limit) or a whole number up to 10,000,000.";
         if (s.EmailLimitPer5Min is < 0 or > 10_000_000) return "Emails per 5 minutes must be 0 (no limit) or a whole number up to 10,000,000.";
         if (s.EmailLimitPerMonth is < 0 or > 10_000_000) return "Emails per month must be 0 (no limit) or a whole number up to 10,000,000.";
+        if (s.WakeLimitPerHour is < 0 or > 100_000) return "Wakes per agent per hour must be 0 (no limit) or a whole number up to 100,000.";
+        if (s.WakeLimitPerDay is < 0 or > 100_000) return "Wakes per agent per day must be 0 (no limit) or a whole number up to 100,000.";
+        if (s.TeamWakeLimitPerHour is < 0 or > 100_000) return "Wakes for all agents per hour must be 0 (no limit) or a whole number up to 100,000.";
+        if (s.LoopHopLimit is < 0 or > 10_000) return "Agent replies in a row must be 0 (no limit) or a whole number up to 10,000.";
         foreach (var wf in s.WatchFolders)
             if (string.IsNullOrWhiteSpace(wf.Path)) return "A global watched folder has an empty path.";
 
@@ -303,8 +338,47 @@ public sealed class ConfigStore
                 return $"{r.Name}: quiet hours must be 24-hour times like 23:00 and 07:00.";
             if (r.Batching.Minutes is < 1 or > 1440) return $"{r.Name}: batching minutes must be between 1 and 1440.";
             if (r.Heartbeat.StaleSeconds < 10) return $"{r.Name}: heartbeat stale time must be at least 10 seconds.";
+            if (!AsterismEngine.ProviderSupportsSession(r.Provider) && McpTaskProblem(McpPlatforms.Effective(r)) is { } mcpProblem) return $"{r.Name}: {mcpProblem}";
+        }
+
+        var groupNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var g in cfg.Groups)
+        {
+            if (!GroupRouting.IsValidGroupName(g.Name, out var reason)) return reason;
+            if (!groupNames.Add(g.Name)) return $"Two groups are named '{g.Name}'. Group names must be unique.";
+            // Sends can target a recipient or a group by name, so the two never share one.
+            if (names.Contains(g.Name)) return $"Group '{g.Name}' has the same name as a recipient. Choose a different name.";
+            foreach (var m in g.Members)
+                if (!names.Contains(m)) return $"Group '{g.Name}': there is no recipient named '{m}'.";
         }
         return null;
+    }
+
+    /// <summary>What is wrong with a recipient's MCP task settings, or null. Checked only when MCP task is on.</summary>
+    public static string? McpTaskProblem(McpTaskConfig m)
+    {
+        if (m.MessageTemplate.Length > 4000) return "the MCP alert text must be at most 4,000 characters.";
+        if (!m.Enabled) return null;
+        if (!McpServerUrlOk(m.ServerUrl, out var why)) return why;
+        if (string.IsNullOrWhiteSpace(m.Tool)) return "choose the MCP tool to call (sign in, then pick it from the server's list).";
+        if (string.IsNullOrWhiteSpace(m.MessageField)) return "choose which tool input receives the alert text.";
+        if (string.IsNullOrWhiteSpace(m.MessageTemplate)) return "the MCP alert text is empty.";
+        if (!m.MessageTemplate.Contains("{items}", StringComparison.Ordinal)) return "the MCP alert text must contain {items}, where the waiting notes are listed.";
+        return null;
+    }
+
+    /// <summary>HTTPS, or plain HTTP to this computer only.</summary>
+    public static bool McpServerUrlOk(string url, out string why)
+    {
+        why = "";
+        if (!Uri.TryCreate((url ?? "").Trim(), UriKind.Absolute, out var u) || string.IsNullOrEmpty(u.Host))
+        {
+            why = "the MCP server address must be a full web address, such as https://example.com/mcp.";
+            return false;
+        }
+        if (u.Scheme == Uri.UriSchemeHttps || (u.Scheme == Uri.UriSchemeHttp && u.IsLoopback)) return true;
+        why = "the MCP server address must start with https:// (plain http:// is allowed only for this computer).";
+        return false;
     }
 
     private static void Normalize(HubConfig cfg, string dataDir)
@@ -325,6 +399,20 @@ public sealed class ConfigStore
             wf.Path = NormalizeFolderPath(wf.Path ?? "", s.FeedbackRoot);
             wf.Name ??= "";
             wf.DriveUrl ??= "";
+        }
+
+        cfg.Groups ??= [];
+        foreach (var g in cfg.Groups)
+        {
+            if (string.IsNullOrWhiteSpace(g.Id)) g.Id = NewId();
+            g.Name = (g.Name ?? "").Trim();
+            if (g.Created <= 0) g.Created = TimeHelper.UnixNow();
+            g.Members = (g.Members ?? []).Where(m => !string.IsNullOrWhiteSpace(m)).Select(m => m.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            g.PausedMembers = (g.PausedMembers ?? []).Where(m => !string.IsNullOrWhiteSpace(m)).Select(m => m.Trim())
+                .Where(m => g.HasMember(m)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            g.Folders = (g.Folders ?? []).Where(f => !string.IsNullOrWhiteSpace(f))
+                .Select(f => NormalizeFolderPath(f, s.FeedbackRoot)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
 
         cfg.Recipients ??= [];
@@ -348,6 +436,17 @@ public sealed class ConfigStore
             r.Delivery.BoxFile ??= new BoxFileConfig();
             r.Delivery.SessionWake ??= new SessionWakeConfig();
             r.Delivery.Email ??= new EmailDeliveryConfig();
+            r.Delivery.McpTask ??= new McpTaskConfig();
+            var m = r.Delivery.McpTask;
+            m.ServerUrl = (m.ServerUrl ?? "").Trim();
+            m.Tool = (m.Tool ?? "").Trim();
+            m.MessageField = (m.MessageField ?? "").Trim();
+            m.MessageTemplate ??= McpAlertText.DefaultTemplate;
+            m.ExtraArgs = new Dictionary<string, string>(m.ExtraArgs ?? new(), StringComparer.Ordinal);
+            m.KindsByFolder = (m.KindsByFolder ?? new())
+                .Where(kv => !string.IsNullOrWhiteSpace(kv.Key) && !string.IsNullOrWhiteSpace(kv.Value))
+                .GroupBy(kv => NormalizeFolderPath(kv.Key, s.FeedbackRoot), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First().Value.Trim().ToLowerInvariant(), StringComparer.OrdinalIgnoreCase);
             r.Heartbeat ??= new HeartbeatConfig();
             r.QuietHours ??= new QuietHoursConfig();
             r.Batching ??= new BatchingConfig();
@@ -495,6 +594,7 @@ public sealed class ConfigStore
             return new(false, "Settings were changed elsewhere since this window opened.", Conflict: true);
 
         Normalize(candidate, DataDir);
+        GroupRouting.CarryRecipientChanges(_data, candidate);
         candidate.Version = HubConfig.CurrentVersion;
         var invalid = Validate(candidate);
         if (invalid is not null) return new(false, invalid);
@@ -566,8 +666,21 @@ public sealed class ConfigStore
             return matches.Count == 1 ? matches[0] : null;
         }
 
+        // File names carry the sender as a slug ("from-agent-rpg_..."): compare slugs when nothing matches exactly.
+        string? BySlug(string candidate)
+        {
+            var slug = SafetyChecks.MakeNameSlug(candidate);
+            if (slug.Length == 0) return null;
+            var matches = recipients
+                .Where(r => r.DisplayNames.Prepend(r.Name).Any(n => SafetyChecks.MakeNameSlug(n ?? "") == slug))
+                .Select(r => r.Name)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            return matches.Count == 1 ? matches[0] : null;
+        }
+
         // "Name (role)" falls back to an exact match on "Name" alone.
         var paren = norm.IndexOf(" (", StringComparison.Ordinal);
-        return Exact(norm) ?? (paren > 0 && norm.EndsWith(')') ? Exact(norm[..paren].Trim()) : null);
+        return Exact(norm) ?? (paren > 0 && norm.EndsWith(')') ? Exact(norm[..paren].Trim()) : null) ?? BySlug(norm);
     }
 }

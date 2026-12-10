@@ -65,6 +65,10 @@ public partial class SettingsView : System.Windows.Controls.UserControl
             TxtMailPerDay.Text = LimitText(s.EmailLimitPerDay);
             TxtMailPer5Min.Text = LimitText(s.EmailLimitPer5Min);
             TxtMailPerMonth.Text = LimitText(s.EmailLimitPerMonth);
+            TxtWakePerHour.Text = LimitText(s.WakeLimitPerHour);
+            TxtWakePerDay.Text = LimitText(s.WakeLimitPerDay);
+            TxtTeamWakePerHour.Text = LimitText(s.TeamWakeLimitPerHour);
+            TxtLoopHops.Text = LimitText(s.LoopHopLimit);
             TxtPoll.Text = s.PollIntervalSec.ToString(CultureInfo.InvariantCulture);
             TxtStable.Text = s.StableSeconds.ToString(CultureInfo.InvariantCulture);
             SegOff.IsChecked = s.PopupMode == "off";
@@ -88,6 +92,7 @@ public partial class SettingsView : System.Windows.Controls.UserControl
             TxtStartupDesc.Text = startup is null ? "The Windows startup list could not be read." : "Runs quietly in the tray when you sign in.";
 
             TxtApproval.Text = s.ApprovalNote;
+            TxtOwnerName.Text = s.OwnerName;
         }
         finally
         {
@@ -178,6 +183,7 @@ public partial class SettingsView : System.Windows.Controls.UserControl
         var text = ((System.Windows.Controls.TextBox)sender).Text.Trim();
         if (sender == TxtInbox && text != s.AgentMailInbox) { _inboxAutoDetected = false; Save(x => x.AgentMailInbox = text, "Sender inbox saved"); }
         else if (sender == TxtApproval && text != s.ApprovalNote) Save(x => x.ApprovalNote = text, "Approval note saved");
+        else if (sender == TxtOwnerName && text != s.OwnerName) Save(x => x.OwnerName = text, "Name saved");
         else if (sender == TxtMailPerDay && text != LimitText(s.EmailLimitPerDay))
         {
             int v = ParseLimit(text);
@@ -192,6 +198,26 @@ public partial class SettingsView : System.Windows.Controls.UserControl
         {
             int v = ParseLimit(text);
             Save(x => x.EmailLimitPerMonth = v, "Emails per month saved");
+        }
+        else if (sender == TxtWakePerHour && text != LimitText(s.WakeLimitPerHour))
+        {
+            int v = ParseLimit(text);
+            Save(x => x.WakeLimitPerHour = v, "Wakes per agent per hour saved");
+        }
+        else if (sender == TxtWakePerDay && text != LimitText(s.WakeLimitPerDay))
+        {
+            int v = ParseLimit(text);
+            Save(x => x.WakeLimitPerDay = v, "Wakes per agent per day saved");
+        }
+        else if (sender == TxtTeamWakePerHour && text != LimitText(s.TeamWakeLimitPerHour))
+        {
+            int v = ParseLimit(text);
+            Save(x => x.TeamWakeLimitPerHour = v, "Wakes for all agents per hour saved");
+        }
+        else if (sender == TxtLoopHops && text != LimitText(s.LoopHopLimit))
+        {
+            int v = ParseLimit(text);
+            Save(x => x.LoopHopLimit = v, "Agent replies in a row saved");
         }
         else if (sender == TxtPoll && text != s.PollIntervalSec.ToString(CultureInfo.InvariantCulture))
         {

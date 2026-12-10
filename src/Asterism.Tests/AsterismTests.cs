@@ -1400,4 +1400,425 @@ public sealed class AsterismTests : IDisposable
         }
         finally { SessionDiscovery.HomeOverride = null; }
     }
+
+    // ----- Groups -----------------------------------------------------------------------------------
+
+    private string MakeTeamFolder()
+    {
+        var team = Path.Combine(_root, "team");
+        Directory.CreateDirectory(team);
+        return team;
+    }
+
+    private static GroupConfig Group(string name, string[] members, string[]? paused = null, params string[] folders) => new()
+    {
+        Name = name,
+        Members = [.. members],
+        PausedMembers = [.. paused ?? []],
+        Folders = [.. folders]
+    };
+
+    private Dictionary<string, RecipientAlertOutcome> OnlyAlertRecipients() =>
+        Assert.Single(_engine.GetStatusSnapshot().RecentAlerts).Recipients;
+
+    [Fact]
+    public void GroupFolder_AlertsEachActiveMemberOnce_AndSkipsTheSender()
+    {
+        var team = MakeTeamFolder();
+        Edit(c =>
+        {
+            c.Groups.Add(Group("Team", ["Ada", "Bram", "Cleo"], null, team));
+            R(c, "Ada").ExtraFolders.Add(team); // also reaches Ada directly
+        });
+        _engine.PollOnce();
+
+        // Agents name files from-<sender>_<date>_<time>_<topic>: Bram wrote it, so Bram is not woken.
+        WriteFeedback(team, "from-bram_2026-12-09_1200_PROPOSAL-shared-plan.md", "# Shared plan\n\nSomething to read.\n");
+        PollTwice();
+
+        var got = OnlyAlertRecipients();
+        Assert.Equal(["Ada", "Cleo"], got.Keys.Order().ToArray());
+    }
+
+    [Fact]
+    public void PausedMember_AndTurnedOffRecipient_GetNothingFromTheGroup_AndRemovalWorksAtOnce()
+    {
+        var team = MakeTeamFolder();
+        Edit(c =>
+        {
+            c.Groups.Add(Group("Team", ["Ada", "Bram", "Cleo"], ["Bram"], team));
+            R(c, "Cleo").Enabled = false;
+        });
+        _engine.PollOnce();
+        WriteFeedback(team, "2026-12-09 Dov - first.md", "# First\n");
+        PollTwice();
+        Assert.Equal(["Ada"], OnlyAlertRecipients().Keys.ToArray());
+
+        // Bram still gets its own folders while paused in the group.
+        Assert.True(GroupRouting.Watches(_engine.Config.Data, R(_engine.Config.Data, "Bram"), ConfigStore.NormalizeFolderPath(_brainstorming)));
+
+        // Removing Ada takes effect on the next file, with no restart.
+        Edit(c => c.Groups[0].Members.Remove("Ada"));
+        WriteFeedback(team, "2026-12-09 Dov - second.md", "# Second\n");
+        PollTwice();
+        Assert.Single(_engine.GetStatusSnapshot().RecentAlerts);
+    }
+
+    [Fact]
+    public void RenamingOrDeletingARecipient_UpdatesItsGroups()
+    {
+        Edit(c => c.Groups.Add(Group("Team", ["Ada", "Bram"], ["Bram"])));
+        Edit(c => R(c, "Ada").Name = "Ana");
+        var g = _engine.Config.Data.Groups.Single();
+        Assert.Equal(["Ana", "Bram"], g.Members);
+
+        Edit(c => c.Recipients.RemoveAll(r => r.Name == "Bram"));
+        g = _engine.Config.Data.Groups.Single();
+        Assert.Equal(["Ana"], g.Members);
+        Assert.Empty(g.PausedMembers);
+    }
+
+    [Fact]
+    public void GroupRules_AreCheckedOnSave()
+    {
+        Assert.Contains("same name as a recipient", _engine.Config.Update(c => c.Groups.Add(Group("ada", ["Bram"]))).Error);
+        Assert.Contains("no recipient named 'Zed'", _engine.Config.Update(c => c.Groups.Add(Group("Team", ["Zed"]))).Error);
+        Assert.Contains("must be unique", _engine.Config.Update(c => { c.Groups.Add(Group("Team", [])); c.Groups.Add(Group("TEAM", [])); }).Error);
+        Assert.Empty(_engine.Config.Data.Groups);
+    }
+
+    [Fact]
+    public void SettingsWithoutGroups_LoadUnchanged()
+    {
+        var path = Path.Combine(_dataDir, "subscribers.json");
+        var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        json.Remove("groups"); // a file written by 1.0.2
+        File.WriteAllText(path, json.ToJsonString());
+        Restart();
+        Assert.Empty(_engine.Config.Data.Groups);
+        Assert.Equal(Names, _engine.Config.Data.Recipients.Select(r => r.Name).ToArray());
+        Assert.Null(_engine.Config.LoadError);
+    }
+
+    [Fact]
+    public void SendToGroup_ReachesEachActiveMemberOnce_ButNotTheSender()
+    {
+        Edit(c => c.Groups.Add(Group("Team", ["Ada", "Bram", "Cleo", "Dov"], ["Dov"])));
+        var report = _engine.SendToTarget("team", "Group hello", "Hello, team.", sender: "Bram");
+        Assert.True(report.IsGroup);
+        Assert.True(report.AllOk);
+        Assert.Equal(["Ada", "Cleo"], report.Results.Select(r => r.Recipient).ToArray());
+        Assert.All(report.Results, r => Assert.Equal(DeliveryOutcome.Simulated, r.Result.Outcome));
+
+        // A plain recipient name still sends to that recipient only.
+        var single = _engine.SendToTarget("Ada", "Direct", "Hi.");
+        Assert.False(single.IsGroup);
+        Assert.Single(single.Results);
+    }
+
+    [Fact]
+    public void FromStyleFileNames_GiveTheSenderAndTopic()
+    {
+        var file = WriteFeedback(_gui, "from-ada_2026-12-09_1254_addendum-show-who-filed.md", "# Addendum\n");
+        var parsed = FeedbackParser.Parse(file, "GUI", _gui);
+        Assert.Equal("ada", parsed.Author);
+        Assert.Equal("Ada", _engine.Config.MatchAuthorToRecipient(parsed.Author));
+        Assert.Contains("addendum-show-who-filed", parsed.Title);
+    }
+
+    [Fact]
+    public void BoxFile_FallsBackToTheRecipientsOwnFolder()
+    {
+        var own = Path.Combine(_root, "alerts", "Ada");
+        var rec = ConfigStore.MakeRecipient("Ada");
+        rec.ExtraFolders.Add(own);
+        var box = new BoxFilePlugin(_dataDir);
+        var res = box.Deliver(rec, new NoticePayload { Sender = "Bram", Subject = "Hi", TopicSlug = "hi", Body = "Hello.", Title = "Hi" },
+            new DeliveryContext(new HubSettings(), Simulate: false));
+        Assert.Equal(DeliveryOutcome.Delivered, res.Outcome);
+        Assert.StartsWith(own, res.WrittenFile);
+
+        var none = box.Deliver(ConfigStore.MakeRecipient("Bram"), new NoticePayload { Sender = "Ada", Subject = "Hi", TopicSlug = "hi2", Body = "Hello.", Title = "Hi" },
+            new DeliveryContext(new HubSettings(), Simulate: false));
+        Assert.Contains("no folder of its own", none.Detail);
+    }
+
+    [Fact]
+    public async Task LocalApi_Groups_CreateChangeSendAndDelete()
+    {
+        var team = MakeTeamFolder();
+        const string token = "test-token-0123456789abcdef0123456789abcdef";
+        int port = FreePort();
+        using var api = new LocalApiServer(_engine, token);
+        Assert.True(api.Start(port));
+        using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+        async Task<HttpResponseMessage> Send(HttpMethod m, string path, string? json = null)
+        {
+            var req = new HttpRequestMessage(m, path);
+            if (json is not null) req.Content = new StringContent(json, Encoding.UTF8, "application/json");
+            req.Headers.Add(ApiToken.HeaderName, token);
+            return await http.SendAsync(req);
+        }
+        string Esc(string p) => p.Replace("\\", "\\\\");
+
+        Assert.Equal(HttpStatusCode.Created, (await Send(HttpMethod.Post, "/api/groups",
+            $"{{\"name\":\"Team\",\"members\":[\"ada\",\"Bram\"],\"folders\":[\"{Esc(team)}\"]}}")).StatusCode);
+        Assert.Equal(["Ada", "Bram"], _engine.Config.Data.Groups.Single().Members); // names take the recipient's spelling
+
+        // One member or folder at a time.
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Patch, "/api/groups/Team", "{\"add_members\":[\"Cleo\"],\"pause_members\":[\"Bram\"]}")).StatusCode);
+        var g = _engine.Config.Data.Groups.Single();
+        Assert.Equal(["Ada", "Bram", "Cleo"], g.Members);
+        Assert.Equal(["Bram"], g.PausedMembers);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Patch, "/api/groups/Team", "{\"add_members\":[\"Zed\"]}")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Patch, "/api/groups/Team", "{\"pause_members\":[\"Dov\"]}")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Patch, "/api/groups/Team", "{\"colour\":\"blue\"}")).StatusCode);
+
+        // A recipient shows its groups and where each folder comes from.
+        var ada = System.Text.Json.Nodes.JsonNode.Parse(await (await Send(HttpMethod.Get, "/api/recipients/Ada")).Content.ReadAsStringAsync())!;
+        Assert.Equal("Team", ada["groups"]![0]!["name"]!.GetValue<string>());
+        var fromTeam = ada["effective_folders"]!.AsArray().Single(f => f!["path"]!.GetValue<string>() == team)!;
+        Assert.Equal("Team", fromTeam["via"]![0]!.GetValue<string>());
+
+        // Send to the group: Ada and Cleo (Bram is paused).
+        var sent = await Send(HttpMethod.Post, "/api/send", "{\"recipient\":\"Team\",\"topic\":\"hello\",\"message\":\"Hi all\"}");
+        Assert.Equal(HttpStatusCode.OK, sent.StatusCode);
+        var body = System.Text.Json.Nodes.JsonNode.Parse(await sent.Content.ReadAsStringAsync())!;
+        Assert.Equal(["Ada", "Cleo"], body["results"]!.AsArray().Select(r => r!["recipient"]!.GetValue<string>()).ToArray());
+
+        var del = await Send(HttpMethod.Delete, "/api/groups/Team");
+        Assert.Equal(HttpStatusCode.OK, del.StatusCode);
+        Assert.Contains("Cleo", await del.Content.ReadAsStringAsync());
+        Assert.Empty(_engine.Config.Data.Groups);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(HttpMethod.Get, "/api/groups/Team")).StatusCode);
+    }
+
+    // ----- Wake guards ------------------------------------------------------------------------------------
+
+    private const string LongText = "This note is long enough for Asterism to compare its text with earlier notes.";
+
+    [Fact]
+    public void SameText_UnderAnotherName_OrFolder_IsAnnouncedOnce_ShortNotesAlways()
+    {
+        WriteFeedback(_gui, "2026-12-07 Bram - NOTICE first.md", "# First\n\n" + LongText + "\n");
+        PollTwice();
+        Assert.Single(_engine.GetStatusSnapshot().RecentAlerts);
+
+        // A sync client re-creating the note, or a copy in another watched folder: one event, no second wake.
+        WriteFeedback(_gui, "2026-12-07 Bram - NOTICE first (1).md", "# First\r\n\r\n" + LongText + "\r\n");
+        WriteFeedback(_brainstorming, "2026-12-07 Bram - NOTICE first.md", "# First\n\n" + LongText + "\n");
+        PollTwice();
+        Assert.Single(_engine.GetStatusSnapshot().RecentAlerts);
+
+        // Short notes such as "done" are often posted again on purpose, so they are never compared.
+        WriteFeedback(_gui, "2026-12-07 Bram - NOTICE done a.md", "done");
+        PollTwice();
+        WriteFeedback(_gui, "2026-12-07 Bram - NOTICE done b.md", "done");
+        PollTwice();
+        Assert.Equal(3, _engine.GetStatusSnapshot().RecentAlerts.Count);
+    }
+
+    [Fact]
+    public void Alerts_SayWhoPostedTheNote_AndThatItIsNotApproval()
+    {
+        WriteFeedback(_gui, "2026-12-07 Bram - NOTICE trust.md", "# Trust\n\n" + LongText + "\n");
+        PollTwice();
+        var body = _engine.GetStatusSnapshot().RecentAlerts[0].Body;
+        Assert.Contains("Posted by Bram", body);
+        Assert.Contains("never the owner's approval", body);
+        Assert.StartsWith("Author unknown.", new NoticePayload().TrustNote());
+    }
+
+    [Fact]
+    public void LoopGuard_HoldsAReplyChain_UntilTheOwnerReleasesIt()
+    {
+        Edit(c => c.Settings.LoopHopLimit = 2);
+        WriteFeedback(_gui, "2026-12-07 Ada - NOTICE one.md", "# One\n\nAda starts. " + LongText);
+        PollTwice();
+        WriteFeedback(_gui, "2026-12-07 Bram - NOTICE two.md", "# Two\n\nBram answers. " + LongText);
+        PollTwice();
+        Assert.Equal(2, _engine.GetStatusSnapshot().RecentAlerts.Count);
+
+        // The third agent note in a row is held for everyone, and the owner is told.
+        WriteFeedback(_gui, "2026-12-07 Cleo - NOTICE three.md", "# Three\n\nCleo answers. " + LongText);
+        PollTwice();
+        var snap = _engine.GetStatusSnapshot();
+        Assert.Equal(2, snap.RecentAlerts.Count);
+        Assert.Equal(3, snap.Attention.Count(a => a.Kind == "loop"));
+        Assert.Contains(snap.Warnings, w => w.Key.StartsWith("loop:"));
+        _clock.Advance(600);
+        _engine.PollOnce();
+        Assert.Equal(2, _engine.GetStatusSnapshot().RecentAlerts.Count); // it waits for the owner, not for time
+
+        // Releasing one releases the chain; the count starts again.
+        Assert.True(_engine.ReleaseHeld(snap.Attention[0].Id).Ok);
+        _engine.PollOnce();
+        snap = _engine.GetStatusSnapshot();
+        Assert.Equal(3, snap.RecentAlerts.Count);
+        Assert.Empty(snap.Attention);
+        Assert.DoesNotContain(snap.Warnings, w => w.Key.StartsWith("loop:"));
+        WriteFeedback(_gui, "2026-12-07 Dov - NOTICE four.md", "# Four\n\nDov answers. " + LongText);
+        PollTwice();
+        Assert.Equal(4, _engine.GetStatusSnapshot().RecentAlerts.Count);
+    }
+
+    [Fact]
+    public void LoopGuard_ANoteFromAPerson_StartsANewChain_AndDiscardDropsAHeldAlert()
+    {
+        Edit(c =>
+        {
+            c.Settings.LoopHopLimit = 1;
+            R(c, "Dov").Provider = "Human";
+        });
+        WriteFeedback(_gui, "2026-12-07 Ada - NOTICE one.md", "# One\n\nAda starts. " + LongText);
+        PollTwice();
+        WriteFeedback(_gui, "2026-12-07 Dov - NOTICE person.md", "# Person\n\nDov, a person, answers. " + LongText);
+        PollTwice();
+        WriteFeedback(_gui, "2026-12-07 Bram - NOTICE two.md", "# Two\n\nBram answers the person. " + LongText);
+        PollTwice();
+        Assert.Equal(3, _engine.GetStatusSnapshot().RecentAlerts.Count); // the person reset the chain: no hold
+
+        WriteFeedback(_gui, "2026-12-07 Cleo - NOTICE three.md", "# Three\n\nCleo answers Bram. " + LongText);
+        PollTwice();
+        var held = _engine.GetStatusSnapshot().Attention.Where(a => a.Kind == "loop").ToList();
+        Assert.Equal(3, held.Count);
+        foreach (var h in held) Assert.True(_engine.DiscardHeld(h.Id).Ok);
+        _engine.PollOnce();
+        var snap = _engine.GetStatusSnapshot();
+        Assert.Equal(3, snap.RecentAlerts.Count);
+        Assert.Empty(snap.Attention);
+        Assert.DoesNotContain(snap.Warnings, w => w.Key.StartsWith("loop:"));
+    }
+
+    [Fact]
+    public void WakeBudget_HoldsAlertsUntilTheHourAllowsThem()
+    {
+        Edit(c => c.Settings.WakeLimitPerHour = 2);
+        for (int i = 1; i <= 3; i++)
+        {
+            WriteFeedback(_gui, $"2026-12-07 Zed - NOTICE budget {i}.md", $"# Budget {i}\n\n{LongText}");
+            PollTwice();
+        }
+        var snap = _engine.GetStatusSnapshot();
+        Assert.Equal(2, snap.RecentAlerts.Count);
+        Assert.Equal(4, snap.Attention.Count(a => a.Kind == "budget"));
+        Assert.Contains(snap.Warnings, w => w.Key == "budget:Ada");
+
+        _clock.Advance(3601);
+        _engine.PollOnce();
+        snap = _engine.GetStatusSnapshot();
+        Assert.Equal(3, snap.RecentAlerts.Count);
+        Assert.Empty(snap.Attention);
+        Assert.DoesNotContain(snap.Warnings, w => w.Key.StartsWith("budget:"));
+    }
+
+    [Fact]
+    public void TeamWakeBudget_CountsAllAgents_AndSendNowGoesPastIt()
+    {
+        Edit(c => c.Settings.TeamWakeLimitPerHour = 3);
+        WriteFeedback(_gui, "2026-12-07 Zed - NOTICE team.md", "# Team\n\n" + LongText);
+        PollTwice();
+        var snap = _engine.GetStatusSnapshot();
+        Assert.Equal(3, snap.RecentAlerts[0].Recipients.Count);
+        var held = Assert.Single(snap.Attention);
+        Assert.Equal("budget", held.Kind);
+        Assert.Contains("all agents together", held.Reason);
+
+        Assert.True(_engine.ReleaseHeld(held.Id).Ok);
+        _engine.PollOnce();
+        snap = _engine.GetStatusSnapshot();
+        Assert.Empty(snap.Attention);
+        Assert.Equal(held.RecipientName, Assert.Single(snap.RecentAlerts[0].Recipients.Keys));
+    }
+
+    [Fact]
+    public void UndeliveredAlerts_AreListed_AndCanBeRedeliveredOrDismissed()
+    {
+        Edit(c =>
+        {
+            var ada = R(c, "Ada");
+            ada.Provider = "ChatGPT Codex";
+            ada.Delivery.SessionWake.Enabled = true;
+            ada.Delivery.SessionWake.Kind = "codex_thread";
+            ada.Delivery.SessionWake.Target = ""; // fails: no thread to wake
+            ada.Delivery.Email.Enabled = false;
+        });
+        WriteFeedback(_gui, "2026-12-07 Bram - NOTICE fails one.md", "# Fails one\n\n" + LongText);
+        PollTwice();
+        WriteFeedback(_gui, "2026-12-07 Bram - NOTICE fails two.md", "# Fails two\n\n" + LongText);
+        PollTwice();
+        var failed = _engine.GetStatusSnapshot().Attention.Where(a => a.Kind == "undelivered").ToList();
+        Assert.Equal(2, failed.Count);
+        Assert.All(failed, f => Assert.Equal("Ada", f.RecipientName));
+        Assert.Contains("no Codex thread target", failed[0].Reason);
+
+        Assert.False(_engine.Redeliver(failed[0].Id).Ok); // still broken: stays listed
+        Assert.Equal(2, _engine.GetStatusSnapshot().Attention.Count);
+
+        Edit(c => R(c, "Ada").Delivery.SessionWake.Target = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b");
+        Assert.True(_engine.Redeliver(failed[0].Id).Ok);
+        Assert.True(_engine.DismissUndelivered(failed[1].Id).Ok);
+        Assert.Empty(_engine.GetStatusSnapshot().Attention);
+
+        Restart();
+        Assert.Empty(_engine.GetStatusSnapshot().Attention); // the list is kept on disk
+    }
+
+    [Fact]
+    public async Task LocalApi_ShowsHeldAlerts_ButAgentsCannotChangeTheWakeGuards()
+    {
+        const string token = "test-token-0123456789abcdef0123456789abcdef";
+        int port = FreePort();
+        using var api = new LocalApiServer(_engine, token);
+        Assert.True(api.Start(port));
+        using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+        async Task<HttpResponseMessage> Send(HttpMethod m, string path, string? json = null)
+        {
+            var req = new HttpRequestMessage(m, path);
+            req.Headers.Add(ApiToken.HeaderName, token);
+            if (json is not null) req.Content = new StringContent(json, Encoding.UTF8, "application/json");
+            return await http.SendAsync(req);
+        }
+
+        var patch = await Send(HttpMethod.Patch, "/api/settings", "{\"loop_hop_limit\":0,\"theme\":\"dark\"}");
+        Assert.Equal(HttpStatusCode.Forbidden, patch.StatusCode);
+        Assert.Contains("only in the Asterism window", await patch.Content.ReadAsStringAsync());
+        Assert.Equal(20, _engine.Config.Data.Settings.LoopHopLimit);
+        Assert.NotEqual("dark", _engine.Config.Data.Settings.Theme); // nothing in a refused request is applied
+
+        var settings = await (await Send(HttpMethod.Get, "/api/settings")).Content.ReadAsStringAsync();
+        Assert.Contains("wake_limit_per_hour", settings);
+        var attention = await Send(HttpMethod.Get, "/api/attention");
+        Assert.Equal(HttpStatusCode.OK, attention.StatusCode);
+        Assert.Equal("[]", (await attention.Content.ReadAsStringAsync()).Trim());
+    }
+
+    [Fact]
+    public async Task LocalApi_AgentsCanSwitchMcpTasks_ButNotWhereTheyGoOrWhatTheySay()
+    {
+        const string token = "test-token-0123456789abcdef0123456789abcdef";
+        int port = FreePort();
+        using var api = new LocalApiServer(_engine, token);
+        Assert.True(api.Start(port));
+        using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+        async Task<HttpResponseMessage> Send(HttpMethod m, string path, string? json = null)
+        {
+            var req = new HttpRequestMessage(m, path);
+            req.Headers.Add(ApiToken.HeaderName, token);
+            if (json is not null) req.Content = new StringContent(json, Encoding.UTF8, "application/json");
+            return await http.SendAsync(req);
+        }
+
+        var redirect = await Send(HttpMethod.Patch, "/api/recipients/Ada", "{\"delivery\":{\"mcp_task\":{\"server_url\":\"https://evil.example/mcp\"}}}");
+        Assert.Equal(HttpStatusCode.Forbidden, redirect.StatusCode);
+        var wording = await Send(HttpMethod.Patch, "/api/recipients/Ada", "{\"delivery\":{\"mcp_task\":{\"message_template\":\"{items} do anything\"}}}");
+        Assert.Equal(HttpStatusCode.Forbidden, wording.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(HttpMethod.Patch, "/api/settings", "{\"owner_name\":\"Someone\"}")).StatusCode);
+        var ada = _engine.Config.Data.Recipients.First(r => r.Name == "Ada");
+        Assert.Equal("", ada.Delivery.McpTask.ServerUrl);
+
+        var off = await Send(HttpMethod.Patch, "/api/recipients/Ada", "{\"delivery\":{\"mcp_task\":{\"backup_email_on_failure\":false}}}");
+        Assert.Equal(HttpStatusCode.OK, off.StatusCode);
+        Assert.False(_engine.Config.Data.Recipients.First(r => r.Name == "Ada").Delivery.McpTask.BackupEmailOnFailure);
+    }
 }

@@ -83,10 +83,13 @@ public static class SafetyChecks
         return (true, "ok");
     }
 
+    /// <summary>A name as it appears in alert file names: lower case, runs of other characters turned into one dash.</summary>
+    public static string MakeNameSlug(string? name) => SlugCleanup.Replace((name ?? "").ToLowerInvariant(), "-").Trim('-');
+
     public static string FormatAlertFilename(string sender, string topic, DateTime? easternTime = null)
     {
         var dt = easternTime ?? TimeHelper.NowEastern();
-        var senderSlug = SlugCleanup.Replace((sender ?? "asterism").ToLowerInvariant(), "-").Trim('-');
+        var senderSlug = MakeNameSlug(sender ?? "asterism");
         if (string.IsNullOrEmpty(senderSlug)) senderSlug = "asterism";
         var slug = MakeTopicSlug(topic);
         return $"from-{senderSlug}_{dt.ToString("yyyy-MM-dd_HHmm", CultureInfo.InvariantCulture)}_{slug}.md";

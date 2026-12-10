@@ -137,12 +137,19 @@
                                                     <DockPanel>
                                                         <Button x:Name="Copy" DockPanel.Dock="Right" Style="{StaticResource BtnSm}" Content="Copy Drive link" Tag="{Binding DriveUrl}"
                                                                 Click="OnCopyDriveClick" ToolTip="{Binding DriveUrl}" Margin="10,0,0,0"/>
-                                                        <CheckBox IsChecked="{Binding IsChecked, Mode=OneTime}" Tag="{Binding Path}" Click="OnGlobalFolderClick">
-                                                            <TextBlock Text="{Binding Path}" Style="{StaticResource MonoText}" ToolTip="{Binding Path}"/>
+                                                        <Border x:Name="ViaPill" DockPanel.Dock="Right" Style="{StaticResource Pill}" Margin="10,0,0,0" Visibility="Collapsed" ToolTip="{Binding Tooltip}">
+                                                            <TextBlock Text="{Binding Via}"/>
+                                                        </Border>
+                                                        <CheckBox IsChecked="{Binding IsChecked, Mode=OneTime}" IsEnabled="{Binding CanToggle, Mode=OneTime}" Tag="{Binding Path}" Click="OnGlobalFolderClick"
+                                                                  ToolTip="{Binding Tooltip}" ToolTipService.ShowOnDisabled="True">
+                                                            <TextBlock Text="{Binding Path}" Style="{StaticResource MonoText}"/>
                                                         </CheckBox>
                                                     </DockPanel>
                                                 </Border>
                                                 <DataTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding HasVia}" Value="True">
+                                                        <Setter TargetName="ViaPill" Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
                                                     <DataTrigger Binding="{Binding HasDriveUrl}" Value="False">
                                                         <Setter TargetName="Copy" Property="Visibility" Value="Collapsed"/>
                                                     </DataTrigger>
@@ -197,6 +204,25 @@
                                     </ItemsControl>
                                     <TextBlock x:Name="TxtNoExtra" Style="{StaticResource Desc}" Visibility="Collapsed" Margin="2,0,0,0"
                                                Text="No recipient-specific folders yet. Add one to display a Primary Alert Folder on the Dashboard."/>
+
+                                    <DockPanel Margin="0,14,0,8">
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" Content="Open Groups" Click="OnOpenGroupsClick"/>
+                                        <TextBlock x:Name="TxtGroups" FontSize="11.5" Foreground="{DynamicResource Text3Brush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <ItemsControl x:Name="GroupFolderList">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Style="{StaticResource FolderItem}">
+                                                    <DockPanel>
+                                                        <Border DockPanel.Dock="Right" Style="{StaticResource Pill}" Margin="10,0,0,0">
+                                                            <TextBlock Text="{Binding Via}"/>
+                                                        </Border>
+                                                        <TextBlock Text="{Binding Path}" Style="{StaticResource MonoText}" ToolTip="{Binding Path}"/>
+                                                    </DockPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
                                 </StackPanel>
                             </Border>
 
@@ -239,6 +265,96 @@
                                     </Grid>
                                     <Border x:Name="WakeResult" Style="{StaticResource ResultOk}" Visibility="Collapsed">
                                         <TextBlock x:Name="TxtWakeResult" TextWrapping="Wrap"/>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- MCP task (not shown for Claude Code, Codex or Antigravity: Session Wake reaches them directly) -->
+                            <Border x:Name="McpCard" Style="{StaticResource EditorCard}">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,12">
+                                        <Button x:Name="BtnTestMcp" DockPanel.Dock="Right" Style="{StaticResource BtnSm}" Content="⚡ Test MCP Task" Click="OnTestMcpClick"
+                                                ToolTip="Sends one test task using the values shown here (saved or not). It carries Asterism's alert wording around a test entry."/>
+                                        <StackPanel Orientation="Horizontal">
+                                            <ToggleButton x:Name="SwMcp" Style="{StaticResource Switch}" Click="OnFieldClick"/>
+                                            <TextBlock Style="{StaticResource SectionTitle}" Text="Delivery: MCP Task" Margin="8,0"/>
+                                            <Border x:Name="PillMcp" Style="{StaticResource Pill}" Cursor="Hand" MouseLeftButtonUp="OnMcpPillClick"
+                                                    AutomationProperties.Name="MCP sign in or out"
+                                                    ToolTip="Click to sign in (the server's own sign-in page opens in your browser; Asterism keeps the sign-in encrypted for your Windows account) or, when signed in, to sign out.">
+                                                <TextBlock x:Name="TxtMcpPill" Text="Sign in"/>
+                                            </Border>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <TextBlock x:Name="TxtMcpAbout" Style="{StaticResource Desc}" Margin="0,0,0,8" TextWrapping="Wrap"
+                                               Text="For agents whose platform runs an MCP server. Asterism calls one of its tools with Asterism's own alert: which notes are waiting, where, and who posted them. No text from a note is ever sent."/>
+                                    <TextBlock x:Name="LblMcpUrl" Style="{StaticResource FieldLabel}" Text="MCP server address"/>
+                                    <TextBlock x:Name="TxtMcpBuiltIn" Style="{StaticResource Desc}" Margin="0,0,0,6" TextWrapping="Wrap" Visibility="Collapsed"/>
+                                    <DockPanel>
+                                        <TextBox x:Name="TxtMcpUrl" Style="{StaticResource MonoBox}" local:Ui.Placeholder="https://example.com/mcp" TextChanged="OnFieldChanged"/>
+                                    </DockPanel>
+                                    <Grid x:Name="McpToolGrid" Margin="0,12,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="12"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource FieldLabel}" Text="Tool to call"/>
+                                            <TextBox x:Name="TxtMcpTool" Style="{StaticResource MonoBox}" TextChanged="OnFieldChanged"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Style="{StaticResource FieldLabel}" Text="Field that gets the alert text"/>
+                                            <TextBox x:Name="TxtMcpField" Style="{StaticResource MonoBox}" TextChanged="OnFieldChanged"/>
+                                        </StackPanel>
+                                        <Button x:Name="BtnMcpTools" Grid.Column="3" VerticalAlignment="Bottom" Margin="8,0,0,0" Content="Load Tools" Click="OnMcpToolsClick"
+                                                ToolTip="Asks the server which tools it offers. Nothing is called."/>
+                                    </Grid>
+                                    <WrapPanel x:Name="McpToolList" Margin="0,8,0,0" Visibility="Collapsed"/>
+                                    <TextBlock x:Name="TxtMcpToolDesc" Style="{StaticResource Desc}" Margin="0,4,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+                                    <StackPanel x:Name="McpCustomPanel">
+                                    <DockPanel Margin="0,12,0,0">
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                            <Button Style="{StaticResource BtnSmGhost}" Content="Preview" Click="OnMcpPreviewClick" Margin="0,0,6,0"
+                                                    ToolTip="Shows the alert for a sample note, with the saved owner name and these settings."/>
+                                            <Button Style="{StaticResource BtnSmGhost}" Content="Reset to Default" Click="OnMcpResetTemplateClick"/>
+                                        </StackPanel>
+                                        <TextBlock Style="{StaticResource FieldLabel}" Text="Alert wording" VerticalAlignment="Bottom"
+                                                   ToolTip="{}{items} is replaced by the list of notes; {recipient}, {owner}, {count} and {reply_name} by their values."/>
+                                    </DockPanel>
+                                    <TextBox x:Name="TxtMcpTemplate" AcceptsReturn="True" TextWrapping="Wrap" Height="150" VerticalScrollBarVisibility="Auto"
+                                             VerticalContentAlignment="Top" TextChanged="OnFieldChanged"/>
+                                    <TextBlock Style="{StaticResource Desc}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                               Text="Must contain {items}. Also available: {recipient}, {owner} (General Settings), {count}, {reply_name}. Agents cannot change this wording or the server through the API."/>
+                                    <Grid Margin="0,12,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="12"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource FieldLabel}" Text="Kind by folder (folder = kind)"
+                                                       ToolTip="Used when a note has no Kind: line of its own. Anything else is listed as KIND: other."/>
+                                            <TextBox x:Name="TxtMcpKinds" Style="{StaticResource MonoBox}" AcceptsReturn="True" Height="70" VerticalScrollBarVisibility="Auto"
+                                                     VerticalContentAlignment="Top" TextChanged="OnFieldChanged"/>
+                                        </StackPanel>
+                                        <StackPanel x:Name="McpArgsPanel" Grid.Column="2">
+                                            <TextBlock Style="{StaticResource FieldLabel}" Text="Other tool fields (name = value)"/>
+                                            <TextBox x:Name="TxtMcpArgs" Style="{StaticResource MonoBox}" AcceptsReturn="True" Height="70" VerticalScrollBarVisibility="Auto"
+                                                     VerticalContentAlignment="Top" TextChanged="OnFieldChanged"/>
+                                        </StackPanel>
+                                    </Grid>
+                                    </StackPanel>
+                                    <CheckBox x:Name="ChkMcpNotify" Margin="0,10,0,0" Click="OnFieldClick" Visibility="Collapsed"
+                                              ToolTip="Each alert also asks the agent to text you a one-line heads-up, whatever it does with the note.">
+                                        <TextBlock x:Name="TxtMcpNotify" Text="Text me for each alert" TextWrapping="Wrap"/>
+                                    </CheckBox>
+                                    <CheckBox x:Name="ChkMcpBackup" Margin="0,10,0,0" Click="OnFieldClick"
+                                              ToolTip="Sends one email to the address in the Email card when a task definitely failed and regular email is off. Not sent when Asterism can't tell whether the task arrived.">
+                                        <TextBlock Text="Email instead if the MCP task fails" TextWrapping="Wrap"/>
+                                    </CheckBox>
+                                    <Border x:Name="McpResult" Style="{StaticResource ResultOk}" Visibility="Collapsed">
+                                        <TextBlock x:Name="TxtMcpResult" TextWrapping="Wrap"/>
                                     </Border>
                                 </StackPanel>
                             </Border>

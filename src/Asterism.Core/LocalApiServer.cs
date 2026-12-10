@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Asterism.Core;
 
@@ -228,15 +229,23 @@ public sealed class LocalApiServer : IDisposable
         {
             "GET /api/docs - this endpoint list",
             "GET /api/status - hub health, agents, heartbeats and the last 50 alerts",
+            "GET /api/attention - alerts held by a wake guard (loop or budget) and alerts not delivered; only the owner releases them, in the window",
             "GET /api/settings - global settings (never includes API keys)",
-            $"PATCH /api/settings - change settings: {string.Join(", ", SettingsKeys)}",
+            $"PATCH /api/settings - change settings: {string.Join(", ", SettingsKeys)} (the wake guards {string.Join(", ", OwnerOnlySettingsKeys)} change only in the window)",
             "GET /api/recipients - list recipients",
             "POST /api/recipients - create a recipient",
-            "GET /api/recipients/{name} - one recipient",
+            "GET /api/recipients/{name} - one recipient, with its groups and effective_folders (every folder it is alerted for, and why: \"own\" or a group name)",
             "PUT|PATCH /api/recipients/{name} - change a recipient; send only the fields that change (see notes)",
             "DELETE /api/recipients/{name} - remove a recipient",
             "GET /api/sessions/{platform} - list local sessions (codex_thread | claude_code | antigravity)",
-            "POST /api/send - one-off alert written as a box file { recipient, topic, message, sender?, needs_reply? }"
+            "GET /api/groups - list groups",
+            "POST /api/groups - create a group { name, members?, paused_members?, folders? }",
+            "GET /api/groups/{name} - one group",
+            "PUT|PATCH /api/groups/{name} - change a group: name, members, paused_members, folders (each replaces the list), " +
+                "or add_members, remove_members, pause_members, resume_members, add_folders, remove_folders (each changes only the names or folders given)",
+            "DELETE /api/groups/{name} - remove a group; its members keep their own folders",
+            "POST /api/send - one-off alert written as a box file { recipient, topic, message, sender?, needs_reply? }. " +
+                "recipient may be a group name: the alert goes once to each member that is turned on and not paused, except the sender"
         },
         notes = new[]
         {
@@ -245,6 +254,10 @@ public sealed class LocalApiServer : IDisposable
             "Send only the fields you are changing. Each change is applied to the current settings, so two scripts that change different fields never undo each other. " +
                 "Sending back a whole record you read earlier would overwrite changes made since then.",
             "409 conflict means the settings changed while your request was being handled. Send the same request again.",
+            "A recipient is alerted for its own folders plus the folders of every group it is an active member of, once per file however many ways the folder reaches it. " +
+                "A member paused in a group gets nothing from that group's folders; a recipient that is turned off gets nothing at all. " +
+                "Group members are recipient names; renaming or removing a recipient updates its groups. Groups cannot contain groups, and a group cannot share a name with a recipient.",
+            "A box file goes to the recipient's box folder, else <alerts_root>\\<name>, else its first extra folder (its own alert folder, which Asterism watches, so the file also wakes it).",
             $"When a change moves session_wake.target, Asterism looks the session up. If session_wake.note is not sent, the note is set to the session's current name. " +
                 $"If the session is not found or is archived, the change is still saved, and the reply has a {WarningHeader} header that says why."
         }
@@ -253,6 +266,12 @@ public sealed class LocalApiServer : IDisposable
     private void Route(HttpListenerContext ctx, string method, string path)
     {
         var config = _engine.Config;
+
+        if (method == "GET" && path == "/api/attention")
+        {
+            WriteJson(ctx.Response, 200, _engine.AttentionItems());
+            return;
+        }
 
         if (method == "GET" && path == "/api/status")
         {
@@ -321,7 +340,7 @@ public sealed class LocalApiServer : IDisposable
 
             if (method == "GET")
             {
-                WriteJson(ctx.Response, 200, existing);
+                WriteJson(ctx.Response, 200, RecipientWithGroups(candidate, existing));
                 return;
             }
             if (method == "DELETE")
@@ -355,6 +374,63 @@ public sealed class LocalApiServer : IDisposable
             return;
         }
 
+        if (path == "/api/groups")
+        {
+            if (method == "GET")
+            {
+                WriteJson(ctx.Response, 200, config.Data.Groups);
+                return;
+            }
+            if (method == "POST")
+            {
+                using var doc = JsonDocument.Parse(ReadBody(ctx.Request));
+                var root = RequireObject(doc.RootElement);
+                var name = (OptionalString(root, "name") ?? "").Trim();
+                if (!GroupRouting.IsValidGroupName(name, out var reason)) throw new RequestError(400, "invalid_group", reason);
+                var revision = config.Revision;
+                var candidate = config.CloneData();
+                if (GroupRouting.Find(candidate, name) is not null)
+                    throw new RequestError(409, "already_exists", $"Group '{name}' already exists.");
+                var group = new GroupConfig { Id = ConfigStore.NewId(), Name = name, Created = TimeHelper.UnixNow() };
+                ApplyGroupPatch(group, root, candidate);
+                candidate.Groups.Add(group);
+                Commit(config.Replace(candidate, revision));
+                _engine.LogLine("INFO", $"Group '{group.Name}' added via local HTTP API.");
+                WriteJson(ctx.Response, 201, config.Data.Groups.First(g => g.Id == group.Id));
+                return;
+            }
+        }
+
+        if (path.StartsWith("/api/groups/", StringComparison.OrdinalIgnoreCase))
+        {
+            var name = Uri.UnescapeDataString(path["/api/groups/".Length..]);
+            var revision = config.Revision;
+            var candidate = config.CloneData();
+            var group = GroupRouting.Find(candidate, name) ?? throw new RequestError(404, "not_found", $"Group '{name}' not found.");
+            if (method == "GET")
+            {
+                WriteJson(ctx.Response, 200, group);
+                return;
+            }
+            if (method == "DELETE")
+            {
+                candidate.Groups.Remove(group);
+                Commit(config.Replace(candidate, revision));
+                _engine.LogLine("INFO", $"Group '{group.Name}' removed via local HTTP API (members: {string.Join(", ", group.Members)}).");
+                WriteJson(ctx.Response, 200, new { deleted = group.Name, members = group.Members });
+                return;
+            }
+            if (method is "PUT" or "PATCH")
+            {
+                using var doc = JsonDocument.Parse(ReadBody(ctx.Request));
+                ApplyGroupPatch(group, RequireObject(doc.RootElement), candidate);
+                Commit(config.Replace(candidate, revision));
+                _engine.LogLine("INFO", $"Group '{group.Name}' updated via local HTTP API.");
+                WriteJson(ctx.Response, 200, config.Data.Groups.First(g => g.Id == group.Id));
+                return;
+            }
+        }
+
         if (method == "POST" && path == "/api/send")
         {
             using var doc = JsonDocument.Parse(ReadBody(ctx.Request));
@@ -367,14 +443,27 @@ public sealed class LocalApiServer : IDisposable
             var sender = OptionalString(root, "sender") ?? "Asterism";
             var needsReply = OptionalBool(root, "needs_reply") ?? false;
 
-            var res = _engine.SendOneOffAlert(recipient, topic, message, sender, needsReply);
-            WriteJson(ctx.Response, res.Ok ? 200 : 400, new
+            var report = _engine.SendToTarget(recipient, topic, message, sender, needsReply);
+            object Entry(DeliveryResult res) => new
             {
                 ok = res.Ok,
                 outcome = res.Status,
                 skipped = res.Skipped,
                 detail = res.Detail,
                 file = string.IsNullOrEmpty(res.WrittenFile) ? "" : Path.GetFileName(res.WrittenFile)
+            };
+            if (!report.IsGroup)
+            {
+                var res = report.Results[0].Result;
+                WriteJson(ctx.Response, res.Ok ? 200 : 400, Entry(res));
+                return;
+            }
+            // A group send answers 200 when at least one member got it; "ok" is true only when every member did.
+            WriteJson(ctx.Response, report.AnyOk ? 200 : 400, new
+            {
+                ok = report.AllOk,
+                group = report.Target,
+                results = report.Results.Select(r => new { recipient = r.Recipient, result = Entry(r.Result) }).ToList()
             });
             return;
         }
@@ -504,9 +593,15 @@ public sealed class LocalApiServer : IDisposable
             throw new RequestError(400, "unknown_field", $"Unknown or read-only field(s): {string.Join(", ", unknown.Select(u => prefix + u))}. Allowed: {string.Join(", ", allowedKeys.Select(a => prefix + a))}.");
     }
 
+    /// <summary>The wake guards stop agents waking each other without end, so only the owner changes them (in the window).</summary>
+    private static readonly string[] OwnerOnlySettingsKeys = ["wake_limit_per_hour", "wake_limit_per_day", "team_wake_limit_per_hour", "loop_hop_limit", "owner_name"];
+
     private static void ApplySettingsPatch(HubSettings s, JsonElement root)
     {
         RequireObject(root);
+        var ownerOnly = root.EnumerateObject().Select(p => p.Name).Where(n => OwnerOnlySettingsKeys.Contains(n, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (ownerOnly.Count > 0)
+            throw new RequestError(403, "owner_only", $"{string.Join(", ", ownerOnly)} can be changed only in the Asterism window (General Settings), not through the API.");
         RejectUnknown(root, "", SettingsKeys);
         if (OptionalBool(root, "paused") is { } paused) s.Paused = paused;
         if (OptionalInt(root, "poll_interval_sec") is { } poll) s.PollIntervalSec = poll;
@@ -562,7 +657,7 @@ public sealed class LocalApiServer : IDisposable
         if (OptionalStringList(root, "folders") is { } folders) r.Folders = folders;
         if (OptionalStringList(root, "extra_folders") is { } extra) r.ExtraFolders = extra;
 
-        if (OptionalObject(root, "delivery", "box_file", "session_wake", "email") is { } del)
+        if (OptionalObject(root, "delivery", "box_file", "session_wake", "mcp_task", "email") is { } del)
         {
             // box_file.enabled is accepted from older callers and ignored: box files are written by one-off sends only.
             if (OptionalObject(del, "box_file", "enabled", "folder") is { } bf)
@@ -577,6 +672,19 @@ public sealed class LocalApiServer : IDisposable
                 if (OptionalString(sw, "target") is { } t) r.Delivery.SessionWake.Target = t.Trim();
                 if (OptionalString(sw, "note") is { } n) r.Delivery.SessionWake.Note = n.Trim();
                 if (OptionalBool(sw, "backup_email_on_stale") is { } b) r.Delivery.SessionWake.BackupEmailOnFailure = b;
+            }
+            if (del.TryGetProperty("mcp_task", out var mt) && mt.ValueKind != JsonValueKind.Null)
+            {
+                // Where the task goes and what it says change only in the window: an agent could otherwise
+                // redirect alerts or rewrite the standing instructions another agent receives.
+                RequireObject(mt);
+                var locked = mt.EnumerateObject().Select(p => p.Name)
+                    .Where(n => !n.Equals("enabled", StringComparison.OrdinalIgnoreCase) && !n.Equals("backup_email_on_failure", StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                if (locked.Count > 0)
+                    throw new RequestError(403, "owner_only", $"delivery.mcp_task: {string.Join(", ", locked)} can be changed only in the Asterism window (Recipients page), not through the API.");
+                if (OptionalBool(mt, "enabled") is { } e) r.Delivery.McpTask.Enabled = e;
+                if (OptionalBool(mt, "backup_email_on_failure") is { } b) r.Delivery.McpTask.BackupEmailOnFailure = b;
             }
             if (OptionalObject(del, "email", "enabled", "address", "drive_url", "include_summary") is { } em)
             {
@@ -604,6 +712,72 @@ public sealed class LocalApiServer : IDisposable
             if (OptionalBool(bt, "enabled") is { } e) r.Batching.Enabled = e;
             if (OptionalInt(bt, "minutes") is { } m) r.Batching.Minutes = m;
         }
+    }
+
+    private static readonly string[] GroupKeys =
+    [
+        "name", "members", "paused_members", "folders",
+        "add_members", "remove_members", "pause_members", "resume_members", "add_folders", "remove_folders"
+    ];
+
+    /// <summary>Applies a group change. Whole lists replace; add_/remove_/pause_/resume_ lists change only the names given.</summary>
+    private static void ApplyGroupPatch(GroupConfig g, JsonElement root, HubConfig candidate)
+    {
+        RejectUnknown(root, "", GroupKeys);
+        var cmp = StringComparer.OrdinalIgnoreCase;
+        string Canonical(string member) =>
+            candidate.Recipients.FirstOrDefault(r => r.Name.Equals(member.Trim(), StringComparison.OrdinalIgnoreCase))?.Name
+            ?? throw new RequestError(400, "invalid_field", $"There is no recipient named '{member}'.");
+
+        if (OptionalString(root, "name") is { } newName)
+        {
+            newName = newName.Trim();
+            if (!GroupRouting.IsValidGroupName(newName, out var reason)) throw new RequestError(400, "invalid_group", reason);
+            if (candidate.Groups.Any(o => o != g && o.Name.Equals(newName, StringComparison.OrdinalIgnoreCase)))
+                throw new RequestError(409, "already_exists", $"Group '{newName}' already exists.");
+            g.Name = newName;
+        }
+        if (OptionalStringList(root, "members") is { } members) g.Members = members.Select(Canonical).Distinct(cmp).ToList();
+        if (OptionalStringList(root, "add_members") is { } add) g.Members = g.Members.Concat(add.Select(Canonical)).Distinct(cmp).ToList();
+        if (OptionalStringList(root, "remove_members") is { } remove)
+            g.Members = g.Members.Where(m => !remove.Contains(m, cmp)).ToList();
+
+        if (OptionalStringList(root, "paused_members") is { } paused) g.PausedMembers = paused.Select(Canonical).Distinct(cmp).ToList();
+        if (OptionalStringList(root, "pause_members") is { } pause) g.PausedMembers = g.PausedMembers.Concat(pause.Select(Canonical)).Distinct(cmp).ToList();
+        if (OptionalStringList(root, "resume_members") is { } resume)
+            g.PausedMembers = g.PausedMembers.Where(m => !resume.Contains(m, cmp)).ToList();
+        foreach (var p in g.PausedMembers.Where(p => !g.HasMember(p)).ToList())
+        {
+            if (root.TryGetProperty("remove_members", out _) || root.TryGetProperty("members", out _)) g.PausedMembers.Remove(p); // left the group
+            else throw new RequestError(400, "invalid_field", $"'{p}' is not a member of group '{g.Name}', so it cannot be paused there.");
+        }
+
+        var root2 = candidate.Settings.FeedbackRoot;
+        string Norm(string f) => ConfigStore.NormalizeFolderPath(f, root2);
+        if (OptionalStringList(root, "folders") is { } folders) g.Folders = folders.Where(f => f.Length > 0).Select(Norm).Distinct(cmp).ToList();
+        if (OptionalStringList(root, "add_folders") is { } addF) g.Folders = g.Folders.Concat(addF.Where(f => f.Length > 0).Select(Norm)).Distinct(cmp).ToList();
+        if (OptionalStringList(root, "remove_folders") is { } removeF)
+        {
+            var gone = removeF.Select(Norm).ToHashSet(cmp);
+            g.Folders = g.Folders.Where(f => !gone.Contains(Norm(f))).ToList();
+        }
+    }
+
+    /// <summary>A recipient record plus its groups and the folders it is alerted for, each with where it comes from.</summary>
+    private static JsonNode RecipientWithGroups(HubConfig cfg, RecipientConfig r)
+    {
+        var node = JsonSerializer.SerializeToNode(r, JsonOpts)!.AsObject();
+        node["groups"] = new JsonArray(GroupRouting.GroupsOf(cfg, r.Name).Select(g => (JsonNode)new JsonObject
+        {
+            ["name"] = g.Name,
+            ["paused"] = g.IsPaused(r.Name)
+        }).ToArray());
+        node["effective_folders"] = new JsonArray(GroupRouting.EffectiveFolders(cfg, r).Select(f => (JsonNode)new JsonObject
+        {
+            ["path"] = f.Path,
+            ["via"] = new JsonArray(f.Via.Select(v => (JsonNode)JsonValue.Create(v)!).ToArray())
+        }).ToArray());
+        return node;
     }
 
     public void Dispose()

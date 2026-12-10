@@ -65,13 +65,13 @@ public static class Platforms
         },
         new()
         {
-            Name = "Other", Label = "Other", Kind = "email_only", Icon = "other-ai.png",
-            Color = Rgb(0xA8, 0x55, 0xF7), Background = Argb(0x24, 0xA8, 0x55, 0xF7), Border = Argb(0x66, 0xA8, 0x55, 0xF7)
+            Name = "Fo", Label = "Fo", Kind = "email_only", Icon = "other-ai.png",
+            Color = Rgb(0x14, 0xB8, 0xA6), Background = Argb(0x24, 0x14, 0xB8, 0xA6), Border = Argb(0x61, 0x14, 0xB8, 0xA6)
         },
         new()
         {
-            Name = "Cloud / Email only", Label = "Cloud / Email only", Kind = "email_only", Icon = "cloud-email.png",
-            Color = Rgb(0x94, 0xA3, 0xB8), Background = Argb(0x29, 0x64, 0x74, 0x8B), Border = Argb(0x61, 0x64, 0x74, 0x8B)
+            Name = "Other", Label = "Other", Kind = "email_only", Icon = "other-ai.png",
+            Color = Rgb(0xA8, 0x55, 0xF7), Background = Argb(0x24, 0xA8, 0x55, 0xF7), Border = Argb(0x66, 0xA8, 0x55, 0xF7)
         },
         new()
         {
@@ -80,7 +80,9 @@ public static class Platforms
         }
     ];
 
-    public static PlatformInfo Other => All[5];
+    private static PlatformInfo Named(string name) => All.First(p => p.Name == name);
+
+    public static PlatformInfo Other => Named("Other");
 
     /// <summary>The preset whose stored name matches the provider text, or null for a custom provider.</summary>
     public static PlatformInfo? Preset(string? provider)
@@ -92,9 +94,11 @@ public static class Platforms
         // Short names written by version 1.0.
         return p.ToLowerInvariant() switch
         {
-            "antigravity" or "gemini" => All[2],
-            "chatgpt" or "codex" => All[1],
-            "cloud" or "email" or "email only" => All[6],
+            "antigravity" or "gemini" => Named("Antigravity (Gemini)"),
+            "chatgpt" or "codex" => Named("ChatGPT Codex"),
+            // The "Cloud / Email only" card was removed: those recipients show as Other.
+            "cloud" or "email" or "email only" or "cloud / email only" => Other,
+            "wajo" or "fo (wajo)" => Named("Fo"),
             _ => null
         };
     }

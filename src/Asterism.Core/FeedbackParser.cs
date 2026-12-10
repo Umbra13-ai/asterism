@@ -47,6 +47,8 @@ public sealed class FeedbackNotice
 public static class FeedbackParser
 {
     private static readonly Regex DatePrefix = new(@"^(\d{4}-\d{2}-\d{2})\s+(.*)$", RegexOptions.Compiled);
+    /// <summary>Asterism's own alert file names, which agents copy: from-&lt;sender&gt;_&lt;yyyy-MM-dd&gt;[_&lt;HHmm&gt;]_&lt;topic&gt;.</summary>
+    private static readonly Regex FromPrefix = new(@"^from-([^_]+?)_(?:\d{4}-\d{2}-\d{2}(?:_\d{3,4})?_?)?(.*)$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex StatusLine = new(@"^status\s*:\s*(.+)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex FromLine = new(@"^(?:\*\*)?from(?:\*\*)?\s*:\s*(.+)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex ReLine = new(@"^re\s*:\s*(.+)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -127,6 +129,12 @@ public static class FeedbackParser
     private static (string Author, string Title) SplitAuthorAndTitle(string stem)
     {
         var rest = stem.Trim();
+        var from = FromPrefix.Match(rest);
+        if (from.Success)
+        {
+            var topic = from.Groups[2].Value.Trim();
+            return (from.Groups[1].Value.Trim(), topic.Length > 0 ? topic : rest);
+        }
         var m = DatePrefix.Match(rest);
         if (m.Success) rest = m.Groups[2].Value.Trim();
         var idx = rest.IndexOf(" - ", StringComparison.Ordinal);

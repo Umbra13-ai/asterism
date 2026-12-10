@@ -84,6 +84,12 @@ public sealed class FolderVm
     public int Index { get; init; }
     public bool HasDriveUrl => DriveUrl.Length > 0;
     public bool NoDriveUrl => DriveUrl.Length == 0;
+    /// <summary>"via Group" when a group sends this folder's alerts to the recipient, "" otherwise.</summary>
+    public string Via { get; init; } = "";
+    public bool HasVia => Via.Length > 0;
+    /// <summary>The recipient follows the folder itself, so its tick can be changed here (a group-only folder changes on the Groups page).</summary>
+    public bool CanToggle { get; init; } = true;
+    public string Tooltip { get; init; } = "";
 }
 
 /// <summary>One session in the session picker drawer.</summary>

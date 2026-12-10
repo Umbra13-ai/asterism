@@ -1,3 +1,5 @@
+using System.IO;
+using System.Net.Http;
 using System.Globalization;
 using System.Text.Json;
 using System.Windows;
@@ -60,7 +62,7 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
             var avatar = new PlatformAvatar { Provider = p.Name, Size = 28 };
             var text = new StackPanel { Margin = new Thickness(9, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
             text.Children.Add(new TextBlock { Text = p.Label, FontSize = 12, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-            var cap = new TextBlock { Text = p.SessionCapable ? "Session + Email" : "Email only", FontSize = 10.5 };
+            var cap = new TextBlock { Text = p.SessionCapable ? "Session + Email" : McpPlatforms.For(p.Name) is not null ? "MCP + Email" : "Email only", FontSize = 10.5 };
             cap.SetResourceReference(TextBlock.ForegroundProperty, "Text3Brush");
             text.Children.Add(cap);
             // A Grid (not a StackPanel) so a long name gets the card's width and trims with an ellipsis.
@@ -227,20 +229,30 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
             foreach (var (name, rb) in _platformCards) rb.IsChecked = name == card.Name;
             TxtCustomProvider.Text = preset is null ? r.Provider : "";
 
-            var settings = Config.Data.Settings;
-            GlobalList.ItemsSource = settings.WatchFolders.Select(w => new FolderVm
-            {
-                Path = w.Path,
-                DriveUrl = w.DriveUrl,
-                IsChecked = r.Folders.Any(f => f.Equals(w.Path, StringComparison.OrdinalIgnoreCase))
-            }).ToList();
-            TxtNoGlobal.Visibility = settings.WatchFolders.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             FillExtraFolders();
+            FillGroupFolders();
 
             SwWake.IsChecked = r.Delivery.SessionWake.Enabled;
             TxtWakeTarget.Text = r.Delivery.SessionWake.Target;
             TxtWakeNote.Text = r.Delivery.SessionWake.Note;
             ChkBackup.IsChecked = r.Delivery.SessionWake.BackupEmailOnFailure;
+
+            var m = r.Delivery.McpTask;
+            SwMcp.IsChecked = m.Enabled;
+            TxtMcpUrl.Text = m.ServerUrl;
+            TxtMcpTool.Text = m.Tool;
+            TxtMcpField.Text = m.MessageField;
+            TxtMcpTemplate.Text = m.MessageTemplate;
+            TxtMcpKinds.Text = string.Join(Environment.NewLine, m.KindsByFolder.Select(kv => $"{kv.Key} = {kv.Value}"));
+            TxtMcpArgs.Text = string.Join(Environment.NewLine, m.ExtraArgs.Select(kv => $"{kv.Key} = {kv.Value}"));
+            ChkMcpBackup.IsChecked = m.BackupEmailOnFailure;
+            ChkMcpNotify.IsChecked = m.NotifyOwner;
+            UpdateMcpPill();
+            UpdateMcpConv();
+            McpToolList.Children.Clear();
+            McpToolList.Visibility = Visibility.Collapsed;
+            TxtMcpToolDesc.Visibility = Visibility.Collapsed;
+            McpResult.Visibility = Visibility.Collapsed;
 
             SwEmail.IsChecked = r.Delivery.Email.Enabled;
             TxtEmail.Text = r.Delivery.Email.Address;
@@ -279,6 +291,62 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         TxtNoExtra.Visibility = extras.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    /// <summary>
+    /// The groups this recipient is in and the folders they add, labelled "via Group", so anyone can see why it got an
+    /// alert. Group membership is edited on the Groups page and saved there, so this shows the saved recipient.
+    /// </summary>
+    private void FillGroupFolders()
+    {
+        if (_base is null || _draft is null) return;
+        var cfg = Config.Data;
+        var root = cfg.Settings.FeedbackRoot;
+        var groups = GroupRouting.GroupsOf(cfg, _base.Name).ToList();
+        TxtGroups.Text = groups.Count == 0
+            ? "Groups: none. A group shares its folders with all its members."
+            : "Groups: " + string.Join(", ", groups.Select(g => g.IsPaused(_base.Name) ? $"{g.Name} (paused here)" : g.Name)) + ".";
+        var saved = cfg.Recipients.FirstOrDefault(r => r.Id == _base.Id) ?? _base;
+        var viaGroups = GroupRouting.EffectiveFolders(cfg, saved).Where(f => f.Groups.Any()).ToList();
+        string? GroupsFor(string path)
+        {
+            var norm = ConfigStore.NormalizeFolderPath(path, root);
+            var hit = viaGroups.FirstOrDefault(f => f.Path.Equals(norm, StringComparison.OrdinalIgnoreCase));
+            return hit is null ? null : string.Join(", ", hit.Groups);
+        }
+
+        // A global folder is ticked when its alerts reach the recipient, whether it follows the folder itself or through a group.
+        var globals = cfg.Settings.WatchFolders.Select(w =>
+        {
+            bool own = _draft.Folders.Any(f => f.Equals(w.Path, StringComparison.OrdinalIgnoreCase));
+            var groupNames = GroupsFor(w.Path);
+            return new FolderVm
+            {
+                Path = w.Path,
+                DriveUrl = w.DriveUrl,
+                IsChecked = own || groupNames is not null,
+                CanToggle = own || groupNames is null,
+                Via = groupNames is null ? "" : "via " + groupNames,
+                Tooltip = groupNames is null ? w.Path
+                    : own ? $"{w.Path}\nFollowed here and through the group {groupNames}. Unticking leaves the group's alerts on."
+                    : $"{w.Path}\nAlerts come through the group {groupNames}. Change it on the Groups page."
+            };
+        }).ToList();
+        GlobalList.ItemsSource = globals;
+        TxtNoGlobal.Visibility = globals.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        // Group folders that aren't global folders are listed under the groups line.
+        var shown = globals.Select(g => ConfigStore.NormalizeFolderPath(g.Path, root)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var fromGroups = viaGroups.Where(f => !shown.Contains(f.Path)).Select(f => new
+        {
+            f.Path,
+            Via = "via " + string.Join(", ", f.Groups) + (f.IsOwn ? " · also own" : "")
+        }).ToList();
+        if (fromGroups.Count > 0) TxtGroups.Text += " Other folders from groups:";
+        GroupFolderList.ItemsSource = fromGroups;
+        GroupFolderList.Visibility = fromGroups.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnOpenGroupsClick(object sender, RoutedEventArgs e) => _shell.Navigate("groups");
+
     /// <summary>Copies the text fields and check boxes into the draft.</summary>
     private void ReadForm()
     {
@@ -296,6 +364,19 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         r.Delivery.SessionWake.Target = TxtWakeTarget.Text.Trim();
         r.Delivery.SessionWake.Note = TxtWakeNote.Text.Trim();
         r.Delivery.SessionWake.BackupEmailOnFailure = ChkBackup.IsChecked == true;
+
+        var m = r.Delivery.McpTask;
+        m.Enabled = SwMcp.IsChecked == true;
+        m.ServerUrl = TxtMcpUrl.Text.Trim();
+        m.Tool = TxtMcpTool.Text.Trim();
+        m.MessageField = TxtMcpField.Text.Trim();
+        m.MessageTemplate = TxtMcpTemplate.Text.Replace("\r\n", "\n");
+        m.KindsByFolder = PairLines(TxtMcpKinds.Text, StringComparer.OrdinalIgnoreCase);
+        m.ExtraArgs = PairLines(TxtMcpArgs.Text, StringComparer.Ordinal);
+        m.BackupEmailOnFailure = ChkMcpBackup.IsChecked == true;
+        m.NotifyOwner = ChkMcpNotify.IsChecked == true;
+        UpdateMcpPill();
+        UpdateMcpConv();
 
         r.Delivery.Email.Enabled = SwEmail.IsChecked == true;
         r.Delivery.Email.Address = TxtEmail.Text.Trim();
@@ -334,6 +415,9 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         if (_loading || _draft is null || sender is not System.Windows.Controls.RadioButton { Tag: string name }) return;
         if (name != Platforms.Other.Name) TxtCustomProvider.Text = "";
         ReadForm();
+        var builtIn = McpPlatforms.For(_draft.Provider);
+        if (builtIn is not null)
+            _shell.ShowToast($"{_draft.Name}: alerts can go straight to {builtIn.Label}. Sign in on the MCP Task card; email stays on until the test works.");
         if (!Platforms.SupportsSession(_draft.Provider))
         {
             // Email-only platform: the session wake no longer applies and email becomes the delivery method.
@@ -343,7 +427,8 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
             SwWake.IsChecked = false;
             SwEmail.IsChecked = true;
             _loading = false;
-            _shell.ShowToast($"{_draft.Name}: {Platforms.ForDisplay(_draft.Provider).Label} is email-only, so email delivery is turned on");
+            if (builtIn is null)
+                _shell.ShowToast($"{_draft.Name}: {Platforms.ForDisplay(_draft.Provider).Label} is email-only, so email delivery is turned on");
         }
         AfterChange();
     }
@@ -355,6 +440,7 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         var r = _draft;
         bool session = Platforms.SupportsSession(r.Provider);
         SessionCard.Visibility = session ? Visibility.Visible : Visibility.Collapsed;
+        McpCard.Visibility = session ? Visibility.Collapsed : Visibility.Visible;
         CustomPanel.Visibility = Platforms.Preset(r.Provider) is { } p && p != Platforms.Other ? Visibility.Collapsed : Visibility.Visible;
         TxtEmailWarn.Visibility = r.Delivery.Email.Enabled && r.Delivery.Email.Address.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
 
@@ -383,7 +469,7 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         TxtHeaderName.Text = r.Name.Length > 0 ? r.Name : "(no name)";
         bool session = Platforms.SupportsSession(r.Provider);
         var providerText = string.IsNullOrWhiteSpace(r.Provider) ? Platforms.ForDisplay(r.Provider).Name : r.Provider;
-        TxtHeaderSub.Text = $"{providerText} · {(session ? "Supports local session wake & email" : "Email-only provider (session wake hidden)")}";
+        TxtHeaderSub.Text = $"{providerText} · {(session ? "Supports local session wake & email" : McpPlatforms.For(r.Provider) is not null ? "Supports MCP tasks & email" : "Email-only provider (session wake hidden)")}";
         _loading = true;
         SwEnabled.IsChecked = r.Enabled;
         _loading = false;
@@ -537,6 +623,7 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         _draft.Folders.RemoveAll(f => f.Equals(path, StringComparison.OrdinalIgnoreCase));
         if (cb.IsChecked == true) _draft.Folders.Add(path);
         AfterChange();
+        FillGroupFolders(); // a folder a group still sends stays ticked, marked via the group
     }
 
     private void OnAddExtraClick(object sender, RoutedEventArgs e)
@@ -659,6 +746,208 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         finally
         {
             BtnTestEmail.IsEnabled = true;
+            _shell.RefreshNow();
+        }
+    }
+
+    // ----- MCP task -----------------------------------------------------------------------------
+
+    /// <summary>"name = value" lines into a dictionary; lines without "=" are ignored, the first "=" splits.</summary>
+    private static Dictionary<string, string> PairLines(string text, StringComparer comparer)
+    {
+        var d = new Dictionary<string, string>(comparer);
+        foreach (var line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            int eq = line.IndexOf('=');
+            if (eq <= 0) continue;
+            var k = line[..eq].Trim();
+            if (k.Length > 0) d[k] = line[(eq + 1)..].Trim();
+        }
+        return d;
+    }
+
+    private void UpdateMcpPill()
+    {
+        var url = McpUrl();
+        bool signedIn = url.Length > 0 && _shell.Engine.McpPlugin.SignedIn(url);
+        if (_mcpBusy) return;
+        // The badge names the action a click takes: "Sign out" while signed in, "Sign in" while signed out.
+        TxtMcpPill.Text = url.Length == 0 ? "No server" : signedIn ? "Sign out" : "Sign in";
+        PillMcp.ToolTip = url.Length == 0 ? "Enter the MCP server address first."
+            : signedIn ? "Signed in. Click to sign out (Asterism forgets the saved sign-in)."
+            : "Signed out. Click to sign in: the server's own sign-in page opens in your browser, and Asterism keeps the sign-in encrypted for your Windows account.";
+    }
+
+    /// <summary>The MCP server in use: the platform's built-in one, else the address typed in.</summary>
+    private string McpUrl() => McpPlatforms.For(_draft?.Provider)?.ServerUrl ?? TxtMcpUrl.Text.Trim();
+
+    /// <summary>
+    /// For a platform whose MCP server is built in, hides the server, tool and field settings (only the sign-in is
+    /// left), and shows the conversation choice when its tool has one.
+    /// </summary>
+    private void UpdateMcpConv()
+    {
+        var builtIn = McpPlatforms.For(_draft?.Provider);
+        var custom = builtIn is null ? Visibility.Visible : Visibility.Collapsed;
+        LblMcpUrl.Visibility = custom;
+        TxtMcpUrl.Visibility = custom;
+        McpToolGrid.Visibility = custom;
+        McpArgsPanel.Visibility = custom;
+        McpCustomPanel.Visibility = custom;
+        TxtMcpAbout.Visibility = custom; // wording, kinds and tool fields: built in for such a platform
+        if (builtIn is not null)
+        {
+            McpToolList.Visibility = Visibility.Collapsed;
+            TxtMcpToolDesc.Visibility = Visibility.Collapsed;
+        }
+        TxtMcpBuiltIn.Visibility = builtIn is null ? Visibility.Collapsed : Visibility.Visible;
+        ChkMcpNotify.Visibility = builtIn?.NotifyText is null ? Visibility.Collapsed : Visibility.Visible;
+        if (builtIn is not null) TxtMcpNotify.Text = $"Have {builtIn.Label} text me (iMessage) each time an Asterism alert arrives";
+        TxtMcpBuiltIn.Text = builtIn is null ? "" : $"Alerts go straight to {builtIn.Label}. Click Sign in above to sign in with the {builtIn.Label} account (it then reads Sign out); Asterism keeps the sign-in encrypted.";
+    }
+
+    private bool McpUrlUsable(out string url)
+    {
+        url = McpUrl();
+        if (ConfigStore.McpServerUrlOk(url, out var why)) return true;
+        ShowResult(McpResult, TxtMcpResult, false, $"✕ {why}");
+        return false;
+    }
+
+    private bool _mcpBusy;
+
+    /// <summary>The sign-in pill is the button: it signs in when signed out and signs out when signed in.</summary>
+    private void OnMcpPillClick(object sender, MouseButtonEventArgs e)
+    {
+        if (!_mcpBusy) OnMcpSignInClick(sender, e);
+    }
+
+    private async void OnMcpSignInClick(object sender, RoutedEventArgs e)
+    {
+        var current = McpUrl();
+        if (current.Length > 0 && _shell.Engine.McpPlugin.SignedIn(current))
+        {
+            OnMcpSignOutClick(sender, e);
+            return;
+        }
+        if (!McpUrlUsable(out var url)) return;
+        ShowResult(McpResult, TxtMcpResult, true, "Opening the server's sign-in page in your browser… finish signing in there (up to five minutes).");
+        _mcpBusy = true;
+        TxtMcpPill.Text = "Signing in…";
+        try
+        {
+            await Task.Run(() => _shell.Engine.McpSignInAsync(url, OpenBrowser, CancellationToken.None));
+            UpdateMcpPill();
+            if (McpPlatforms.For(_draft?.Provider) is not null)
+                ShowResult(McpResult, TxtMcpResult, true, "✓ Signed in. Use Test MCP Task to check it works.");
+            else
+                await LoadToolsAsync(url, afterSignIn: true);
+            return;
+        }
+        catch (Exception ex) when (ex is McpException or HttpRequestException or IOException or System.Net.Sockets.SocketException)
+        {
+            ShowResult(McpResult, TxtMcpResult, false, $"✕ Sign-in failed: {ex.Message}");
+        }
+        finally
+        {
+            _mcpBusy = false;
+            UpdateMcpPill();
+        }
+    }
+
+    private static void OpenBrowser(string url) =>
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+
+    private void OnMcpSignOutClick(object sender, RoutedEventArgs e)
+    {
+        var url = McpUrl();
+        if (url.Length == 0) return;
+        _shell.Engine.McpSignOut(url);
+        UpdateMcpPill();
+        ShowResult(McpResult, TxtMcpResult, true, "Signed out. Asterism no longer holds a sign-in for this server.");
+    }
+
+    private async void OnMcpToolsClick(object sender, RoutedEventArgs e)
+    {
+        if (!McpUrlUsable(out var url)) return;
+        await LoadToolsAsync(url, afterSignIn: false);
+    }
+
+    private async Task LoadToolsAsync(string url, bool afterSignIn)
+    {
+        BtnMcpTools.IsEnabled = false;
+        ShowResult(McpResult, TxtMcpResult, true, "Asking the server for its tools…");
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var tools = await Task.Run(() => _shell.Engine.McpListToolsAsync(url, cts.Token));
+            McpToolList.Children.Clear();
+            foreach (var t in tools.Where(t => t.Name.Length > 0).OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                var b = new Button { Content = t.Name, Style = (Style)FindResource("BtnSmGhost"), Margin = new Thickness(0, 0, 6, 6), ToolTip = t.Description.Length > 0 ? t.Description : null };
+                b.Click += (_, _) => PickTool(t);
+                McpToolList.Children.Add(b);
+            }
+            McpToolList.Visibility = tools.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            var lead = afterSignIn ? "✓ Signed in. " : "✓ ";
+            ShowResult(McpResult, TxtMcpResult, true, tools.Count == 0 ? lead + "The server lists no tools." : $"{lead}{tools.Count} tool(s). Pick the one that hands the agent a task; point at a name to read its description. Then Test MCP Task.");
+        }
+        catch (Exception ex) when (ex is McpException or HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            ShowResult(McpResult, TxtMcpResult, false, $"{(afterSignIn ? "Signed in, but " : "✕ ")}could not list tools: {(ex is OperationCanceledException ? "the server did not answer in time" : ex.Message)}");
+        }
+        finally
+        {
+            BtnMcpTools.IsEnabled = true;
+            UpdateMcpPill();
+        }
+    }
+
+    private void PickTool(McpToolInfo t)
+    {
+        TxtMcpTool.Text = t.Name;
+        // The likeliest text field: the only one, else the only required one, else a common name.
+        var field = t.StringFields.Count == 1 ? t.StringFields[0]
+            : t.StringFields.Intersect(t.Required).Count() == 1 ? t.StringFields.Intersect(t.Required).First()
+            : t.StringFields.FirstOrDefault(f => f is "message" or "task" or "prompt" or "text" or "content" or "instructions");
+        if (field is not null) TxtMcpField.Text = field;
+        TxtMcpToolDesc.Text = $"{t.Name}: {(t.Description.Length > 0 ? t.Description : "(no description)")}" +
+                              (t.StringFields.Count > 0 ? $"  Text fields: {string.Join(", ", t.StringFields)}." : "");
+        TxtMcpToolDesc.Visibility = Visibility.Visible;
+    }
+
+    private void OnMcpResetTemplateClick(object sender, RoutedEventArgs e) => TxtMcpTemplate.Text = McpAlertText.DefaultTemplate;
+
+    private void OnMcpPreviewClick(object sender, RoutedEventArgs e)
+    {
+        var target = TestTarget();
+        if (target is null) return;
+        ShowResult(McpResult, TxtMcpResult, true, _shell.Engine.PreviewMcp(target));
+    }
+
+    private async void OnTestMcpClick(object sender, RoutedEventArgs e)
+    {
+        var target = TestTarget();
+        if (target is null) return;
+        var eff = McpPlatforms.Effective(target);
+        if (ConfigStore.McpTaskProblem(new McpTaskConfig
+            {
+                Enabled = true, ServerUrl = eff.ServerUrl, Tool = eff.Tool, MessageField = eff.MessageField, MessageTemplate = eff.MessageTemplate
+            }) is { } problem)
+        {
+            ShowResult(McpResult, TxtMcpResult, false, $"✕ {problem}");
+            return;
+        }
+        ShowResult(McpResult, TxtMcpResult, true, "Sending test task…");
+        BtnTestMcp.IsEnabled = false;
+        try
+        {
+            var res = await Task.Run(() => _shell.Engine.TestMcp(target));
+            ShowResult(McpResult, TxtMcpResult, res.Ok, $"{(res.Ok ? "✓" : "✕")} {res.Status}: {res.Detail}");
+        }
+        finally
+        {
+            BtnTestMcp.IsEnabled = true;
             _shell.RefreshNow();
         }
     }

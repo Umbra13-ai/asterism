@@ -103,8 +103,8 @@ public static class Program
 
         if (pos.Count < 2 || (filePath is null && pos.Count < 3))
         {
-            Console.WriteLine("Usage: Asterism.exe send <Recipient> <topic> <message> [--from Sender] [--reply]");
-            Console.WriteLine("       Asterism.exe send <Recipient> <topic> --file <path> [--from Sender] [--reply]");
+            Console.WriteLine("Usage: Asterism.exe send <Recipient or Group> <topic> <message> [--from Sender] [--reply]");
+            Console.WriteLine("       Asterism.exe send <Recipient or Group> <topic> --file <path> [--from Sender] [--reply]");
             return 1;
         }
 
@@ -128,18 +128,22 @@ public static class Program
             return 1;
         }
         var config = ConfigStore.OpenReadOnly(dataDir);
-        var res = OneOffSender.Send(config, new BoxFilePlugin(dataDir), new HubLog(dataDir), recipient, topic, message, sender, needsReply);
-        switch (res.Outcome)
+        var report = OneOffSender.SendToTarget(config, new BoxFilePlugin(dataDir), new HubLog(dataDir), recipient, topic, message, sender, needsReply);
+        foreach (var (name, res) in report.Results)
         {
-            case DeliveryOutcome.Delivered:
-                Console.WriteLine($"SENT to {recipient}: {res.Detail}");
-                return 0;
-            case DeliveryOutcome.Skipped:
-                Console.WriteLine($"SKIPPED ({res.Detail})");
-                return 0; // unchanged exit code, so existing scripts keep working
-            default:
-                Console.WriteLine($"NOT SENT: {res.Detail}");
-                return 1;
+            switch (res.Outcome)
+            {
+                case DeliveryOutcome.Delivered:
+                    Console.WriteLine($"SENT to {name}: {res.Detail}");
+                    break;
+                case DeliveryOutcome.Skipped:
+                    Console.WriteLine($"SKIPPED {(report.IsGroup ? name + " " : "")}({res.Detail})");
+                    break;
+                default:
+                    Console.WriteLine($"NOT SENT{(report.IsGroup ? " to " + name : "")}: {res.Detail}");
+                    break;
+            }
         }
+        return report.AllOk ? 0 : 1; // a skip counts as done, so existing scripts keep working
     }
 }

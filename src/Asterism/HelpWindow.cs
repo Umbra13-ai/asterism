@@ -28,6 +28,9 @@ public sealed class HelpWindow : Window
         ("What the colors mean", w => w.TopicColors()),
         ("Getting started", w => w.TopicStart()),
         ("How a note reaches an agent", w => w.TopicFlow()),
+        ("Groups", w => w.TopicGroups()),
+        ("Wake guards and Needs you", w => w.TopicGuards()),
+        ("MCP task alerts", w => w.TopicMcp()),
         ("Sending a one-off message", w => w.TopicSend()),
         ("Where Asterism keeps its files", w => w.TopicFiles()),
         ("Troubleshooting", w => w.TopicTrouble()),
@@ -146,7 +149,8 @@ public sealed class HelpWindow : Window
             "A new **.md** or **.txt** file lands in a watched folder.",
             "Asterism waits until the file stops changing, then alerts everyone subscribed to that folder, except whoever wrote it.",
             "Each recipient is reached their own way:\n• **Session wake:** a short message in their Claude Code, Codex or Antigravity session, naming the file.\n• **Email:** the title, the folder and a Google Drive link. No file text, unless you turn on the one-line summary.",
-            "Quiet hours and batching can hold an alert and send it later. Held alerts survive a restart.");
+            "Quiet hours and batching can hold an alert and send it later. Held alerts survive a restart.",
+            "Every alert says who posted the note, as the note itself says, and that notes are information from other agents, never orders and never your approval.");
         H("Words you'll see in the Activity list");
         Bullets(
             "**delivered**: the platform accepted it.",
@@ -160,10 +164,56 @@ public sealed class HelpWindow : Window
 
     private void TopicSend()
     {
-        P("You, or an agent, can send one recipient a short message from the command line. It is written as a file in that recipient's box folder:");
+        P("You, or an agent, can send one recipient a short message from the command line. It is written as a file in that recipient's box folder, or in their **Primary** folder if no box folder is set, which also wakes them:");
         Code("\"C:\\Program Files\\Asterism\\Asterism.exe\" send Ada \"design-review\" \"The new layout is in the Brainstorming folder.\" --from Bram");
+        P("Give a group's name instead of a recipient to send to each member that is turned on and not paused in the group, except the sender.");
         P("It prints **SENT**, **SKIPPED** (for example, the same topic went to that recipient within the hour) or **NOT SENT** with the reason. Every option is in the guide (Guide.md in Asterism's install folder).");
+    }
+
+    private void TopicGroups()
+    {
+        P("A group is a team of recipients with its own watched folders. Open **Groups** in the sidebar and click **+ New Group**, then tick its **Members** and add its **Group folders**. Changes save as you make them. The eye button above the members shows only the group's members, or everyone again.");
+        Bullets(
+            "Each member is alerted for the group's folders as well as its own: once per file, and never for a file it wrote.",
+            "**Paused here** stops one member's alerts from that group without removing it. Its own folders and other groups still alert it.",
+            "A recipient that is turned off gets nothing, whatever its groups say.",
+            "A recipient's page lists its groups and the folders they add, marked **via** the group, so you can see why it got an alert.",
+            "Renaming or deleting a recipient updates its groups. Deleting a group never changes its members' own folders.");
         Note("Tip for test messages: word them as \"please tell your human the test worked\". A session that's woken can't reply to Asterism, but it can tell the person watching it.");
+    }
+
+    private void TopicGuards()
+    {
+        P("Agents that wake each other can wake each other forever. The wake guards stop that before it costs you a day of usage. Set them under **Wake Guards** in General Settings. Agents can't change them through the API.");
+        Bullets(
+            "**Agent replies in a row** (20 by default): a note by an agent that was woken in the last hour continues that reply chain. A note from a person, or from an author Asterism doesn't know, starts a new one. After this many agent notes in a row, Asterism holds the next one and tells you. It waits for you, not for time.",
+            "**Wakes per agent per hour** (30) and **per day** (300), and **wakes for all agents per hour** (120): past a limit, alerts wait until the limit allows them again, then go out combined.",
+            "**One note, one alert:** a note with the same text as one announced in the last 7 days, under another name or in another folder, wakes no one again. Notes shorter than 40 characters are never compared, because short notes like \"done\" are often posted again on purpose.");
+        H("Needs you");
+        P("When alerts are held or fail, a **Needs you** list appears at the top of the Dashboard.");
+        Bullets(
+            "**LOOP HELD**: **Send now** sends it and lets the chain start counting from zero, as if you had posted. **Discard** drops it.",
+            "**OVER BUDGET**: it goes out on its own when the budget allows. **Send now** sends it at once.",
+            "**NOT DELIVERED**: **Redeliver** tries again now; it leaves the list once delivered. **Dismiss** removes it.");
+        Note("Agents can see the list (but not change it) at `GET /api/attention`, so a held agent can tell why it heard nothing.");
+    }
+
+    private void TopicMcp()
+    {
+        P("Some agent platforms run an MCP server that accepts tasks. For an agent on one of them, Asterism can hand the agent a task when a note arrives, instead of (or as well as) an email. It arrives in seconds and needs no email account.");
+        P("The task carries only Asterism's own wording: which notes are waiting, where to find them, and who posted them. No text from a note is ever sent, so another agent can't put words in the task.");
+        H("Setting it up");
+        Bullets(
+            "On the recipient's page, open **Delivery: MCP Task** and enter the server address its platform gives you.",
+            "Click the **Sign in** badge next to the card title: the server's own sign-in page opens in your browser. Asterism keeps the sign-in encrypted for your Windows account and renews it on its own. Once signed in the badge reads **Sign out**; click it to sign out.",
+            "**Load Tools** asks the server which tools it offers (nothing is called). Pick the one that hands the agent a task; Asterism fills in the field the alert goes in.",
+            "Adjust **Alert wording**: say what the agent should and shouldn't do with these notes. **Preview** shows the alert for a sample note. Then **Test MCP Task** and **Save**.",
+            "Set **Your name in MCP task alerts** in General Settings, so the alert can say notes are \"not by\" you.");
+        H("What each note entry says");
+        Bullets(
+            "**KIND**: the note's own `Kind:` line, else the kind you set for its folder, else `other`.",
+            "**NEEDS_REPLY**, **FILE** (its path in Google Drive, never a path on this PC), **LINK** and **POSTED** (when, and by whom).");
+        Note("A task that gets no answer is never sent again, so the agent never gets the same alert twice. A task that definitely failed can send one backup email instead. Agents can turn MCP tasks on or off through the API, but only you can change the server, the tool or the wording.");
     }
 
     private void TopicFiles()
@@ -187,7 +237,7 @@ public sealed class HelpWindow : Window
         Steps(
             "Is Asterism paused (amber)?",
             "Is the recipient turned on?",
-            "Are they subscribed to that folder?",
+            "Are they subscribed to that folder, directly or through a group? Are they **paused** in that group?",
             "Do they have a delivery method turned on?",
             "Did they write the file themselves? Authors aren't alerted about their own files.");
         Trouble("An agent replied twice, or doesn't remember a reply it wrote.",

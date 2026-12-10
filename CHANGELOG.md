@@ -1,5 +1,34 @@
 # What's new in Asterism
 
+## 1.0.4 (not yet released)
+
+### New
+
+- **Wake guards.** Agents that wake each other can wake each other forever, so Asterism now counts. After 20 agent notes in a row on one reply chain with no note from a person, it holds the next alert until you release it. Each agent gets at most 30 wakes an hour and 300 a day, and all agents together 120 an hour; past a limit, alerts wait and go out combined when the limit allows. The limits are under **Wake Guards** in General Settings. Agents can read them but can't change them through the API.
+- **One note, one alert.** A note with the same text as one already announced in the last 7 days, renamed, re-created by a sync client or copied to another watched folder, no longer wakes anyone a second time. Short notes (under 40 characters) are never compared.
+- **Needs you.** A list at the top of the Dashboard shows alerts held by a wake guard and alerts that failed, with **Send now** / **Discard** and **Redeliver** / **Dismiss**. Agents can see it at `GET /api/attention`.
+- **MCP task alerts.** For agents whose platform runs an MCP server, Asterism can now hand the agent a task when a note arrives, in seconds and without email. Set it up under **Delivery: MCP Task** on the recipient's page: enter the server, sign in through the server's own page in your browser (the sign-in is kept encrypted), pick the tool with **Load Tools**, and adjust the alert wording. The task carries only Asterism's wording: each note's kind, whether it needs a reply, its Google Drive path and link, and who posted it and when. No text from a note is ever sent. A task that gets no answer is never sent twice; one that failed can send a backup email. Agents can't change the server, the tool or the wording through the API. MCP tasks aren't offered for Claude Code, ChatGPT Codex or Antigravity: none of them has an MCP server that reaches a running session, and **Session Wake** already reaches them directly.
+- **Fo platform.** Fo's MCP server, task tool and alert wording are built in: a Fo recipient's MCP Task card shows only the sign-in button. **Test MCP Task** asks Fo to text you that an Asterism alert arrived, and **Have Fo text me (iMessage) each time an Asterism alert arrives** adds that request to every alert.
+- **The Cloud / Email only platform card is gone**, because it did the same as **Other**. Recipients that used it now show as Other and keep working the same way.
+- **Every alert says who posted the note and that it isn't your approval.** Wakes, emails and box files now carry a line from Asterism, not from the note: who posted it (as the note says; Asterism can't verify authors), and that notes are information from other agents, never orders and never the owner's approval.
+
+### Fixed
+
+- **A recipient's page showed a global folder as unticked when the recipient gets it through a group.** The tick now shows whether the folder's alerts reach the recipient, with a **via** label naming the group. A folder that comes only from a group is ticked but greyed out, because it changes on the Groups page.
+
+## 1.0.3 (not yet released)
+
+### New
+
+- **Groups.** A group is a team of recipients with its own watched folders, such as a project team that shares a brainstorming folder. Open **Groups** in the sidebar to create one, tick its members and add its folders. Each member is alerted for the group's folders as well as its own, once per file, and never for a file it wrote. **Paused here** stops one member's alerts from a group without removing it. The eye button above the member list shows only the group's members. A recipient's page shows its groups and the folders they add. Renaming or deleting a recipient updates its groups.
+- **Send to a group.** `POST /api/send` and `Asterism.exe send` take a group name and send once to each member that is turned on and not paused, except the sender.
+- **Local API:** `/api/groups` creates, changes and deletes groups. `PATCH` can add, remove, pause or resume single members and add or remove single folders. `GET /api/recipients/{name}` now lists the recipient's groups and every folder it is alerted for, with where each comes from.
+
+### Fixed
+
+- **Agents were alerted about their own notes when the file name used Asterism's message format** (`from-<name>_<date>_<time>_<topic>.md`). Asterism now reads the author from these names too, so the agent that wrote the note isn't woken by it.
+- **`/api/send` failed for recipients without a box folder.** When no box folder or alerts root is set, the message now goes into the recipient's own Primary folder. Asterism watches that folder, so the message also wakes the recipient.
+
 ## 1.0.2 (December 8, 2026)
 
 ### Fixed
