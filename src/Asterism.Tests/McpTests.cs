@@ -19,6 +19,9 @@ internal sealed class FakeMcpServer : HttpMessageHandler
 
     public string ValidToken { get; set; } = "tok-A";
     public bool ToolFails { get; set; }
+    /// <summary>For tools/call: how long before the server answers at all, and how long its answer's body then takes.</summary>
+    public TimeSpan HeaderDelay { get; set; }
+    public TimeSpan BodyDelay { get; set; }
     public int ToolCalls { get; private set; }
     public JsonObject? LastArguments { get; private set; }
     public string? LastTool { get; private set; }
@@ -89,6 +92,11 @@ internal sealed class FakeMcpServer : HttpMessageHandler
             _ => """{}"""
         };
         var rpc = $$"""{"jsonrpc":"2.0","id":{{id.ToJsonString()}},"result":{{result}}}""";
+        if (method == "tools/call")
+        {
+            if (HeaderDelay > TimeSpan.Zero) await Task.Delay(HeaderDelay, ct);
+            if (BodyDelay > TimeSpan.Zero) return new HttpResponseMessage(HttpStatusCode.OK) { Content = new SlowContent(rpc, BodyDelay) };
+        }
         if (method == "initialize")
         {
             // Answer as server-sent events, with a notification before the real answer.
@@ -111,6 +119,18 @@ internal sealed class FakeMcpServer : HttpMessageHandler
             ? """{"content":[{"type":"text","text":"task queue full"}],"isError":true}"""
             : """{"content":[{"type":"text","text":"task created"}]}""";
     }
+}
+
+/// <summary>An answer whose headers arrive at once and whose body comes later, like an agent finishing its turn.</summary>
+internal sealed class SlowContent(string json, TimeSpan delay) : HttpContent
+{
+    protected override async Task SerializeToStreamAsync(Stream stream, System.Net.TransportContext? context)
+    {
+        await Task.Delay(delay);
+        var b = Encoding.UTF8.GetBytes(json);
+        await stream.WriteAsync(b);
+    }
+    protected override bool TryComputeLength(out long length) { length = -1; return false; }
 }
 
 public sealed class McpTests : IDisposable
@@ -279,6 +299,33 @@ public sealed class McpTests : IDisposable
         _server.ToolFails = false;
         Assert.Equal(DeliveryOutcome.Delivered, _plugin.Deliver(Scribe(), Note(), Ctx()).Outcome);
         Assert.Equal(2, _server.ToolCalls);
+    }
+
+    [Fact]
+    public async Task Deliver_ASlowAgentCountsAsDeliveredOnceTheServerAcceptsTheTask()
+    {
+        await SignIn();
+        var lines = new List<string>();
+        _plugin.BackgroundLog = (level, msg) => { lock (lines) lines.Add(level + " " + msg); };
+        _plugin.CallTimeout = TimeSpan.FromSeconds(1);
+        _server.BodyDelay = TimeSpan.FromSeconds(4); // longer than the wait: the agent is still working
+        var res = _plugin.Deliver(Scribe(), Note(), Ctx());
+        Assert.Equal(DeliveryOutcome.Delivered, res.Outcome);
+        Assert.Contains("working on it", res.Detail);
+        for (int i = 0; i < 50 && lines.Count == 0; i++) await Task.Delay(200);
+        Assert.Contains(lines, l => l.Contains("finished the task"));
+        Assert.Equal(DeliveryOutcome.Skipped, _plugin.Deliver(Scribe(), Note(), Ctx()).Outcome); // never sent twice
+    }
+
+    [Fact]
+    public async Task Deliver_AServerThatNeverAcceptsIsUnknown_AndNotSentAgain()
+    {
+        await SignIn();
+        _plugin.CallTimeout = TimeSpan.FromSeconds(1);
+        _server.HeaderDelay = TimeSpan.FromSeconds(5);
+        var res = _plugin.Deliver(Scribe(), Note(), Ctx());
+        Assert.Equal(DeliveryOutcome.Unknown, res.Outcome);
+        Assert.Equal(DeliveryOutcome.Skipped, _plugin.Deliver(Scribe(), Note(), Ctx()).Outcome);
     }
 
     [Fact]

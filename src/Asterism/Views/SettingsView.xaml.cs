@@ -79,6 +79,15 @@ public partial class SettingsView : System.Windows.Controls.UserControl
             TxtApiTitle.Text = $"Local HTTP API (127.0.0.1:{s.ApiPort})";
             TxtPort.Text = s.ApiPort.ToString(CultureInfo.InvariantCulture);
             BtnCopyApi.IsEnabled = s.ApiEnabled;
+            SwConnector.IsChecked = s.ConnectorEnabled;
+            TxtConnectorPort.Text = s.ConnectorPort.ToString(CultureInfo.InvariantCulture);
+            BtnCopyConnector.IsEnabled = s.ConnectorEnabled;
+            var running = (_shell.Window as MainWindow)?.Connector?.IsRunning == true;
+            var keys = Config.Data.Recipients.Count(r => r.Connector.Enabled && r.Connector.KeyHash.Length > 0);
+            TxtConnectorStatus.Text = !s.ConnectorEnabled
+                ? "Off. Agents can't connect."
+                : (running ? $"Listening on http://127.0.0.1:{s.ConnectorPort}/mcp. " : $"Not listening on port {s.ConnectorPort}; see the log. ")
+                  + $"{keys} agent(s) have a key. Only programs on this PC can reach it.";
             TxtApiToken.Text = $"Callers must send the header {ApiToken.HeaderName} with the contents of {ApiToken.PathFor(_shell.Engine.DataDir)}. Requests from web pages are refused.";
 
             SegThemeSystem.IsChecked = s.Theme == "system";
@@ -130,6 +139,18 @@ public partial class SettingsView : System.Windows.Controls.UserControl
         bool on = SwApi.IsChecked == true;
         Save(s => s.ApiEnabled = on, on ? "Local API turned on" : "Local API turned off");
     }
+
+    private void OnConnectorClick(object sender, RoutedEventArgs e)
+    {
+        bool on = SwConnector.IsChecked == true;
+        Save(s => s.ConnectorEnabled = on, on ? "MCP connector turned on" : "MCP connector turned off");
+    }
+
+    /// <summary>The address agents on this PC use to reach the connector.</summary>
+    public static string ConnectorAddress(HubSettings s) => $"http://127.0.0.1:{s.ConnectorPort}/mcp";
+
+    private void OnCopyConnectorClick(object sender, RoutedEventArgs e) =>
+        _shell.CopyToClipboard(ConnectorAddress(Config.Data.Settings), "Copied connector address");
 
     private void OnTooltipsClick(object sender, RoutedEventArgs e)
     {
@@ -233,6 +254,11 @@ public partial class SettingsView : System.Windows.Controls.UserControl
         {
             int v = int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : 0;
             Save(x => x.ApiPort = v, "API port saved");
+        }
+        else if (sender == TxtConnectorPort && text != s.ConnectorPort.ToString(CultureInfo.InvariantCulture))
+        {
+            int v = int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : 0;
+            Save(x => x.ConnectorPort = v, "Connector port saved");
         }
     }
 

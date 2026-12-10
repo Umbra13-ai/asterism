@@ -269,6 +269,28 @@
                                 </StackPanel>
                             </Border>
 
+                            <!-- Connector access: this agent connects to Asterism's MCP connector with its own key -->
+                            <Border x:Name="ConnectorCard" Style="{StaticResource EditorCard}">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,8">
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                            <Button x:Name="BtnConnectorKey" Style="{StaticResource BtnSm}" Content="Create Key…" Click="OnConnectorKeyClick"
+                                                    ToolTip="Makes a new key for this agent and shows it once. A new key replaces the old one."/>
+                                            <Button x:Name="BtnConnectorRevoke" Style="{StaticResource BtnSm}" Content="Remove Key" Margin="8,0,0,0" Click="OnConnectorRevokeClick"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <ToggleButton x:Name="SwConnectorAccess" Style="{StaticResource Switch}" Click="OnFieldClick"/>
+                                            <TextBlock Style="{StaticResource SectionTitle}" Text="Connector Access (MCP)" Margin="8,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <TextBlock x:Name="TxtConnectorKey" Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                    <CheckBox x:Name="ChkConnectorFull" Click="OnFieldClick" Margin="0,0,0,4">
+                                        <TextBlock TextWrapping="Wrap" Text="Full control of Asterism: manage recipients, groups and every setting, the wake guards included"/>
+                                    </CheckBox>
+                                    <TextBlock x:Name="TxtConnectorAbout" Style="{StaticResource Desc}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+
                             <!-- MCP task (not shown for Claude Code, Codex or Antigravity: Session Wake reaches them directly) -->
                             <Border x:Name="McpCard" Style="{StaticResource EditorCard}">
                                 <StackPanel>

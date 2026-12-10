@@ -562,6 +562,13 @@ public sealed class McpClient
         _url = serverUrl;
     }
 
+    /// <summary>
+    /// Completes once the server has accepted a tools/call (answered 2xx), which can be long before the tool's answer:
+    /// a server such as Fo's runs the agent's whole turn before it answers.
+    /// </summary>
+    public Task Accepted => _accepted.Task;
+    private readonly TaskCompletionSource _accepted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     private async Task<HttpResponseMessage> PostAsync(JsonObject body, string? token, CancellationToken ct)
     {
         var req = new HttpRequestMessage(HttpMethod.Post, _url)
@@ -605,6 +612,7 @@ public sealed class McpClient
             if (notify) return null;
             if (!res.IsSuccessStatusCode)
                 throw new McpException($"the server answered HTTP {(int)res.StatusCode}", authProblem: res.StatusCode == HttpStatusCode.Forbidden);
+            if (method == "tools/call") _accepted.TrySetResult();
             var media = res.Content.Headers.ContentType?.MediaType ?? "";
             var text = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             var msg = media.Equals("text/event-stream", StringComparison.OrdinalIgnoreCase) ? FromEvents(text, id) : JsonNode.Parse(text) as JsonObject;
@@ -701,7 +709,12 @@ public sealed class McpTaskPlugin : IDeliveryPlugin
     public McpOAuth Auth { get; }
     /// <summary>Turns a local folder into its Google Drive path; replaceable in tests.</summary>
     public Func<string, string?> DrivePath { get; set; } = GoogleDriveResolver.ResolveDrivePath;
-    public TimeSpan CallTimeout { get; set; } = TimeSpan.FromSeconds(30);
+    /// <summary>How long to wait for the server to accept the task (or answer). Fo can take well over 30 seconds.</summary>
+    public TimeSpan CallTimeout { get; set; } = TimeSpan.FromMinutes(3);
+    /// <summary>How long an accepted task may keep running in the background before Asterism stops waiting for its answer.</summary>
+    public TimeSpan AnswerTimeout { get; set; } = TimeSpan.FromMinutes(15);
+    /// <summary>Writes a log line about a task that finished in the background (level, message).</summary>
+    public Action<string, string>? BackgroundLog { get; set; }
 
     public McpTaskPlugin(string dataDir, HttpClient? http = null, Func<double>? clock = null)
     {
@@ -751,8 +764,36 @@ public sealed class McpTaskPlugin : IDeliveryPlugin
             var client = Client(cfg.ServerUrl);
             client.InitializeAsync(cts.Token).GetAwaiter().GetResult();
             callStarted = true;
-            client.CallToolAsync(cfg.Tool, args, cts.Token).GetAwaiter().GetResult();
-            return DeliveryResult.Delivered($"MCP task sent to {cfg.Tool} on {host}");
+
+            // The call runs on its own, longer limit: once the server has accepted the task, the agent may take minutes
+            // to answer, and closing the connection early could cut its work short. The watcher waits only until the
+            // task is accepted (or answered), so other recipients aren't held up.
+            var answerCts = CancellationTokenSource.CreateLinkedTokenSource(ctx.Cancel);
+            answerCts.CancelAfter(AnswerTimeout);
+            var call = client.CallToolAsync(cfg.Tool, args, answerCts.Token);
+            _ = call.ContinueWith(_ => answerCts.Dispose(), TaskScheduler.Default);
+            var waitAccepted = Task.WhenAny(call, client.Accepted);
+            try { waitAccepted.Wait(cts.Token); }
+            catch (OperationCanceledException)
+            {
+                answerCts.Cancel();
+                throw;
+            }
+            // A server that answers straight away is reported on as before; give its answer a moment to arrive.
+            if (!call.IsCompleted) { try { call.Wait(TimeSpan.FromSeconds(2)); } catch (AggregateException) { } }
+            if (call.IsCompleted)
+            {
+                call.GetAwaiter().GetResult();
+                return DeliveryResult.Delivered($"MCP task sent to {cfg.Tool} on {host}");
+            }
+            var name = recipient.Name;
+            _ = call.ContinueWith(t =>
+            {
+                if (t.IsCompletedSuccessfully) BackgroundLog?.Invoke("INFO", $"MCP task -> {name}: {host} finished the task.");
+                else if (t.IsCanceled) BackgroundLog?.Invoke("WARN", $"MCP task -> {name}: {host} accepted the task but gave no answer within {AnswerTimeout.TotalMinutes:0} minutes; it was not sent again.");
+                else BackgroundLog?.Invoke("WARN", $"MCP task -> {name}: {host} accepted the task, then reported a problem: {SafetyChecks.ForWakeMessage(t.Exception?.GetBaseException().Message, 200)}");
+            }, TaskScheduler.Default);
+            return DeliveryResult.Delivered($"MCP task accepted by {host} ({cfg.Tool}); the agent is working on it");
         }
         catch (McpException ex)
         {

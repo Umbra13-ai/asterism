@@ -174,6 +174,9 @@ public sealed class AsterismEngine : IDisposable
     public const double AgentServerCheckSeconds = 60;
     private double _lastAgentServerCheck = double.MinValue;
     private HashSet<string> _agentServerKeys = new(StringComparer.Ordinal);
+    /// <summary>Problems seen on the last check but not yet reported: a copy that lasts under a minute, such as one
+    /// started by a single command, ends before it can split an agent, so only a problem seen twice in a row is reported.</summary>
+    private HashSet<string> _agentServerSeenOnce = new(StringComparer.Ordinal);
 
     private readonly Func<double> _clock;
     private readonly int[] _retryBackoffMs;
@@ -223,7 +226,7 @@ public sealed class AsterismEngine : IDisposable
         BoxPlugin = new BoxFilePlugin(DataDir);
         EmailPlugin = new EmailPlugin(DataDir, _clock);
         WakePlugin = new SessionWakePlugin(DataDir);
-        McpPlugin = new McpTaskPlugin(DataDir, clock: _clock);
+        McpPlugin = new McpTaskPlugin(DataDir, clock: _clock) { BackgroundLog = (level, msg) => Log.Write(level, msg) };
 
         _warnings = LoadState("warnings.json", new List<HubWarning>(), out _);
         // Known duplicates from the last run: not announced again, and cleared if they are gone.
@@ -452,7 +455,7 @@ public sealed class AsterismEngine : IDisposable
         return result;
     }
 
-    private static bool IsCandidateFile(string filePath)
+    public static bool IsCandidateFile(string filePath)
     {
         var name = Path.GetFileName(filePath);
         if (string.IsNullOrEmpty(name)) return false;
@@ -677,7 +680,7 @@ public sealed class AsterismEngine : IDisposable
         bool authorIsAgent = authorRecipient is not null && !(authorRecipient.Provider ?? "").Contains("human", StringComparison.OrdinalIgnoreCase);
         (string Chain, int Hop) chain;
         lock (_sync) { chain = _guards.ChainFor(authorRecipient?.Name, authorIsAgent, eventId, now); }
-        int hopLimit = cfg.Settings.LoopHopLimit;
+        int hopLimit = cfg.Settings.WakeGuardsEnabled ? cfg.Settings.LoopHopLimit : 0;
         bool loopHeld = hopLimit > 0 && chain.Hop > hopLimit;
         var loopWhy = loopHeld ? $"{chain.Hop} agent notes in a row on one reply chain with no note from a person (the limit is {hopLimit})" : "";
 
@@ -1101,7 +1104,7 @@ public sealed class AsterismEngine : IDisposable
             if (due.Count == 0) continue;
 
             // Wake budgets: past a limit, alerts wait until the budget allows them (or the owner sends them now).
-            if (!due.Any(i => i.Released))
+            if (!due.Any(i => i.Released) && cfg.Settings.WakeGuardsEnabled)
             {
                 (string Why, double? FreeAt) block;
                 lock (_sync) { block = _guards.BudgetBlock(recipient.Name, cfg.Settings, now); }
@@ -1155,8 +1158,11 @@ public sealed class AsterismEngine : IDisposable
             Log.Write("WARN", $"Could not check for duplicate agent servers ({ex.GetType().Name}).");
             return;
         }
-        var keys = found.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
-        foreach (var p in found.Where(p => !_agentServerKeys.Contains(p.Key)))
+        var seenNow = found.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+        var confirmed = found.Where(p => _agentServerKeys.Contains(p.Key) || _agentServerSeenOnce.Contains(p.Key)).ToList();
+        _agentServerSeenOnce = seenNow.Where(k => !confirmed.Any(c => c.Key == k)).ToHashSet(StringComparer.Ordinal);
+        var keys = confirmed.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+        foreach (var p in confirmed.Where(p => !_agentServerKeys.Contains(p.Key)))
         {
             Log.Write("WARN", p.Message);
             AddWarning(p.Key, p.Message);
@@ -1496,6 +1502,43 @@ public sealed class AsterismEngine : IDisposable
         }
         _loopTask = null;
         Log.Write("INFO", "Asterism stopped.");
+    }
+
+    /// <summary>
+    /// Turns the loop guard and wake budgets on or off. Turning them off also sends every alert they are holding,
+    /// on the next check, as if the owner had clicked Send now on each.
+    /// </summary>
+    public ConfigUpdateResult SetWakeGuards(bool on)
+    {
+        var res = Config.Update(c => c.Settings.WakeGuardsEnabled = on);
+        if (!res.Ok)
+        {
+            Log.Write("ERROR", $"Could not turn wake limits {(on ? "on" : "off")}: {res.Error}");
+            return res;
+        }
+        int released = 0;
+        if (!on)
+        {
+            lock (_sync)
+            {
+                foreach (var p in _pending.Where(p => p.HeldBy is "loop" or "budget"))
+                {
+                    if (!string.IsNullOrEmpty(p.Chain)) _guards.ResetChain(p.Chain);
+                    p.HeldBy = "";
+                    p.HeldWhy = "";
+                    p.Released = true;
+                    released++;
+                }
+                _guards.Save();
+                SaveState("pending.json", _pending);
+                foreach (var key in _warnings.Select(w => w.Key).Where(k => k.StartsWith("loop:") || k.StartsWith("budget:")).ToList())
+                    ClearWarning(key);
+            }
+        }
+        Log.Write("INFO", on
+            ? "Wake limits turned ON by user."
+            : $"Wake limits turned OFF by user: alerts are no longer held for loops or budgets{(released > 0 ? $"; {released} held alert(s) released" : "")}.");
+        return res;
     }
 
     public ConfigUpdateResult SetPaused(bool paused)

@@ -179,12 +179,36 @@ public static class AgentServerCheck
             using var parent = Process.GetProcessById(ppid);
             // A reused id: the real parent ended and another process took its number later.
             if (parent.StartTime > proc.StartTime) return "";
-            return Friendly(parent.ProcessName);
+            var name = Friendly(parent.ProcessName);
+            if (name != "a terminal") return name;
+            // A shell: say which program opened it (an agent's command, an editor's terminal), when that is known.
+            var owner = Owner(parent, 3);
+            return owner.Length > 0 ? $"a terminal command run by {owner}" : name;
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             return "";
         }
+    }
+
+    /// <summary>The first program above a shell that isn't itself a shell or terminal, up to a few levels.</summary>
+    private static string Owner(Process shell, int levels)
+    {
+        var current = shell;
+        for (int i = 0; i < levels; i++)
+        {
+            var ppid = ParentPid(current);
+            if (ppid is not { } id || id <= 0) return "";
+            Process up;
+            try { up = Process.GetProcessById(id); }
+            catch (ArgumentException) { return ""; }
+            if (up.StartTime > current.StartTime) return "";
+            var name = Friendly(up.ProcessName);
+            if (name != "a terminal") return up.ProcessName.Equals("claude", StringComparison.OrdinalIgnoreCase) ? "Claude Code"
+                : up.ProcessName.Equals("codex", StringComparison.OrdinalIgnoreCase) ? "ChatGPT Codex" : name;
+            current = up;
+        }
+        return "";
     }
 
     internal static string Friendly(string processName) => processName.ToLowerInvariant() switch

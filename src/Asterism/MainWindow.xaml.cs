@@ -18,6 +18,9 @@ public partial class MainWindow : Window, IHubShell
 {
     private readonly AsterismEngine _engine;
     private readonly LocalApiServer? _apiServer;
+    private readonly McpConnectorServer? _connector;
+    /// <summary>The MCP connector, for the Settings page's status line; null when the API could not be set up.</summary>
+    public McpConnectorServer? Connector => _connector;
     private readonly DispatcherTimer _refreshTimer;
     private readonly DispatcherTimer _toastTimer;
     private readonly NotifyIcon _trayIcon;
@@ -41,6 +44,7 @@ public partial class MainWindow : Window, IHubShell
         try
         {
             _apiServer = new LocalApiServer(_engine);
+            _connector = new McpConnectorServer(_engine, _apiServer, AppInfo.Version);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -160,6 +164,7 @@ public partial class MainWindow : Window, IHubShell
         }
         _refreshTimer.Stop();
         _engine.OnNotificationEvent -= HandleEngineNotification;
+        _connector?.Dispose();
         _apiServer?.Dispose();
         _trayIcon.Visible = false;
         _trayIcon.Dispose();
@@ -226,6 +231,7 @@ public partial class MainWindow : Window, IHubShell
     {
         var s = _engine.Config.Data.Settings;
         _apiServer?.Sync(s.ApiEnabled, s.ApiPort);
+        _connector?.Sync(s.ConnectorEnabled, s.ConnectorPort);
     }
 
     public void RefreshNow() => RefreshView();
@@ -258,6 +264,12 @@ public partial class MainWindow : Window, IHubShell
             ? "Alerts are paused: folders are still watched and new files wait in the queue."
             : "Pause alerts. Folders are still watched; new files wait until you resume.";
         _trayPauseItem.Text = snap.Paused ? "Resume alerts" : "Pause alerts";
+        SwLimits.IsChecked = settings.WakeGuardsEnabled;
+        TxtLimits.Text = settings.WakeGuardsEnabled ? "On" : "Off: no limits";
+        LimitsChip.SetResourceReference(Border.BorderBrushProperty, settings.WakeGuardsEnabled ? "LineBrush" : "AmberBrush");
+        LimitsChip.ToolTip = settings.WakeGuardsEnabled
+            ? "Reply limits are on: Asterism holds alerts when agents keep replying to each other or wake too often (see Wake Guards in Settings). Switch off for a busy brainstorm."
+            : "Reply limits are off: no alert is held for loops or wake counts. Switch back on when the brainstorm is over.";
 
         if (_apiServer?.IsRunning == true)
         {
@@ -350,6 +362,15 @@ public partial class MainWindow : Window, IHubShell
 
 
     private void OnTogglePauseClick(object sender, RoutedEventArgs e) => TogglePause();
+
+    private void OnLimitsClick(object sender, RoutedEventArgs e)
+    {
+        bool on = SwLimits.IsChecked == true;
+        var res = _engine.SetWakeGuards(on);
+        if (!res.Ok) ShowToast($"Could not change reply limits: {res.Error}", error: true);
+        else ShowToast(on ? "Reply limits on" : "Reply limits off: every alert goes out");
+        RefreshView();
+    }
 
     private void TogglePause()
     {
@@ -473,6 +494,7 @@ public partial class MainWindow : Window, IHubShell
         clone.Delivery.Email.Enabled = false;
         clone.Delivery.Email.Address = "";
         clone.Delivery.BoxFile.Folder = "";
+        clone.Connector = new ConnectorAccess(); // a copy never shares the original's key or access
         clone.Heartbeat = new HeartbeatConfig
         {
             Enabled = false,

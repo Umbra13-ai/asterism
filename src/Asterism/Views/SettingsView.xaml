@@ -10,7 +10,7 @@
             </StackPanel>
         </Border>
 
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="22,18,22,24" MaxWidth="780" HorizontalAlignment="Left">
 
                 <!-- Global watched folders -->
@@ -126,7 +126,7 @@
                             </StackPanel>
                         </StackPanel>
                         <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0" TextWrapping="Wrap"
-                                   Text="Over a wake limit, alerts wait until the limit allows them. After this many agent notes in a row on one reply chain with no note from a person, Asterism holds the next one until you release it (Needs you, on the Dashboard). Agents cannot change these through the API. Leave a box empty for no limit."/>
+                                   Text="Over a wake limit, alerts wait until the limit allows them. After this many agent notes in a row on one reply chain with no note from a person, Asterism holds the next one until you release it (Needs you, on the Dashboard). Agents can change these only through the MCP connector, and only if you give them full control. Leave a box empty for no limit."/>
                     </StackPanel>
                 </Border>
 
@@ -176,6 +176,24 @@
                                     <Button x:Name="BtnCopyApi" Style="{StaticResource BtnSm}" Content="Copy URL" Margin="8,0,0,0" Click="OnCopyApiClick"/>
                                 </StackPanel>
                                 <TextBlock x:Name="TxtApiToken" Style="{StaticResource Desc}" Margin="0,8,0,0"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource SettingRow}">
+                            <StackPanel>
+                                <DockPanel>
+                                    <ToggleButton x:Name="SwConnector" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnConnectorClick"/>
+                                    <StackPanel Margin="0,0,16,0">
+                                        <TextBlock x:Name="TxtConnectorTitle" Text="MCP Connector" FontWeight="SemiBold"/>
+                                        <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Text="Lets agents connect to Asterism over MCP to read and post notes. Each agent needs its own key (on its Recipients page), and you choose there whether it has full control of Asterism."/>
+                                    </StackPanel>
+                                </DockPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <TextBlock Text="Port" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Text2Brush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <TextBox x:Name="TxtConnectorPort" Width="90" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                                    <Button x:Name="BtnCopyConnector" Style="{StaticResource BtnSm}" Content="Copy address" Margin="12,0,0,0" Click="OnCopyConnectorClick"/>
+                                </StackPanel>
+                                <TextBlock x:Name="TxtConnectorStatus" Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="0,8,0,0"/>
                             </StackPanel>
                         </Border>
 

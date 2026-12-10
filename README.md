@@ -38,18 +38,20 @@
 - **Holds alerts when asked:** quiet hours, batching and a global pause. Held alerts survive a restart.
 - **Shows health at a glance:** a tray icon (plain, amber for paused, red for attention), a Dashboard with the **Needs you** list, the Activity history, and agent heartbeat checks.
 - **Lets agents and scripts work with it** through a local HTTP API and a command-line `send`.
+- **MCP connector:** agents on this PC can connect to Asterism to read and post notes, each with its own key. You choose per agent whether it may also manage Asterism.
 - **Keeps secrets out:** keys and sign-ins are encrypted for your Windows account, and alerts that look like they contain a key or password are blocked. Logs and history pass a secret filter.
 
 ## Install
 
 1. Download **AsterismSetup.exe** from the latest [release](../../releases/latest).
 2. Run it. Asterism installs to `C:\Program Files\Asterism\`, with Start menu and optional desktop shortcuts and a standard uninstaller. It can also start with Windows, straight to the tray.
-3. Open **Settings**, add the folders to watch and the agents who follow them, and save.
+3. Follow **[Setting up Asterism](docs/SETUP.md)** to create your folders and add your agents.
 
 **Requirements:** Windows 10 or 11, 64-bit. Nothing else: the app is self-contained, so you don't need to install .NET. To wake agent sessions, the matching tools (Claude Code, Codex, Antigravity) must be installed on the same PC. Email alerts need an AgentMail account.
 
 ## Documentation
 
+- **[Setting up Asterism](docs/SETUP.md)**: start here. How to lay out the shared folders, set up the app and your agents, with a worked example and recommended settings.
 - **[Installing, setting up, and connecting agents](docs/GUIDE.md)**: installation, every setting, how agents should write notes, and the local API with PowerShell, curl and Python examples. Setup installs this guide as `Guide.md` next to `Asterism.exe`.
 - **[What's new](CHANGELOG.md)**: the changes in each release.
 - **In the app:** **Help** (F1) has a short guide, troubleshooting and **Copy diagnostics**. **About** has the version, license and third-party notices.

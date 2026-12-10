@@ -41,9 +41,14 @@ public sealed class HubSettings
     [JsonPropertyName("wake_limit_per_day")] public int WakeLimitPerDay { get; set; } = 300;
     [JsonPropertyName("team_wake_limit_per_hour")] public int TeamWakeLimitPerHour { get; set; } = 120;
     [JsonPropertyName("loop_hop_limit")] public int LoopHopLimit { get; set; } = 20;
+    /// <summary>False lifts the loop guard and the wake budgets (the sidebar's Limits switch). One note, one alert still applies.</summary>
+    [JsonPropertyName("wake_guards_enabled")] public bool WakeGuardsEnabled { get; set; } = true;
     [JsonPropertyName("approval_note")] public string ApprovalNote { get; set; } = "";
     /// <summary>The owner's name, used in MCP alert text ("not by {owner}"). Empty: "the owner".</summary>
     [JsonPropertyName("owner_name")] public string OwnerName { get; set; } = "";
+    /// <summary>The MCP connector: agents connect to Asterism to read and post notes. Changed only in the window.</summary>
+    [JsonPropertyName("connector_enabled")] public bool ConnectorEnabled { get; set; } = false;
+    [JsonPropertyName("connector_port")] public int ConnectorPort { get; set; } = 47822;
     [JsonPropertyName("popup_mode")] public string PopupMode { get; set; } = "failures"; // off | failures | all
     [JsonPropertyName("show_tooltips")] public bool ShowTooltips { get; set; } = true;
     [JsonPropertyName("theme")] public string Theme { get; set; } = "system"; // system | light | dark
@@ -68,10 +73,26 @@ public sealed class RecipientConfig
     [JsonPropertyName("heartbeat")] public HeartbeatConfig Heartbeat { get; set; } = new();
     [JsonPropertyName("quiet_hours")] public QuietHoursConfig QuietHours { get; set; } = new();
     [JsonPropertyName("batching")] public BatchingConfig Batching { get; set; } = new();
+    /// <summary>This agent's access to the MCP connector. Changed only in the window, never through the API.</summary>
+    [JsonPropertyName("connector")] public ConnectorAccess Connector { get; set; } = new();
 
     public bool WatchesFolder(string normalizedFolder, string? feedbackRoot) =>
         Folders.Concat(ExtraFolders).Any(f =>
             ConfigStore.NormalizeFolderPath(f, feedbackRoot).Equals(normalizedFolder, StringComparison.OrdinalIgnoreCase));
+}
+
+/// <summary>
+/// An agent's key for the MCP connector. Only a hash of the key is kept; the key itself is shown once, when it is made.
+/// Without full control the agent works with notes and its own entry; with it, the agent can do everything the
+/// local API can, the owner-only settings included.
+/// </summary>
+public sealed class ConnectorAccess
+{
+    [JsonPropertyName("enabled")] public bool Enabled { get; set; } = false;
+    [JsonPropertyName("key_hash")] public string KeyHash { get; set; } = "";
+    /// <summary>The key's last four characters, so the owner can tell keys apart.</summary>
+    [JsonPropertyName("key_hint")] public string KeyHint { get; set; } = "";
+    [JsonPropertyName("full_control")] public bool FullControl { get; set; } = false;
 }
 
 public sealed class DeliveryConfig
@@ -316,6 +337,8 @@ public sealed class ConfigStore
         if (s.PollIntervalSec < 2) return "Poll interval must be at least 2 seconds.";
         if (s.StableSeconds < 0.1) return "File stability wait must be at least 0.1 seconds.";
         if (s.ApiPort is < 1024 or > 65535) return "API port must be between 1024 and 65535.";
+        if (s.ConnectorPort is < 1024 or > 65535) return "Connector port must be between 1024 and 65535.";
+        if (s.ConnectorEnabled && s.ConnectorPort == s.ApiPort) return "The connector and the local API need different ports.";
         if (s.PopupMode is not ("off" or "failures" or "all")) return "Pop-up mode must be off, failures or all.";
         if (s.Theme is not ("system" or "light" or "dark")) return "Theme must be system, light or dark.";
         if (s.EmailLimitPerDay is < 0 or > 10_000_000) return "Emails per day must be 0 (no limit) or a whole number up to 10,000,000.";

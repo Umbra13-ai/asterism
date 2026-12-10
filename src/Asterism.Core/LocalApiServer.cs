@@ -203,7 +203,11 @@ public sealed class LocalApiServer : IDisposable
                     throw new RequestError(415, "unsupported_media_type", "Send the body as Content-Type: application/json.");
             }
 
-            Route(ctx, method, path);
+            var x = new ApiExchange(method is "POST" or "PUT" or "PATCH" ? ReadBody(req) : "", fullControl: false);
+            Route(x, method, path);
+            if (!x.Answered) throw new RequestError(404, "not_found", $"No endpoint {method} {path}. See GET /api/docs.");
+            if (x.Warning is not null) ctx.Response.AddHeader(WarningHeader, x.Warning);
+            WriteJson(ctx.Response, x.Status, x.Payload!);
         }
         catch (RequestError ex)
         {
@@ -263,19 +267,19 @@ public sealed class LocalApiServer : IDisposable
         }
     };
 
-    private void Route(HttpListenerContext ctx, string method, string path)
+    private void Route(ApiExchange x, string method, string path)
     {
         var config = _engine.Config;
 
         if (method == "GET" && path == "/api/attention")
         {
-            WriteJson(ctx.Response, 200, _engine.AttentionItems());
+            x.Respond(200, _engine.AttentionItems());
             return;
         }
 
         if (method == "GET" && path == "/api/status")
         {
-            WriteJson(ctx.Response, 200, _engine.GetStatusSnapshot());
+            x.Respond(200, _engine.GetStatusSnapshot());
             return;
         }
 
@@ -283,18 +287,18 @@ public sealed class LocalApiServer : IDisposable
         {
             if (method == "GET")
             {
-                WriteJson(ctx.Response, 200, config.Data.Settings);
+                x.Respond(200, config.Data.Settings);
                 return;
             }
             if (method is "PATCH" or "PUT")
             {
-                using var doc = JsonDocument.Parse(ReadBody(ctx.Request));
+                using var doc = JsonDocument.Parse(x.Body);
                 var revision = config.Revision;
                 var candidate = config.CloneData();
-                ApplySettingsPatch(candidate.Settings, doc.RootElement);
+                ApplySettingsPatch(candidate.Settings, doc.RootElement, x.FullControl);
                 Commit(config.Replace(candidate, revision));
                 _engine.LogLine("INFO", "Settings updated via local HTTP API.");
-                WriteJson(ctx.Response, 200, config.Data.Settings);
+                x.Respond(200, config.Data.Settings);
                 return;
             }
         }
@@ -303,12 +307,12 @@ public sealed class LocalApiServer : IDisposable
         {
             if (method == "GET")
             {
-                WriteJson(ctx.Response, 200, config.Data.Recipients);
+                x.Respond(200, config.Data.Recipients);
                 return;
             }
             if (method == "POST")
             {
-                using var doc = JsonDocument.Parse(ReadBody(ctx.Request));
+                using var doc = JsonDocument.Parse(x.Body);
                 var root = RequireObject(doc.RootElement);
                 var name = root.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString()!.Trim() : "";
                 if (!ConfigStore.IsValidRecipientName(name, out var reason))
@@ -319,13 +323,13 @@ public sealed class LocalApiServer : IDisposable
                     throw new RequestError(409, "already_exists", $"Recipient '{name}' already exists.");
                 var rec = ConfigStore.MakeRecipient(name, provider: "", heartbeatEnabled: false, heartbeatsRoot: candidate.Settings.HeartbeatsRoot);
                 var wakeBefore = (rec.Delivery.SessionWake.Kind, rec.Delivery.SessionWake.Target);
-                ApplyRecipientPatch(rec, root, candidate);
+                ApplyRecipientPatch(rec, root, candidate, x.FullControl);
                 var warning = CheckWakeTarget(rec, root, wakeBefore);
                 candidate.Recipients.Add(rec);
                 Commit(config.Replace(candidate, revision));
                 _engine.LogLine("INFO", $"Recipient '{rec.Name}' added via local HTTP API.");
-                ReportWarning(ctx.Response, rec.Name, warning);
-                WriteJson(ctx.Response, 201, config.Data.Recipients.First(r => r.Id == rec.Id));
+                ReportWarning(x, rec.Name, warning);
+                x.Respond(201, config.Data.Recipients.First(r => r.Id == rec.Id));
                 return;
             }
         }
@@ -340,7 +344,7 @@ public sealed class LocalApiServer : IDisposable
 
             if (method == "GET")
             {
-                WriteJson(ctx.Response, 200, RecipientWithGroups(candidate, existing));
+                x.Respond(200, RecipientWithGroups(candidate, existing));
                 return;
             }
             if (method == "DELETE")
@@ -348,21 +352,21 @@ public sealed class LocalApiServer : IDisposable
                 candidate.Recipients.Remove(existing);
                 Commit(config.Replace(candidate, revision));
                 _engine.LogLine("INFO", $"Recipient '{existing.Name}' removed via local HTTP API.");
-                WriteJson(ctx.Response, 200, new { deleted = existing.Name });
+                x.Respond(200, new { deleted = existing.Name });
                 return;
             }
             if (method is "PUT" or "PATCH")
             {
-                using var doc = JsonDocument.Parse(ReadBody(ctx.Request));
+                using var doc = JsonDocument.Parse(x.Body);
                 var root = RequireObject(doc.RootElement);
                 var wakeBefore = (existing.Delivery.SessionWake.Kind, existing.Delivery.SessionWake.Target);
-                ApplyRecipientPatch(existing, root, candidate);
+                ApplyRecipientPatch(existing, root, candidate, x.FullControl);
                 var warning = CheckWakeTarget(existing, root, wakeBefore);
                 Commit(config.Replace(candidate, revision));
                 _engine.SyncRecipientNames();
                 _engine.LogLine("INFO", $"Recipient '{existing.Name}' updated via local HTTP API.");
-                ReportWarning(ctx.Response, existing.Name, warning);
-                WriteJson(ctx.Response, 200, config.Data.Recipients.First(r => r.Id == existing.Id));
+                ReportWarning(x, existing.Name, warning);
+                x.Respond(200, config.Data.Recipients.First(r => r.Id == existing.Id));
                 return;
             }
         }
@@ -370,7 +374,7 @@ public sealed class LocalApiServer : IDisposable
         if (method == "GET" && path.StartsWith("/api/sessions/", StringComparison.OrdinalIgnoreCase))
         {
             var platform = Uri.UnescapeDataString(path["/api/sessions/".Length..]);
-            WriteJson(ctx.Response, 200, SessionDiscovery.Discover(platform, maxResults: 80, _engine.PinnedCodexTargets()));
+            x.Respond(200, SessionDiscovery.Discover(platform, maxResults: 80, _engine.PinnedCodexTargets()));
             return;
         }
 
@@ -378,12 +382,12 @@ public sealed class LocalApiServer : IDisposable
         {
             if (method == "GET")
             {
-                WriteJson(ctx.Response, 200, config.Data.Groups);
+                x.Respond(200, config.Data.Groups);
                 return;
             }
             if (method == "POST")
             {
-                using var doc = JsonDocument.Parse(ReadBody(ctx.Request));
+                using var doc = JsonDocument.Parse(x.Body);
                 var root = RequireObject(doc.RootElement);
                 var name = (OptionalString(root, "name") ?? "").Trim();
                 if (!GroupRouting.IsValidGroupName(name, out var reason)) throw new RequestError(400, "invalid_group", reason);
@@ -396,7 +400,7 @@ public sealed class LocalApiServer : IDisposable
                 candidate.Groups.Add(group);
                 Commit(config.Replace(candidate, revision));
                 _engine.LogLine("INFO", $"Group '{group.Name}' added via local HTTP API.");
-                WriteJson(ctx.Response, 201, config.Data.Groups.First(g => g.Id == group.Id));
+                x.Respond(201, config.Data.Groups.First(g => g.Id == group.Id));
                 return;
             }
         }
@@ -409,7 +413,7 @@ public sealed class LocalApiServer : IDisposable
             var group = GroupRouting.Find(candidate, name) ?? throw new RequestError(404, "not_found", $"Group '{name}' not found.");
             if (method == "GET")
             {
-                WriteJson(ctx.Response, 200, group);
+                x.Respond(200, group);
                 return;
             }
             if (method == "DELETE")
@@ -417,23 +421,23 @@ public sealed class LocalApiServer : IDisposable
                 candidate.Groups.Remove(group);
                 Commit(config.Replace(candidate, revision));
                 _engine.LogLine("INFO", $"Group '{group.Name}' removed via local HTTP API (members: {string.Join(", ", group.Members)}).");
-                WriteJson(ctx.Response, 200, new { deleted = group.Name, members = group.Members });
+                x.Respond(200, new { deleted = group.Name, members = group.Members });
                 return;
             }
             if (method is "PUT" or "PATCH")
             {
-                using var doc = JsonDocument.Parse(ReadBody(ctx.Request));
+                using var doc = JsonDocument.Parse(x.Body);
                 ApplyGroupPatch(group, RequireObject(doc.RootElement), candidate);
                 Commit(config.Replace(candidate, revision));
                 _engine.LogLine("INFO", $"Group '{group.Name}' updated via local HTTP API.");
-                WriteJson(ctx.Response, 200, config.Data.Groups.First(g => g.Id == group.Id));
+                x.Respond(200, config.Data.Groups.First(g => g.Id == group.Id));
                 return;
             }
         }
 
         if (method == "POST" && path == "/api/send")
         {
-            using var doc = JsonDocument.Parse(ReadBody(ctx.Request));
+            using var doc = JsonDocument.Parse(x.Body);
             var root = RequireObject(doc.RootElement);
             // Strict like the other endpoints: a caller still sending the removed "dry_run" field gets an error, not a real send.
             RejectUnknown(root, "", ["recipient", "topic", "message", "sender", "needs_reply"]);
@@ -455,11 +459,11 @@ public sealed class LocalApiServer : IDisposable
             if (!report.IsGroup)
             {
                 var res = report.Results[0].Result;
-                WriteJson(ctx.Response, res.Ok ? 200 : 400, Entry(res));
+                x.Respond(res.Ok ? 200 : 400, Entry(res));
                 return;
             }
             // A group send answers 200 when at least one member got it; "ok" is true only when every member did.
-            WriteJson(ctx.Response, report.AnyOk ? 200 : 400, new
+            x.Respond(report.AnyOk ? 200 : 400, new
             {
                 ok = report.AllOk,
                 group = report.Target,
@@ -493,12 +497,63 @@ public sealed class LocalApiServer : IDisposable
         return warning;
     }
 
-    private void ReportWarning(HttpListenerResponse resp, string recipientName, string warning)
+    private void ReportWarning(ApiExchange x, string recipientName, string warning)
     {
         if (string.IsNullOrEmpty(warning)) return;
         _engine.LogLine("WARN", $"Recipient '{recipientName}': {warning} The change was saved.");
         // Header values must be plain ASCII; a session name in another script is replaced, not dropped.
-        resp.AddHeader(WarningHeader, new string(warning.Select(c => c is >= ' ' and <= '~' ? c : '?').ToArray()));
+        x.Warning = new string(warning.Select(c => c is >= ' ' and <= '~' ? c : '?').ToArray());
+    }
+
+    /// <summary>One API request, independent of how it arrived (local HTTP or the MCP connector).</summary>
+    private sealed class ApiExchange(string body, bool fullControl)
+    {
+        public string Body { get; } = body;
+        /// <summary>An agent the owner gave full control: the owner-only settings may be changed too.</summary>
+        public bool FullControl { get; } = fullControl;
+        public int Status { get; private set; } = 404;
+        public object? Payload { get; private set; }
+        public string? Warning { get; set; }
+        public bool Answered { get; private set; }
+
+        public void Respond(int status, object payload)
+        {
+            Status = status;
+            Payload = payload;
+            Answered = true;
+        }
+    }
+
+    /// <summary>
+    /// Runs one API request for the MCP connector, with the same rules as the local HTTP API. With
+    /// <paramref name="fullControl"/> the owner-only settings may be changed as well. Returns the HTTP status and the
+    /// JSON answer, plus any warning the local API would send in its header.
+    /// </summary>
+    public (int Status, string Json, string? Warning) Execute(string method, string path, string? body, bool fullControl)
+    {
+        method = (method ?? "GET").Trim().ToUpperInvariant();
+        path = "/" + (path ?? "").Trim().Trim('/');
+        if (path == "/") path = "/api/docs";
+        var x = new ApiExchange(body ?? "", fullControl);
+        try
+        {
+            if (method == "GET" && path == "/api/docs") x.Respond(200, Docs());
+            else
+            {
+                if ((method is "POST" or "PUT" or "PATCH") && Encoding.UTF8.GetByteCount(x.Body) > MaxBodyBytes)
+                    throw new RequestError(413, "too_large", $"Body is larger than {MaxBodyBytes / 1024} KB.");
+                Route(x, method, path);
+            }
+        }
+        catch (RequestError ex) { x.Respond(ex.Status, new { error = ex.Code, message = ex.Message }); }
+        catch (JsonException ex) { x.Respond(400, new { error = "invalid_json", message = ex.Message }); }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or FormatException)
+        {
+            _engine.LogLine("ERROR", $"Connector API {method} {path} failed: {ex.GetType().Name}: {ex.Message}");
+            x.Respond(500, new { error = "server_error", message = ex.GetType().Name });
+        }
+        if (!x.Answered) x.Respond(404, new { error = "not_found", message = $"No endpoint {method} {path}. See GET /api/docs." });
+        return (x.Status, JsonSerializer.Serialize(x.Payload, JsonOpts), x.Warning);
     }
 
     private static void Commit(ConfigUpdateResult result)
@@ -558,6 +613,16 @@ public sealed class LocalApiServer : IDisposable
         return v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : throw new RequestError(400, "invalid_field", $"'{key}' must be true or false.");
     }
 
+    private static Dictionary<string, string>? OptionalStringMap(JsonElement obj, string key)
+    {
+        if (!obj.TryGetProperty(key, out var v) || v.ValueKind == JsonValueKind.Null) return null;
+        if (v.ValueKind != JsonValueKind.Object) throw new RequestError(400, "invalid_field", $"'{key}' must be an object of text values.");
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var p in v.EnumerateObject())
+            map[p.Name] = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : throw new RequestError(400, "invalid_field", $"'{key}.{p.Name}' must be text.");
+        return map;
+    }
+
     private static int? OptionalInt(JsonElement obj, string key)
     {
         if (!obj.TryGetProperty(key, out var v) || v.ValueKind == JsonValueKind.Null) return null;
@@ -594,15 +659,24 @@ public sealed class LocalApiServer : IDisposable
     }
 
     /// <summary>The wake guards stop agents waking each other without end, so only the owner changes them (in the window).</summary>
-    private static readonly string[] OwnerOnlySettingsKeys = ["wake_limit_per_hour", "wake_limit_per_day", "team_wake_limit_per_hour", "loop_hop_limit", "owner_name"];
+    private static readonly string[] OwnerOnlySettingsKeys = ["wake_limit_per_hour", "wake_limit_per_day", "team_wake_limit_per_hour", "loop_hop_limit", "wake_guards_enabled", "owner_name"];
 
-    private static void ApplySettingsPatch(HubSettings s, JsonElement root)
+    private static void ApplySettingsPatch(HubSettings s, JsonElement root, bool fullControl = false)
     {
         RequireObject(root);
         var ownerOnly = root.EnumerateObject().Select(p => p.Name).Where(n => OwnerOnlySettingsKeys.Contains(n, StringComparer.OrdinalIgnoreCase)).ToList();
-        if (ownerOnly.Count > 0)
-            throw new RequestError(403, "owner_only", $"{string.Join(", ", ownerOnly)} can be changed only in the Asterism window (General Settings), not through the API.");
-        RejectUnknown(root, "", SettingsKeys);
+        if (ownerOnly.Count > 0 && !fullControl)
+            throw new RequestError(403, "owner_only", $"{string.Join(", ", ownerOnly)} can be changed only in the Asterism window (General Settings), or by a connected agent the owner gave full control, not through the API.");
+        RejectUnknown(root, "", fullControl ? [.. SettingsKeys, .. OwnerOnlySettingsKeys] : SettingsKeys);
+        if (fullControl)
+        {
+            if (OptionalInt(root, "wake_limit_per_hour") is { } wh) s.WakeLimitPerHour = wh;
+            if (OptionalInt(root, "wake_limit_per_day") is { } wd) s.WakeLimitPerDay = wd;
+            if (OptionalInt(root, "team_wake_limit_per_hour") is { } tw) s.TeamWakeLimitPerHour = tw;
+            if (OptionalInt(root, "loop_hop_limit") is { } hop) s.LoopHopLimit = hop;
+            if (OptionalBool(root, "wake_guards_enabled") is { } guards) s.WakeGuardsEnabled = guards;
+            if (OptionalString(root, "owner_name") is { } owner) s.OwnerName = owner.Trim();
+        }
         if (OptionalBool(root, "paused") is { } paused) s.Paused = paused;
         if (OptionalInt(root, "poll_interval_sec") is { } poll) s.PollIntervalSec = poll;
         if (OptionalDouble(root, "stable_seconds") is { } stable) s.StableSeconds = stable;
@@ -638,7 +712,7 @@ public sealed class LocalApiServer : IDisposable
     private static readonly string[] RecipientKeys =
         ["id", "name", "enabled", "provider", "display_names", "folders", "extra_folders", "delivery", "heartbeat", "quiet_hours", "batching"];
 
-    private static void ApplyRecipientPatch(RecipientConfig r, JsonElement root, HubConfig candidate)
+    private static void ApplyRecipientPatch(RecipientConfig r, JsonElement root, HubConfig candidate, bool fullControl = false)
     {
         RejectUnknown(root, "", RecipientKeys);
         if (OptionalString(root, "id") is { } id && !string.IsNullOrEmpty(r.Id) && id != r.Id)
@@ -681,8 +755,19 @@ public sealed class LocalApiServer : IDisposable
                 var locked = mt.EnumerateObject().Select(p => p.Name)
                     .Where(n => !n.Equals("enabled", StringComparison.OrdinalIgnoreCase) && !n.Equals("backup_email_on_failure", StringComparison.OrdinalIgnoreCase))
                     .ToList();
-                if (locked.Count > 0)
-                    throw new RequestError(403, "owner_only", $"delivery.mcp_task: {string.Join(", ", locked)} can be changed only in the Asterism window (Recipients page), not through the API.");
+                if (locked.Count > 0 && !fullControl)
+                    throw new RequestError(403, "owner_only", $"delivery.mcp_task: {string.Join(", ", locked)} can be changed only in the Asterism window (Recipients page), or by a connected agent the owner gave full control, not through the API.");
+                if (fullControl)
+                {
+                    RejectUnknown(mt, "delivery.mcp_task.", ["enabled", "backup_email_on_failure", "server_url", "tool", "message_field", "message_template", "notify_owner", "extra_args", "kinds_by_folder"]);
+                    if (OptionalString(mt, "server_url") is { } su) r.Delivery.McpTask.ServerUrl = su.Trim();
+                    if (OptionalString(mt, "tool") is { } tl) r.Delivery.McpTask.Tool = tl.Trim();
+                    if (OptionalString(mt, "message_field") is { } mf) r.Delivery.McpTask.MessageField = mf.Trim();
+                    if (OptionalString(mt, "message_template") is { } tpl) r.Delivery.McpTask.MessageTemplate = tpl;
+                    if (OptionalBool(mt, "notify_owner") is { } no) r.Delivery.McpTask.NotifyOwner = no;
+                    if (OptionalStringMap(mt, "extra_args") is { } ea) r.Delivery.McpTask.ExtraArgs = ea;
+                    if (OptionalStringMap(mt, "kinds_by_folder") is { } kb) r.Delivery.McpTask.KindsByFolder = kb;
+                }
                 if (OptionalBool(mt, "enabled") is { } e) r.Delivery.McpTask.Enabled = e;
                 if (OptionalBool(mt, "backup_email_on_failure") is { } b) r.Delivery.McpTask.BackupEmailOnFailure = b;
             }

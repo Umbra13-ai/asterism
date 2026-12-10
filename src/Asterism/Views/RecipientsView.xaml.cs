@@ -247,6 +247,9 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
             TxtMcpArgs.Text = string.Join(Environment.NewLine, m.ExtraArgs.Select(kv => $"{kv.Key} = {kv.Value}"));
             ChkMcpBackup.IsChecked = m.BackupEmailOnFailure;
             ChkMcpNotify.IsChecked = m.NotifyOwner;
+            SwConnectorAccess.IsChecked = r.Connector.Enabled;
+            ChkConnectorFull.IsChecked = r.Connector.FullControl;
+            UpdateConnectorText();
             UpdateMcpPill();
             UpdateMcpConv();
             McpToolList.Children.Clear();
@@ -375,6 +378,9 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         m.ExtraArgs = PairLines(TxtMcpArgs.Text, StringComparer.Ordinal);
         m.BackupEmailOnFailure = ChkMcpBackup.IsChecked == true;
         m.NotifyOwner = ChkMcpNotify.IsChecked == true;
+        r.Connector.Enabled = SwConnectorAccess.IsChecked == true;
+        r.Connector.FullControl = ChkConnectorFull.IsChecked == true;
+        UpdateConnectorText();
         UpdateMcpPill();
         UpdateMcpConv();
 
@@ -398,6 +404,55 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
     {
         if (_loading) return;
         ReadForm();
+        AfterChange();
+    }
+
+    /// <summary>The connector card's key line and what this agent may do.</summary>
+    private void UpdateConnectorText()
+    {
+        if (_draft is null) return;
+        var c = _draft.Connector;
+        var s = Config.Data.Settings;
+        var address = SettingsView.ConnectorAddress(s);
+        TxtConnectorKey.Text = c.KeyHash.Length == 0
+            ? "No key yet. Create a key, give it to the agent with the address below, then turn this on and save."
+            : $"Key ending …{c.KeyHint}. Address: {address}" + (s.ConnectorEnabled ? "" : " (the connector is off in Settings)");
+        BtnConnectorKey.Content = c.KeyHash.Length == 0 ? "Create Key…" : "New Key…";
+        BtnConnectorRevoke.IsEnabled = c.KeyHash.Length > 0;
+        TxtConnectorAbout.Text = c.FullControl
+            ? "With full control the agent can do anything the local API can, including changing the wake guards and other agents. It can't change connector keys or access."
+            : "Without full control the agent can read and post notes in its folders, post to any agent or group, and change its own folders, quiet hours, batching and on/off switch.";
+    }
+
+    private void OnConnectorKeyClick(object sender, RoutedEventArgs e)
+    {
+        if (_draft is null) return;
+        if (_draft.Connector.KeyHash.Length > 0 && System.Windows.MessageBox.Show(_shell.Window,
+                $"Make a new key for {_draft.Name}? The old key stops working once you save.", "New key",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        var (key, hash, hint) = ConnectorKeys.Create();
+        _draft.Connector.KeyHash = hash;
+        _draft.Connector.KeyHint = hint;
+        _draft.Connector.Enabled = true;
+        SwConnectorAccess.IsChecked = true;
+        UpdateConnectorText();
+        AfterChange();
+        var address = SettingsView.ConnectorAddress(Config.Data.Settings);
+        System.Windows.Clipboard.SetText(key);
+        InputDialogs.AskText(_shell.Window, $"Connector key for {_draft.Name}",
+            $"This key is shown only now, and it is already copied. Give it to {_draft.Name} with the address\n{address}\n\n" +
+            "The agent sends it as 'Authorization: Bearer <key>'. If its app can only take an address, use the address followed by /<key>.\n\n" +
+            "Click Save changes to turn the key on.", key);
+    }
+
+    private void OnConnectorRevokeClick(object sender, RoutedEventArgs e)
+    {
+        if (_draft is null) return;
+        _draft.Connector.KeyHash = "";
+        _draft.Connector.KeyHint = "";
+        _draft.Connector.Enabled = false;
+        SwConnectorAccess.IsChecked = false;
+        UpdateConnectorText();
         AfterChange();
     }
 

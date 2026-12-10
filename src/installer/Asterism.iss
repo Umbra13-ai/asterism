@@ -1,6 +1,6 @@
 ; Inno Setup 6 script for Asterism
 #define MyAppName "Asterism"
-#define MyAppVersion "1.0.4"
+#define MyAppVersion "1.0.5"
 #define MyAppPublisher "Umbra"
 #define MyAppExeName "Asterism.exe"
 
@@ -47,6 +47,7 @@ Source: "..\..\dist\publish\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignorever
 Source: "..\..\dist\publish\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\dist\publish\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\docs\GUIDE.md"; DestDir: "{app}"; DestName: "Guide.md"; Flags: ignoreversion
+Source: "..\..\docs\SETUP.md"; DestDir: "{app}"; DestName: "Setup.md"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--started-via ""Started from Start Menu"""

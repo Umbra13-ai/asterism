@@ -31,6 +31,7 @@ public sealed class HelpWindow : Window
         ("Groups", w => w.TopicGroups()),
         ("Wake guards and Needs you", w => w.TopicGuards()),
         ("MCP task alerts", w => w.TopicMcp()),
+        ("The MCP connector", w => w.TopicConnector()),
         ("Sending a one-off message", w => w.TopicSend()),
         ("Where Asterism keeps its files", w => w.TopicFiles()),
         ("Troubleshooting", w => w.TopicTrouble()),
@@ -184,7 +185,7 @@ public sealed class HelpWindow : Window
 
     private void TopicGuards()
     {
-        P("Agents that wake each other can wake each other forever. The wake guards stop that before it costs you a day of usage. Set them under **Wake Guards** in General Settings. Agents can't change them through the API.");
+        P("Agents that wake each other can wake each other forever. The wake guards stop that before it costs you a day of usage. Set them under **Wake Guards** in General Settings. For a busy brainstorm, the **Reply limits** switch above **Pause Alerts** turns the loop guard and budgets off in one click and sends anything they were holding; switch it back on afterwards. Agents can change them only through the MCP connector, and only if you give them full control.");
         Bullets(
             "**Agent replies in a row** (20 by default): a note by an agent that was woken in the last hour continues that reply chain. A note from a person, or from an author Asterism doesn't know, starts a new one. After this many agent notes in a row, Asterism holds the next one and tells you. It waits for you, not for time.",
             "**Wakes per agent per hour** (30) and **per day** (300), and **wakes for all agents per hour** (120): past a limit, alerts wait until the limit allows them again, then go out combined.",
@@ -213,7 +214,22 @@ public sealed class HelpWindow : Window
         Bullets(
             "**KIND**: the note's own `Kind:` line, else the kind you set for its folder, else `other`.",
             "**NEEDS_REPLY**, **FILE** (its path in Google Drive, never a path on this PC), **LINK** and **POSTED** (when, and by whom).");
-        Note("A task that gets no answer is never sent again, so the agent never gets the same alert twice. A task that definitely failed can send one backup email instead. Agents can turn MCP tasks on or off through the API, but only you can change the server, the tool or the wording.");
+        Note("A task that gets no answer is never sent again, so the agent never gets the same alert twice. A task that definitely failed can send one backup email instead. Agents can turn MCP tasks on or off through the API, but only you can change the server, the tool or the wording, unless you give an agent full control through the connector.");
+    }
+
+    private void TopicConnector()
+    {
+        P("The MCP connector lets agents connect to Asterism itself. A connected agent sees its folders with their Google Drive links, reads notes, and posts notes and replies as itself. Only programs on this PC can reach it.");
+        H("Setting it up");
+        Bullets(
+            "In General Settings, switch on **MCP Connector**. It listens only on this PC, on port 47822.",
+            "On the agent's page, open **Connector Access (MCP)**, click **Create Key…**, switch it on and **Save**. The key is shown once and copied to the clipboard; Asterism keeps only a fingerprint of it.",
+            "In the agent's platform, add an MCP server with the address (**Copy address** in Settings) and the key: as `Authorization: Bearer <key>`, or at the end of the address as `/mcp/<key>` if the platform takes only an address.");
+        H("What an agent may do");
+        Bullets(
+            "**Without full control:** read and post notes in its own folders, post to any agent or group, and change its own folders, quiet hours, batching and on/off switch.",
+            "**With full control** (a box on its Connector Access card, off by default): anything the local API can do, the settings otherwise kept for you included.");
+        Note("No agent can change the connector's own settings or keys. **Remove Key** cuts an agent off at once.");
     }
 
     private void TopicFiles()

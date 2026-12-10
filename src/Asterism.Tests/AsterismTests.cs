@@ -944,6 +944,10 @@ public sealed class AsterismTests : IDisposable
         _engine.PollOnce(); // checked at most once a minute
         Assert.Empty(_engine.GetStatusSnapshot().Warnings);
         _clock.Advance(31);
+        _engine.PollOnce(); // seen once: a copy that lasts under a minute is never reported
+        Assert.Empty(_engine.GetStatusSnapshot().Warnings);
+        Assert.Empty(popups);
+        _clock.Advance(61);
         _engine.PollOnce();
         Assert.Equal("Antigravity is running twice.", Assert.Single(_engine.GetStatusSnapshot().Warnings).Message);
         Assert.Equal(("warning", "Use one app at a time."), Assert.Single(popups));
@@ -964,6 +968,9 @@ public sealed class AsterismTests : IDisposable
         current.Add(dup);
         _clock.Advance(61);
         _engine.PollOnce();
+        Assert.Single(popups);
+        _clock.Advance(61);
+        _engine.PollOnce();
         Assert.Equal(2, popups.Count);
 
         // A restart with the duplicate still there does not announce it again.
@@ -978,6 +985,24 @@ public sealed class AsterismTests : IDisposable
         current.Clear();
         _clock.Advance(61);
         _engine.PollOnce();
+        Assert.Empty(_engine.GetStatusSnapshot().Warnings);
+    }
+
+    [Fact]
+    public void DuplicateServers_ACopyThatLastsUnderAMinute_IsNeverReported()
+    {
+        var current = new List<AgentServerProblem>();
+        var popups = new List<(string Kind, string Text)>();
+        _engine.AgentServerProbe = _ => current.ToList();
+        _engine.OnNotificationEvent += (k, t) => popups.Add((k, t));
+        _engine.PollOnce();
+        current.Add(new AgentServerProblem("dup:antigravity:1,9", "Antigravity is running twice.", "Use one app at a time."));
+        _clock.Advance(61);
+        _engine.PollOnce();
+        current.Clear(); // the one-off command finished
+        _clock.Advance(61);
+        _engine.PollOnce();
+        Assert.Empty(popups);
         Assert.Empty(_engine.GetStatusSnapshot().Warnings);
     }
 
@@ -1688,6 +1713,36 @@ public sealed class AsterismTests : IDisposable
         Assert.Equal(3, snap.RecentAlerts.Count);
         Assert.Empty(snap.Attention);
         Assert.DoesNotContain(snap.Warnings, w => w.Key.StartsWith("loop:"));
+    }
+
+    [Fact]
+    public void ReplyLimitsOff_SendsHeldAlerts_AndHoldsNothingNew()
+    {
+        Edit(c => { c.Settings.LoopHopLimit = 1; c.Settings.WakeLimitPerHour = 1; });
+        WriteFeedback(_gui, "2026-12-07 Ada - NOTICE one.md", "# One\n\nAda starts. " + LongText);
+        PollTwice();
+        WriteFeedback(_gui, "2026-12-07 Bram - NOTICE two.md", "# Two\n\nBram answers. " + LongText);
+        PollTwice();
+        Assert.NotEmpty(_engine.GetStatusSnapshot().Attention);
+
+        // Switching the limits off sends what they held and holds nothing new.
+        Assert.True(_engine.SetWakeGuards(false).Ok);
+        _engine.PollOnce();
+        var snap = _engine.GetStatusSnapshot();
+        Assert.Empty(snap.Attention);
+        Assert.DoesNotContain(snap.Warnings, w => w.Key.StartsWith("loop:") || w.Key.StartsWith("budget:"));
+        int sent = snap.RecentAlerts.Count;
+        WriteFeedback(_gui, "2026-12-07 Cleo - NOTICE three.md", "# Three\n\nCleo answers. " + LongText);
+        PollTwice();
+        WriteFeedback(_gui, "2026-12-07 Ada - NOTICE four.md", "# Four\n\nAda again. " + LongText);
+        PollTwice();
+        snap = _engine.GetStatusSnapshot();
+        Assert.Empty(snap.Attention);
+        Assert.True(snap.RecentAlerts.Count > sent);
+
+        // Back on, the limits apply again.
+        Assert.True(_engine.SetWakeGuards(true).Ok);
+        Assert.True(_engine.Config.Data.Settings.WakeGuardsEnabled);
     }
 
     [Fact]

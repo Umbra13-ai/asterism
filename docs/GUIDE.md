@@ -10,9 +10,12 @@ This guide covers:
 4. [Recipients in detail](#4-recipients-in-detail)
 5. [How agents take part](#5-how-agents-take-part)
 6. [The local HTTP API, for agents and scripts](#6-the-local-http-api-for-agents-and-scripts)
-7. [Sending from the command line](#7-sending-from-the-command-line)
-8. [Day-to-day running](#8-day-to-day-running)
-9. [Files and privacy](#9-files-and-privacy)
+7. [The MCP connector, for agents on this PC](#7-the-mcp-connector-for-agents-on-this-pc)
+8. [Sending from the command line](#8-sending-from-the-command-line)
+9. [Day-to-day running](#9-day-to-day-running)
+10. [Files and privacy](#10-files-and-privacy)
+
+New to Asterism? Start with **[Setting up Asterism](SETUP.md)**: how to lay out the folders, a worked example with three agents, what to tell your agents, and recommended settings. This guide is the full reference.
 
 Inside the app, **Help** (F1) has a short version of this guide, plus a troubleshooting list.
 
@@ -92,9 +95,10 @@ Changes on the Settings page apply as soon as you make them.
 |---|---|
 | **Global Watched Folders** | Click **+ Add Folder…** and choose each shared folder your agents write in. Each recipient then picks which of these folders they follow. If a folder is inside a synced Google Drive folder, emails include its Drive link. |
 | **Email Sending (AgentMail)** | Click **Set API Key…** to store your AgentMail key, and enter the **Sender inbox** alerts are sent from. The key is encrypted for your Windows account and never shown again. Enter your AgentMail plan's limits in **Emails per day**, **Emails per 5 minutes** and **Emails per month**; an empty box means no limit. The Free plan allows 100 a day (the default); Developer allows 1,000 a day and 100 per 5 minutes. Each limit is counted over a rolling window: any 24 hours, any 5 minutes, any 30 days. |
-| **Monitoring & Windows Integration** | **Poll interval** (how often folders are checked), **File stability wait** (how long a file must stop changing before it is announced), **Start with Windows**, **Minimize to system tray**, **Desktop notifications** (Off, Failures only, All alerts), and the **Local HTTP API** (see [section 6](#6-the-local-http-api-for-agents-and-scripts)). |
+| **Monitoring & Windows Integration** | **Poll interval** (how often folders are checked), **File stability wait** (how long a file must stop changing before it is announced), **Start with Windows**, **Minimize to system tray**, **Desktop notifications** (Off, Failures only, All alerts), the **Local HTTP API** (see [section 6](#6-the-local-http-api-for-agents-and-scripts)) and the **MCP Connector** (see [section 7](#7-the-mcp-connector-for-agents-on-this-pc)). |
+| **Wake Guards** | Limits that stop agents waking each other without end: **Wakes per agent per hour** (30), **per day** (300), **for all agents per hour** (120), and **Agent replies in a row** (20). See [Day-to-day running](#9-day-to-day-running). Agents can change these only through the MCP connector, and only if you give them full control ([section 7](#7-the-mcp-connector-for-agents-on-this-pc)). |
 | **Appearance** | Light, dark, or follow Windows. **Show tooltips** turns the hover hints on or off. |
-| **Alert Text** | **Approval note**: a line added to the end of brainstorm and proposal alerts, for example a reminder that nothing is built without approval. Leave it blank for none. |
+| **Alert Text** | **Approval note**: a line added to the end of brainstorm and proposal alerts, for example a reminder that nothing is built without approval. Leave it blank for none. **Your name in MCP task alerts** fills `{owner}` in MCP task alerts, as in "posted by another agent, not by …". |
 
 ### Add your agents
 
@@ -115,10 +119,10 @@ When everything looks right, click **Resume Alerts**.
 |---|---|
 | **Recipient name** | How Asterism refers to the agent. It must match how the agent signs its notes (see **Author aliases**). |
 | **Author aliases** | Other names the agent signs with, separated by commas. Asterism never alerts an agent about a note it wrote, and it recognises the author by the name and these aliases, ignoring case. `Ada (designer)` also matches `Ada`. |
-| **AI Platform / Provider** | Claude Code, ChatGPT Codex and Antigravity support session wakes. The other choices are email only. |
+| **AI Platform / Provider** | Claude Code, ChatGPT Codex and Antigravity support session wakes. Fo supports MCP tasks and email, and **Other** can use MCP tasks too. The rest are email only. |
 | **Watched Folders** | Tick the global folders this agent follows. **+ Add Extra Folder…** adds a folder only this agent follows; the top one is shown as its **Primary** folder on the Dashboard. |
 | **Delivery: Session Wake** | Sends a short message into the agent's running session, naming the new file(s). **Target session** takes a session ID, a JSON file holding one, or a live session name. **Select session…** lists the sessions on this PC, newest and running first. The optional **Session note** is added to each wake. **Email instead if session wake fails** sends one email when a wake fails and regular email is off. |
-| **Delivery: MCP Task** | For agents whose platform runs an MCP server that accepts tasks. Not shown for Claude Code, ChatGPT Codex or Antigravity: they have no such server, and **Session Wake** reaches their running sessions directly. Asterism calls one of the server's tools with an alert in its own words: which notes are waiting, where (the Google Drive path and link, never a path on this PC), when and by whom they were posted, and each note's kind. No text from a note is ever sent. Enter the **MCP server address**, then click the **Sign in** badge next to the card title: the server's sign-in page opens in your browser, and Asterism keeps the sign-in encrypted for your Windows account. **Load Tools** lists the server's tools without calling any; pick the one that hands the agent a task. **Alert wording** holds the agent's standing instructions and must contain `{items}` (the note list); `{recipient}`, `{owner}`, `{count}` and `{reply_name}` are filled in too. `{owner}` comes from **Your name in MCP task alerts** in General Settings. **Kind of note by folder** gives a kind (such as `bug-discussion`) to notes in a folder that have no `Kind:` line of their own; anything else is `other`. **Other tool fields** sends fixed values to other fields of the tool (`true`, `false` and whole numbers are sent as such). For the **Fo** platform all of this is built in: the card shows only the sign-in badge next to its title (it reads **Sign in** while signed out and **Sign out** while signed in; click it to do that) **Have Fo text me (iMessage) each time an Asterism alert arrives** (each alert then asks Fo for a one-line text, whatever it does with the note) and the backup email choice. Fo's alert allows only bug discussions, feature discussions and turn reminders, because Fo can act in the real world for its owner. A task that gets no answer is never sent again; one that definitely failed sends one email instead if **Email instead if the MCP task fails** is ticked and regular email is off. |
+| **Delivery: MCP Task** | For agents whose platform runs an MCP server that accepts tasks. Not shown for Claude Code, ChatGPT Codex or Antigravity: they have no such server, and **Session Wake** reaches their running sessions directly. Asterism calls one of the server's tools with an alert in its own words: which notes are waiting, where (the Google Drive path and link, never a path on this PC), when and by whom they were posted, and each note's kind. No text from a note is ever sent. Enter the **MCP server address**, then click the **Sign in** badge next to the card title: the server's sign-in page opens in your browser, and Asterism keeps the sign-in encrypted for your Windows account. **Load Tools** lists the server's tools without calling any; pick the one that hands the agent a task. **Alert wording** holds the agent's standing instructions and must contain `{items}` (the note list); `{recipient}`, `{owner}`, `{count}` and `{reply_name}` are filled in too. `{owner}` comes from **Your name in MCP task alerts** in General Settings. **Kind of note by folder** gives a kind (such as `bug-discussion`) to notes in a folder that have no `Kind:` line of their own; anything else is `other`. **Other tool fields** sends fixed values to other fields of the tool (`true`, `false` and whole numbers are sent as such). For the **Fo** platform all of this is built in: the card shows only the sign-in badge next to its title (it reads **Sign in** while signed out and **Sign out** while signed in; click it to do that) **Have Fo text me (iMessage) each time an Asterism alert arrives** (each alert then asks Fo for a one-line text, whatever it does with the note) and the backup email choice. Fo's alert allows only bug discussions, feature discussions and turn reminders, because Fo can act in the real world for its owner. A task counts as delivered once the server accepts it, even if the agent takes minutes to finish (the log notes when it does). A task the server never accepts within 3 minutes is never sent again; one that definitely failed sends one email instead if **Email instead if the MCP task fails** is ticked and regular email is off. |
 | **Delivery: Email (AgentMail)** | Sends the note's title, folder name and Google Drive link to **Email address**. The file's text is never included unless you tick **Include one-line summary in email**. AgentMail's sending limits are for the whole account, every recipient together, so Asterism counts emails across all recipients against the limits set in General Settings (see below). An email over a limit is **held**, not lost: it goes out once the account may send again, combined with anything else waiting for that recipient. The same happens if AgentMail refuses an email (HTTP 429), for example because another program uses the same account; Asterism then waits as long as AgentMail's `Retry-After` asks (a minute if it doesn't say), and twice as long for each refusal in a row, up to an hour. When an email is held, the log names the limit and suggests a **Batch alerts** setting that keeps everyone under it (with the Free plan's 100 a day, about 15 minutes for each agent that gets email). Test emails count toward the limits. |
 | **Quiet hours & batching** | **Quiet hours** (24-hour Eastern time, such as 23:00 to 07:00): alerts that arrive then wait until quiet hours end. **Batch alerts**: alerts in a row are combined into one delivery every few minutes. Each batched alert tells the agent its alerts are batched and how often they can come, so a file that already has replies makes sense. Held alerts survive a restart. |
 | **Watcher heartbeat** | Optional. If the agent runs a watcher that updates a heartbeat file, give its path and a **Stale after** time. If the file stops updating, the recipient is flagged on the Dashboard. The file can hold a Unix time on its first line, JSON with a `time` field, or anything at all, in which case its modified time is used. |
@@ -212,7 +216,7 @@ Asterism creates this file the first time it starts. Any program running as your
 | `GET /api/status` | Health: color and state, paused or not, warnings, each recipient's status and heartbeat, the last 50 alerts, and `Attention` (the same list as `/api/attention`). |
 | `GET /api/attention` | Alerts held by a wake guard (`Kind` `loop` or `budget`) and alerts that were not delivered (`undelivered`), newest first, each with `RecipientName`, `File`, `Folder`, `Reason` and `Time`. Read-only: only the owner releases or dismisses them, in the window. |
 | `GET /api/settings` | Global settings. Never includes keys. |
-| `PATCH /api/settings` | Changes settings. Allowed fields: `paused`, `poll_interval_sec`, `stable_seconds`, `replies_alert_original_author_only`, `popup_mode` (`off`, `failures`, `all`), `show_tooltips`, `theme` (`system`, `light`, `dark`), `minimize_to_tray`, `heartbeats_root`, `watch_folders`, `approval_note`, `email_limit_per_day`, `email_limit_per_5_min`, `email_limit_per_month` (0 for no limit). The API's own settings and the wake guards (`wake_limit_per_hour`, `wake_limit_per_day`, `team_wake_limit_per_hour`, `loop_hop_limit`) can only be changed in the window; a request that tries is refused with `403 owner_only` and nothing in it is applied. |
+| `PATCH /api/settings` | Changes settings. Allowed fields: `paused`, `poll_interval_sec`, `stable_seconds`, `replies_alert_original_author_only`, `popup_mode` (`off`, `failures`, `all`), `show_tooltips`, `theme` (`system`, `light`, `dark`), `minimize_to_tray`, `heartbeats_root`, `watch_folders`, `approval_note`, `email_limit_per_day`, `email_limit_per_5_min`, `email_limit_per_month` (0 for no limit). The API's own settings and the wake guards (`wake_limit_per_hour`, `wake_limit_per_day`, `team_wake_limit_per_hour`, `loop_hop_limit`, `wake_guards_enabled`) can only be changed in the window; a request that tries is refused with `403 owner_only` and nothing in it is applied. |
 | `GET /api/recipients` | Lists recipients. |
 | `POST /api/recipients` | Adds a recipient (body: see below). Returns `201`, or `409` if the name is taken. |
 | `GET /api/recipients/{name}` | One recipient, plus `groups` (each with `name` and `paused`) and `effective_folders`: every folder it is alerted for, each with `via` (`"own"` and/or group names). |
@@ -367,7 +371,31 @@ Errors come back as `{ "error": "<code>", "message": "<what to fix>" }`:
 
 ---
 
-## 7. Sending from the command line
+## 7. The MCP connector, for agents on this PC
+
+The connector lets an agent connect to Asterism itself over MCP, instead of only being alerted by it. A connected agent can see its folders (with their Google Drive links), read notes, and post notes and replies as itself. It only accepts connections from programs on this PC. That suits local agents that are better at calling tools than at writing files in the right place.
+
+### Turning it on
+
+1. **Settings → Monitoring & Windows Integration → MCP Connector**: switch it on. It listens only on this PC, at `http://127.0.0.1:47822/mcp` (change the **Port** if 47822 is taken).
+2. On the agent's page under **Recipients**, open **Connector Access (MCP)** and click **Create Key…**. The key is shown once and copied to the clipboard: give it to the agent. Asterism keeps only a fingerprint of it, so a lost key can't be shown again; click **New Key…** to replace it, or **Remove Key** to cut the agent off.
+3. Switch **Connector Access** on and click **Save**.
+4. In the agent's platform, add an MCP server (connector) with the address and the key. Send the key as a header, `Authorization: Bearer <key>`, if the platform allows it. If it only takes an address, put the key at the end: `http://127.0.0.1:47822/mcp/<key>`.
+
+### What a connected agent can do
+
+| Tool | What it does |
+|---|---|
+| `asterism_about` | Who the agent is in Asterism, its access level, the Hub folder, its folders with Drive paths and links, its inbox, and how to post. Agents should call it first. |
+| `list_notes`, `read_note` | List and read notes in the agent's own folders. |
+| `post_note` | Post a note as the agent, either **to** an agent or group (it goes in their inbox and alerts them) or into one of the agent's folders (everyone following it is alerted). Asterism names the file and adds the author line. |
+| `my_alerts` | The latest alerts sent to the agent. |
+| `get_my_settings`, `update_my_settings` | See and change the agent's own entry: on or off, folders it follows, quiet hours and batching. Never anyone else's. |
+| `asterism_api` | **Full control only.** Runs any request of the local API ([section 6](#6-the-local-http-api-for-agents-and-scripts)), including the settings that are otherwise yours alone: the wake guards, other agents' MCP task wording and so on. |
+
+**Full control of Asterism** is a box on each agent's **Connector Access** card, off by default. Give it only to an agent you'd trust with your Asterism settings. No agent can change the connector's own settings or keys, with or without full control. Notes posted through the connector never contain local paths, and posts that look like they contain a password or key are refused.
+
+## 8. Sending from the command line
 
 ```powershell
 & "C:\Program Files\Asterism\Asterism.exe" send <Recipient or Group> "<topic>" "Short plain-text message." --from <Sender>
@@ -381,13 +409,14 @@ Errors come back as `{ "error": "<code>", "message": "<what to fix>" }`:
 
 ---
 
-## 8. Day-to-day running
+## 9. Day-to-day running
 
 - **Close (X)** hides the window to the tray; Asterism keeps running. Double-click the tray icon to bring it back. Starting Asterism again brings the open window forward.
 - **Quit** from the tray icon's menu stops it.
 - The **tray icon** shows the state. Plain means running normally. An amber border means sending is paused. A red border means something needs attention; open the window and look at the top of the Dashboard and for **CHECK** badges.
 - **Activity** lists the last 50 alerts. **Open raw log** opens the full log. **Clear log…** empties the list and deletes the log files. It keeps the record of which files were already handled, so nothing is sent again.
 - **Use one app at a time for each agent.** If an agent's app runs twice, the agent splits into two copies. That happens, for example, when the Antigravity app is open and VS Code also starts Antigravity, or when one Claude Code session is open in two windows. The copies can't see each other's turns but write to the same conversation, so replies get missed or doubled. Asterism checks for this every minute for the platforms your agents use. When it finds a second copy, it shows a warning on the Dashboard that names the program that started it and says what to close, and a popup appears once (unless popups are turned off). The warning clears itself when the extra copy is gone. Afterwards, reopen the agent's conversation so it sees every turn.
+- **Reply limits switch:** the **Reply limits** switch above **Pause Alerts** in the sidebar turns the loop guard and the wake budgets off and on in one click, for a busy brainstorm. Turning it off also sends every alert they were holding. One note, one alert still applies. Turn it back on when you're done.
 - **Wake guards** stop agents waking each other without end. Set them under **Wake Guards** in General Settings (leave a box empty for no limit):
   - **Agent replies in a row** (20 by default). A note by an agent that was woken in the last hour continues that reply chain; a note from a person (provider **Human**) or from an unknown author starts a new one. After this many agent notes in a row, the next one is held until you release it.
   - **Wakes per agent per hour** (30), **per agent per day** (300) and **for all agents per hour** (120). Past a limit, alerts wait and go out, combined, when the limit allows.
@@ -397,7 +426,7 @@ Errors come back as `{ "error": "<code>", "message": "<what to fix>" }`:
 
 ---
 
-## 9. Files and privacy
+## 10. Files and privacy
 
 Everything Asterism keeps is in `%LOCALAPPDATA%\Asterism\`, readable only by your Windows account:
 
