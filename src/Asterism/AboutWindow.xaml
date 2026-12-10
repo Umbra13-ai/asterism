@@ -78,7 +78,7 @@
         <Border Margin="0,18,0,0" Padding="14,12" CornerRadius="8" BorderThickness="1"
                 Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}">
             <TextBlock Style="{StaticResource Body}" FontSize="12" Foreground="{DynamicResource Text2Brush}"
-                       Text="Claude and Claude Code are trademarks of Anthropic. ChatGPT and Codex are trademarks of OpenAI. Gemini and Antigravity are trademarks of Google. Asterism is an independent project and is not affiliated with, endorsed by, or sponsored by any of them. These names are used only to identify the platforms Asterism works with."/>
+                       Text="Claude and Claude Code are trademarks of Anthropic. ChatGPT and Codex are trademarks of OpenAI. Gemini and Antigravity are trademarks of Google. Fo is a product of Wajo. Asterism is an independent project and is not affiliated with, endorsed by, or sponsored by any of them. These names and the platforms&apos; logos shown in the app belong to their owners and are used only to identify the platforms Asterism works with."/>
         </Border>
 
         <!-- 7. Disclaimer -->

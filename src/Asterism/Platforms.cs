@@ -22,8 +22,14 @@ public sealed class PlatformInfo
     public required Color Background { get; init; }
     /// <summary>Avatar border; null uses the theme's strong border.</summary>
     public Color? Border { get; init; }
-    /// <summary>Icon file in Assets/Platforms.</summary>
+    /// <summary>
+    /// When set, the colors come from theme brushes named {ThemeKey}BgBrush, {ThemeKey}LineBrush, {ThemeKey}TagBgBrush
+    /// and {ThemeKey}TagFgBrush (ThemeHelper) instead of the fixed colors above, so they change with dark/light mode.
+    /// </summary>
+    public string? ThemeKey { get; init; }
+    /// <summary>Icon file in Assets/Platforms (and the light-theme version when it differs).</summary>
     public required string Icon { get; init; }
+    public string IconLight { get; init; } = "";
 
     public bool SessionCapable => Kind != "email_only";
     public string ShortName => Label.Split(' ')[0];
@@ -31,8 +37,7 @@ public sealed class PlatformInfo
 
 /// <summary>
 /// The platform list, colors and icons, from the redesign mockup (mockup.html, PLATFORMS).
-/// The icons are original, generic PNGs rendered from the redesign's SVG files (no third-party logos);
-/// see Assets/Platforms/source/README.md.
+/// The icons are PNGs rendered from the redesign's SVG files; see Assets/Platforms/source/README.md.
 /// </summary>
 public static class Platforms
 {
@@ -51,22 +56,23 @@ public static class Platforms
         new()
         {
             Name = "Antigravity (Gemini)", Label = "Antigravity", Kind = "antigravity", Icon = "antigravity.png",
-            Color = Rgb(0x63, 0x66, 0xF1), Background = Argb(0x26, 0x63, 0x66, 0xF1), Border = Argb(0x66, 0x63, 0x66, 0xF1)
+            Color = Rgb(0x31, 0x86, 0xFF), Background = Argb(0x24, 0x31, 0x86, 0xFF), Border = Argb(0x66, 0x31, 0x86, 0xFF)
         },
         new()
         {
-            Name = "Instinct", Label = "Instinct", Kind = "email_only", Icon = "instinct.png",
-            Color = Rgb(0xF5, 0x9E, 0x0B), Background = Argb(0x24, 0xF5, 0x9E, 0x0B), Border = Argb(0x61, 0xF5, 0x9E, 0x0B)
+            Name = "Instinct", Label = "Instinct", Kind = "email_only", Icon = "instinct-dark.png", IconLight = "instinct-light.png",
+            Color = Rgb(0xE7, 0xDF, 0xD5), Background = Argb(0x1F, 0xF3, 0xEF, 0xEA), Border = Argb(0x57, 0xF3, 0xEF, 0xEA),
+            ThemeKey = "Instinct"
         },
         new()
         {
             Name = "Muse", Label = "Muse", Kind = "email_only", Icon = "muse.png",
-            Color = Rgb(0xEC, 0x48, 0x99), Background = Argb(0x24, 0xEC, 0x48, 0x99), Border = Argb(0x66, 0xEC, 0x48, 0x99)
+            Color = Rgb(0x00, 0x82, 0xFB), Background = Argb(0x24, 0x00, 0x82, 0xFB), Border = Argb(0x66, 0x00, 0x82, 0xFB)
         },
         new()
         {
-            Name = "Fo", Label = "Fo", Kind = "email_only", Icon = "other-ai.png",
-            Color = Rgb(0x14, 0xB8, 0xA6), Background = Argb(0x24, 0x14, 0xB8, 0xA6), Border = Argb(0x61, 0x14, 0xB8, 0xA6)
+            Name = "Fo", Label = "Fo", Kind = "email_only", Icon = "fo.png",
+            Color = Rgb(0xE8, 0x7E, 0xB0), Background = Argb(0xFF, 0x23, 0x10, 0x20), Border = Argb(0x80, 0xE8, 0x7E, 0xB0)
         },
         new()
         {
@@ -122,8 +128,11 @@ public static class Platforms
     public static bool SupportsSession(string? provider) =>
         AsterismEngine.ProviderSupportsSession(provider) && KindFor(provider) != "email_only";
 
-    /// <summary>The platform-colour brush for the dashboard breakdown dot.</summary>
-    public static System.Windows.Media.Brush DotBrush(PlatformInfo p) => Brush(p.Color);
+    /// <summary>The brand-colour brush for the dashboard breakdown dot (the theme brush for theme-tinted platforms).</summary>
+    public static System.Windows.Media.Brush DotBrush(PlatformInfo p) =>
+        p.ThemeKey is { } key && System.Windows.Application.Current?.TryFindResource(key + "TagFgBrush") is System.Windows.Media.Brush b
+            ? b
+            : Brush(p.Color);
 
     public static SolidColorBrush Brush(Color c)
     {
@@ -134,10 +143,10 @@ public static class Platforms
 
     private static readonly Dictionary<string, ImageSource?> ImageCache = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The platform's icon, or null if the file is not in the build.</summary>
+    /// <summary>The platform's icon for the current Windows theme, or null if the file is not in the build.</summary>
     public static ImageSource? IconImage(PlatformInfo p)
     {
-        var file = p.Icon;
+        var file = !ThemeHelper.IsDark && p.IconLight.Length > 0 ? p.IconLight : p.Icon;
         if (ImageCache.TryGetValue(file, out var cached)) return cached;
         ImageSource? img = null;
         try
@@ -204,6 +213,9 @@ public sealed class PlatformAvatar : Border
         HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
         RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.HighQuality);
         Child = _image;
+        // Some icons have a light-theme version: reload when the theme switches (subscribed only while shown).
+        Loaded += (_, _) => { ThemeHelper.ThemeChanged += Rebuild; Rebuild(); };
+        Unloaded += (_, _) => ThemeHelper.ThemeChanged -= Rebuild;
         Rebuild();
     }
 
@@ -213,9 +225,17 @@ public sealed class PlatformAvatar : Border
         Width = Size;
         Height = Size;
         CornerRadius = new CornerRadius(Size >= 40 ? 11 : Size >= 34 ? 9 : 7);
-        Background = Platforms.Brush(p.Background);
-        if (p.Border is { } border) BorderBrush = Platforms.Brush(border);
-        else SetResourceReference(BorderBrushProperty, "LineStrongBrush");
+        if (p.ThemeKey is { } key)
+        {
+            SetResourceReference(BackgroundProperty, key + "BgBrush");
+            SetResourceReference(BorderBrushProperty, key + "LineBrush");
+        }
+        else
+        {
+            Background = Platforms.Brush(p.Background);
+            if (p.Border is { } border) BorderBrush = Platforms.Brush(border);
+            else SetResourceReference(BorderBrushProperty, "LineStrongBrush");
+        }
         _image.Source = Platforms.IconImage(p);
     }
 }
@@ -248,7 +268,15 @@ public sealed class PlatformTag : Border
     {
         var p = Platforms.ForDisplay(Provider);
         _text.Text = string.IsNullOrWhiteSpace(Provider) ? p.Name : Provider;
-        Background = Platforms.Brush(p.Background);
-        _text.Foreground = Platforms.Brush(p.Color);
+        if (p.ThemeKey is { } key)
+        {
+            SetResourceReference(BackgroundProperty, key + "TagBgBrush");
+            _text.SetResourceReference(TextBlock.ForegroundProperty, key + "TagFgBrush");
+        }
+        else
+        {
+            Background = Platforms.Brush(p.Background);
+            _text.Foreground = Platforms.Brush(p.Color);
+        }
     }
 }

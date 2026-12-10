@@ -73,7 +73,7 @@ Asterism bundles open-source components under their own licenses (MIT, Apache 2.
 
 ## Trademarks
 
-Claude and Claude Code are trademarks of Anthropic. ChatGPT and Codex are trademarks of OpenAI. Gemini and Antigravity are trademarks of Google. Fo is a product of Wajo. Asterism is an independent project and is not affiliated with, endorsed by, or sponsored by any of them. These names are used only to identify the platforms Asterism works with.
+Claude and Claude Code are trademarks of Anthropic. ChatGPT and Codex are trademarks of OpenAI. Gemini and Antigravity are trademarks of Google. Fo is a product of Wajo. Asterism is an independent project and is not affiliated with, endorsed by, or sponsored by any of them. These names and the platforms' logos shown in the app belong to their owners and are used only to identify the platforms Asterism works with.
 
 ## Author
 

@@ -78,7 +78,9 @@ public static class ThemeHelper
         ("GreenBrush", "#22C55E"), ("GreenBgBrush", "#2422C55E"), ("AmberBrush", "#F59E0B"), ("AmberBgBrush", "#24F59E0B"),
         ("RedBrush", "#EF4444"), ("RedSoftBrush", "#FCA5A5"), ("RedBgBrush", "#24EF4444"),
         ("DisabledBgBrush", "#261419"), ("DisabledLineBrush", "#7F1D1D"), ("DisabledHoverBrush", "#301920"),
-        ("TitlebarBrush", "#0C1017")
+        ("TitlebarBrush", "#0C1017"),
+        // Instinct has no brand colour: a sand tint that follows the theme (--instinct-* in the mockup).
+        ("InstinctBgBrush", "#1FF3EFEA"), ("InstinctLineBrush", "#57F3EFEA"), ("InstinctTagBgBrush", "#1FF3EFEA"), ("InstinctTagFgBrush", "#E7DFD5")
     ];
 
     private static readonly (string, string)[] Light =
@@ -90,7 +92,8 @@ public static class ThemeHelper
         ("GreenBrush", "#16A34A"), ("GreenBgBrush", "#1F16A34A"), ("AmberBrush", "#D97706"), ("AmberBgBrush", "#1FD97706"),
         ("RedBrush", "#DC2626"), ("RedSoftBrush", "#991B1B"), ("RedBgBrush", "#1CDC2626"),
         ("DisabledBgBrush", "#FEF2F2"), ("DisabledLineBrush", "#EF4444"), ("DisabledHoverBrush", "#FEE2E2"),
-        ("TitlebarBrush", "#E3E8F2")
+        ("TitlebarBrush", "#E3E8F2"),
+        ("InstinctBgBrush", "#F3EFEA"), ("InstinctLineBrush", "#D6CEC4"), ("InstinctTagBgBrush", "#F3EFEA"), ("InstinctTagFgBrush", "#292524")
     ];
 
     private static readonly (string, string)[] Shared =

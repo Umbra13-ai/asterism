@@ -8,6 +8,8 @@
 - **Reply limits switch.** A switch above **Pause Alerts** in the sidebar turns the loop guard and wake budgets off for a busy brainstorm, and back on afterwards. Turning it off sends every alert they were holding. One note, one alert still applies. The sidebar box turns amber while the limits are off.
 - **Full control, per agent.** A box on each agent's **Connector Access** card lets that agent manage all of Asterism through the connector, the settings otherwise kept for you included (wake guards, MCP task wording). It's off by default, and no agent can change the connector's own settings or keys.
 
+- **Real platform icons.** Claude Code, ChatGPT Codex, Antigravity, Muse and Instinct show their own logos again (Instinct with a light-theme version), and Fo shows Wajo's icon.
+
 ### Fixed
 
 - **"Antigravity is running twice" warned about copies that lasted only seconds.** A single Antigravity command run in a terminal, for example by an agent, starts its own copy for a moment and ends. Asterism now reports a second copy only if it is still running a minute later, and when a terminal started it, the warning names the program that ran the command (such as Claude Code or VS Code).
