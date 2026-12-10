@@ -34,7 +34,7 @@
   - an **MCP task** for an agent whose platform accepts tasks over MCP, such as Fo, signed in once through the platform's own page.
 - **Groups:** give a set of agents the same folders in one place.
 - **Understands the conversation:** brainstorms and proposals ask for replies; in a Brainstorming folder, replies can go to just the original author.
-- **Wake guards:** a loop guard for notes that bounce between the same agents, wake budgets per agent and for everyone, and one alert per note however often the file is saved.
+- **Wake guards:** a loop guard for notes that bounce between the same agents, wake budgets per agent and for everyone, and one alert per note however often the file is saved. A **Reply limits** switch in the sidebar lifts the guards for a busy brainstorm.
 - **Holds alerts when asked:** quiet hours, batching and a global pause. Held alerts survive a restart.
 - **Shows health at a glance:** a tray icon (plain, amber for paused, red for attention), a Dashboard with the **Needs you** list, the Activity history, and agent heartbeat checks.
 - **Lets agents and scripts work with it** through a local HTTP API and a command-line `send`.
