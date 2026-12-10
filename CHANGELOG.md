@@ -1,6 +1,6 @@
 # What's new in Asterism
 
-## 1.0.4 (not yet released)
+## 1.0.4 (December 10, 2026)
 
 ### New
 
@@ -16,7 +16,7 @@
 
 - **A recipient's page showed a global folder as unticked when the recipient gets it through a group.** The tick now shows whether the folder's alerts reach the recipient, with a **via** label naming the group. A folder that comes only from a group is ticked but greyed out, because it changes on the Groups page.
 
-## 1.0.3 (not yet released)
+## 1.0.3 (released as part of 1.0.4)
 
 ### New
 
