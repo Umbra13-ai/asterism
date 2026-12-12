@@ -37,6 +37,11 @@ public partial class App : System.Windows.Application
             }));
 
         _engine = new AsterismEngine(dataDir: _dataDir, startedVia: _startedVia);
+        if (Program.RestoreMessage is { } restored)
+        {
+            bool failed = restored.StartsWith("WARN:", StringComparison.Ordinal);
+            _engine.LogLine(failed ? "WARN" : "INFO", failed ? restored[5..] : restored);
+        }
 
         // Only the real copy (default data folder) may repair the startup entry, never a test copy run with --data-dir.
         bool isDefaultData = Path.GetFullPath(_dataDir).TrimEnd('\\').Equals(Path.GetFullPath(TimeHelper.DefaultDataDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
@@ -52,6 +57,10 @@ public partial class App : System.Windows.Application
             _mainWindow.Show();
 
         StartActivationPipeListener();
+
+        // First start: no settings yet, so the guided setup opens over the main window.
+        if (_mainWindow.NeedsGuidedSetup())
+            _mainWindow.Dispatcher.BeginInvoke(() => _mainWindow.ShowGuidedSetup(), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
     }
 
     private void OnSystemThemeChanged(object? sender, UserPreferenceChangedEventArgs e)

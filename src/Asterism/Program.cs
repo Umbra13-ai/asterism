@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
@@ -12,6 +13,39 @@ public static class Program
     // The installer's AppMutex waits on this name (default data folder); keep the two in step.
     private const string MutexBaseName = @"Local\AsterismSingleInstanceMutex";
     private const string PipeBaseName = "AsterismActivatePipe";
+
+    private static Mutex? _instanceMutex;
+
+    /// <summary>
+    /// Lets go of the one-instance lock before an update, so the installer (which waits on it) can start while
+    /// this copy is quitting. Called on the thread that took the lock (the UI thread, which runs Main).
+    /// </summary>
+    public static void ReleaseInstanceLock()
+    {
+        if (_instanceMutex is null) return;
+        try { _instanceMutex.ReleaseMutex(); } catch (ApplicationException) { }
+        _instanceMutex.Dispose();
+        _instanceMutex = null;
+    }
+
+    /// <summary>What happened to a restore applied at this start, for the log; null when there was none.</summary>
+    public static string? RestoreMessage { get; private set; }
+
+    /// <summary>
+    /// Starts a new copy of Asterism for the same data folder and quits this one; the new copy waits for this one to exit.
+    /// </summary>
+    public static void RestartApp(string dataDir, bool isDefaultData)
+    {
+        var exe = Environment.ProcessPath ?? throw new InvalidOperationException("No program path.");
+        var psi = new ProcessStartInfo(exe) { UseShellExecute = false };
+        psi.ArgumentList.Add("--started-via");
+        psi.ArgumentList.Add("Restarted after a restore");
+        psi.ArgumentList.Add("--wait-pid");
+        psi.ArgumentList.Add(Environment.ProcessId.ToString());
+        if (!isDefaultData) { psi.ArgumentList.Add("--data-dir"); psi.ArgumentList.Add(dataDir); }
+        ReleaseInstanceLock();
+        Process.Start(psi);
+    }
 
     /// <summary>The window-activation pipe for this data folder (set in Main).</summary>
     public static string ActivatePipeName { get; private set; } = PipeBaseName;
@@ -33,19 +67,38 @@ public static class Program
         string startedVia = GetArgValue(args, "--started-via") ?? (startInTray ? "Started with Windows (tray)" : "Started manually");
         string dataDir = GetArgValue(args, "--data-dir") ?? TimeHelper.DefaultDataDir;
 
+        // A restart after a restore: let the old copy finish quitting (it may still be saving files) first.
+        if (int.TryParse(GetArgValue(args, "--wait-pid"), out int waitPid))
+        {
+            try { using var old = Process.GetProcessById(waitPid); old.WaitForExit(60_000); }
+            catch (ArgumentException) { } // already gone
+            catch (InvalidOperationException) { }
+        }
+
         // One instance per data folder; the default folder uses the plain names, which the installer waits on.
         var suffix = InstanceSuffix(dataDir);
         ActivatePipeName = PipeBaseName + suffix;
-        using var mutex = new Mutex(initiallyOwned: true, MutexBaseName + suffix, out bool createdNew);
+        var mutex = new Mutex(initiallyOwned: true, MutexBaseName + suffix, out bool createdNew);
         if (!createdNew)
         {
+            mutex.Dispose();
             SignalExistingInstance();
             return 0;
+        }
+        _instanceMutex = mutex;
+
+        // A restore chosen in Settings is applied here, before the engine opens any file.
+        try { RestoreMessage = Backup.ApplyPendingRestore(dataDir, AppInfo.Version, DateTimeOffset.Now); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+        {
+            RestoreMessage = $"WARN:The backup could not be restored ({ex.Message}). The settings in place are unchanged.";
         }
 
         var app = new App(dataDir, startedVia, startInTray);
         app.InitializeComponent();
-        return app.Run();
+        var code = app.Run();
+        ReleaseInstanceLock();
+        return code;
     }
 
     private static string InstanceSuffix(string dataDir)

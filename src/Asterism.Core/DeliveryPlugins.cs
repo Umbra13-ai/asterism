@@ -807,7 +807,7 @@ public sealed class SessionWakePlugin : IDeliveryPlugin
     public static string DescribeFiles(NoticePayload notice)
     {
         var files = notice.SourceFiles()
-            .Select(f => SafetyChecks.ForWakeMessage(string.IsNullOrEmpty(f.FolderPath) ? f.FileName : Path.Combine(f.FolderPath, f.FileName)))
+            .Select(f => SafetyChecks.ForWakePath(string.IsNullOrEmpty(f.FolderPath) ? f.FileName : Path.Combine(f.FolderPath, f.FileName)))
             .ToList();
         if (files.Count == 1) return $"New file: {files[0]}";
         var shown = files.Take(10).ToList();
@@ -1015,7 +1015,7 @@ public sealed class SessionWakePlugin : IDeliveryPlugin
             }
 
             // An empty working folder owned by Asterism, so the wake does not load the user-profile project's notes.
-            var workDir = Path.Combine(_dataDir, "claude-wake-cwd");
+            var workDir = Path.Combine(_dataDir, SessionDiscovery.WakeHelperFolderName);
             Directory.CreateDirectory(workDir);
             var psi = new ProcessStartInfo
             {

@@ -90,6 +90,9 @@ public sealed class FolderVm
     /// <summary>The recipient follows the folder itself, so its tick can be changed here (a group-only folder changes on the Groups page).</summary>
     public bool CanToggle { get; init; } = true;
     public string Tooltip { get; init; } = "";
+    /// <summary>The folder's role label ("Discussion"…), shown on the Settings folder list.</summary>
+    public string RoleLabel { get; init; } = "";
+    public string RoleTooltip { get; init; } = "";
 }
 
 /// <summary>One session in the session picker drawer.</summary>

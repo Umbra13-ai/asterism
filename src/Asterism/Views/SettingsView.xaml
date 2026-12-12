@@ -26,6 +26,9 @@
                                     <Border Style="{StaticResource FolderItem}">
                                         <DockPanel>
                                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button Style="{StaticResource BtnSm}" Margin="0,0,6,0" Tag="{Binding Path}" Click="OnFolderRoleClick" ToolTip="{Binding RoleTooltip}">
+                                                    <TextBlock><Run Text="Role: "/><Run Text="{Binding RoleLabel, Mode=OneWay}" FontWeight="SemiBold"/><Run Text=" ▾"/></TextBlock>
+                                                </Button>
                                                 <Button x:Name="CopyBtn" Style="{StaticResource BtnSm}" Content="Copy Drive link" Tag="{Binding DriveUrl}" Click="OnCopyDriveClick" ToolTip="{Binding DriveUrl}"/>
                                                 <TextBlock x:Name="LocalOnly" Text="Local only" FontSize="11.5" Foreground="{DynamicResource Text3Brush}" VerticalAlignment="Center" Visibility="Collapsed"
                                                            ToolTip="Not inside a synced Google Drive folder: emails will not include a Drive link."/>
@@ -233,6 +236,22 @@
                             </DockPanel>
                         </Border>
 
+                        <Border Style="{StaticResource SettingRow}">
+                            <StackPanel>
+                                <DockPanel>
+                                    <ToggleButton x:Name="SwUpdates" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnUpdatesClick"/>
+                                    <StackPanel Margin="0,0,16,0">
+                                        <TextBlock Text="Check for updates" FontWeight="SemiBold"/>
+                                        <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Text="Once a day, Asterism asks GitHub whether a newer release is out and, if so, offers it on the Dashboard. Nothing about you or your agents is sent."/>
+                                    </StackPanel>
+                                </DockPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <Button x:Name="BtnCheckUpdates" Style="{StaticResource BtnSm}" Content="Check now" Click="OnCheckUpdatesClick"/>
+                                    <TextBlock x:Name="TxtUpdateStatus" Style="{StaticResource Desc}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
                         <Border Style="{StaticResource SettingRow}" BorderThickness="0" Padding="0,10,0,0">
                             <DockPanel>
                                 <ToggleButton x:Name="SwStartup" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnStartupClick"/>
@@ -242,6 +261,23 @@
                                 </StackPanel>
                             </DockPanel>
                         </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- Backup and restore -->
+                <Border Style="{StaticResource SettingsCard}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="Backup &amp; Restore" Margin="0,0,0,6"/>
+                        <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap"
+                                   Text="Saves your settings, agents, groups, folders and alert history in one .zip file: keep it somewhere safe, or use it to move Asterism to another PC. Your notes stay in their folders and aren't part of it."/>
+                        <CheckBox x:Name="ChkBackupKeys" Margin="0,10,0,0" IsChecked="True" Content="Include saved keys and sign-ins (AgentMail key, MCP sign-ins)"/>
+                        <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="26,2,0,0"
+                                   Text="Windows encrypts them for your account, so they only work again on this Windows account. On another PC, enter the key and sign in again."/>
+                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                            <Button x:Name="BtnBackup" Style="{StaticResource BtnSm}" Content="Back up…" Click="OnBackupClick"/>
+                            <Button x:Name="BtnRestore" Style="{StaticResource BtnSm}" Content="Restore…" Margin="8,0,0,0" Click="OnRestoreClick"/>
+                            <TextBlock x:Name="TxtBackupStatus" Style="{StaticResource Desc}" VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap"/>
+                        </StackPanel>
                     </StackPanel>
                 </Border>
 

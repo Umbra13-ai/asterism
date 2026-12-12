@@ -181,6 +181,32 @@ public sealed class AsterismTests : IDisposable
     }
 
     [Fact]
+    public void DiscussionRole_WorksForAnyFolderName()
+    {
+        var ideas = Path.Combine(_feedbackDir, "Ideas");
+        Directory.CreateDirectory(ideas);
+        Edit(c =>
+        {
+            c.Settings.WatchFolders.Add(new WatchFolderConfig { Name = "Ideas", Path = ideas, Role = FolderRoles.Discussion });
+            foreach (var r in c.Recipients) r.Folders.Add(ideas);
+        });
+        _engine.PollOnce(); // the new folder is seeded
+        WriteFeedback(ideas, "2026-12-07 Ada (designer) - BRAINSTORM lanterns.md", "Status: Open for comment\n\n# Lanterns\n\nIdea text.\n");
+        PollTwice();
+        WriteFeedback(ideas, "2026-12-07 Bram (writer) - RE lanterns.md",
+            "# RE: Lanterns\n\nRe: \"2026-12-07 Ada (designer) - BRAINSTORM lanterns.md\"\n\nNice.\n");
+        PollTwice();
+        Assert.Equal(["Ada"], _engine.GetStatusSnapshot().RecentAlerts[0].Recipients.Keys);
+
+        Assert.Equal(FolderRoles.Discussion, FolderRoles.FromName("Team Room"));
+        Assert.Equal(FolderRoles.Announcements, FolderRoles.FromName("Bulletin Board"));
+        Assert.Equal(FolderRoles.Requests, FolderRoles.FromName("Help Desk"));
+        Assert.Equal(FolderRoles.Inbox, FolderRoles.FromName("Ada", Path.Combine(_root, "Mailboxes", "Ada")));
+        Assert.Equal(FolderRoles.General, FolderRoles.FromName("Notes"));
+        Assert.NotNull(ConfigStore.Validate(new HubConfig { Settings = new HubSettings { WatchFolders = [new WatchFolderConfig { Path = ideas, Role = "chat" }] } }));
+    }
+
+    [Fact]
     public void ReplyWithUnknownOriginalAuthor_AlertsAllSubscribers_AndSaysSo()
     {
         WriteFeedback(_brainstorming, "2026-12-07 Bram - RE something nobody wrote.md", "# RE: Something\n\nRe: an idea that is not here\n\nReply text.\n");
@@ -803,6 +829,95 @@ public sealed class AsterismTests : IDisposable
         Assert.DoesNotContain("batched files", described);
     }
 
+    // ----- Code review fixes (Dec 2026) -------------------------------------------------------------
+
+    [Fact]
+    public void NoteDuringPause_WaitsAndIsSentOnResume_EvenAfterARestart()
+    {
+        Edit(c => c.Settings.Paused = true);
+        WriteFeedback(_brainstorming, "2026-12-07 Ada (designer) - BRAINSTORM paused note.md",
+            "Status: Open for comment (brainstorm, nothing built)\n\n# Paused note\n\nSummary.\n");
+        PollTwice();
+        Assert.Empty(_engine.GetStatusSnapshot().RecentAlerts);
+
+        Restart(); // the settings (still paused) and the queue are kept on disk
+        PollTwice();
+        Assert.Empty(_engine.GetStatusSnapshot().RecentAlerts);
+
+        Edit(c => c.Settings.Paused = false);
+        _engine.PollOnce();
+        var rec = Assert.Single(_engine.GetStatusSnapshot().RecentAlerts);
+        Assert.Equal(3, rec.Recipients.Count); // everyone but the author
+    }
+
+    [Fact]
+    public void QueueThatCannotBeSaved_LeavesTheNoteToBeTriedAgain()
+    {
+        var blocker = Path.Combine(_dataDir, "pending.json");
+        if (File.Exists(blocker)) File.Delete(blocker);
+        Directory.CreateDirectory(blocker); // a folder where the queue file should go: every save fails
+        WriteFeedback(_brainstorming, "2026-12-07 Ada (designer) - BRAINSTORM unsaved queue.md",
+            "Status: Open for comment (brainstorm, nothing built)\n\n# Unsaved queue\n\nSummary.\n");
+        PollTwice();
+        Assert.Empty(_engine.GetStatusSnapshot().RecentAlerts);
+
+        Directory.Delete(blocker);
+        _clock.Advance(1);
+        PollTwice();
+        Assert.Single(_engine.GetStatusSnapshot().RecentAlerts);
+    }
+
+    [Fact]
+    public void HeldBackupEmail_ForAnMcpOnlyRecipient_IsKept()
+    {
+        Edit(c =>
+        {
+            var ada = R(c, "Ada");
+            ada.Delivery.Email.Enabled = false;
+            ada.Delivery.SessionWake.BackupEmailOnFailure = false;
+            ada.Delivery.McpTask.BackupEmailOnFailure = true;
+        });
+        var ada = R(_engine.Config.Data, "Ada");
+        var item = new AsterismEngine.PendingItem
+        {
+            Id = "held1", RecipientId = ada.Id, RecipientName = "Ada", QueuedAt = _clock.Read(), OnlyMethod = "backup_email",
+            Notice = new NoticePayload { Sender = "Asterism", Subject = "s", Body = "b", SourceFileName = "held.md", SourceFolderPath = _brainstorming }
+        };
+        File.WriteAllText(Path.Combine(_dataDir, "pending.json"), JsonSerializer.Serialize(new[] { item }), Encoding.UTF8);
+        Restart();
+        _engine.PollOnce();
+        Assert.Contains(_engine.GetStatusSnapshot().RecentAlerts, a => a.Recipients.ContainsKey("Ada"));
+    }
+
+    [Fact]
+    public void LongPath_KeepsTheWholeFileName()
+    {
+        var deep = Path.Combine(_root, new string('d', 120), new string('e', 120), new string('f', 60));
+        var name = "from-ada_2026-12-11_0900_a-fairly-long-topic-name-that-must-survive.md";
+        var text = SessionWakePlugin.DescribeFiles(new NoticePayload { SourceFileName = name, SourceFolderPath = deep });
+        Assert.EndsWith(name, text);
+        Assert.True(text.Length <= 260 + "New file: ".Length);
+        Assert.Contains("...", text);
+    }
+
+    [Fact]
+    public void NeedsReplyLine_DecidesOverTheKindOfNote()
+    {
+        var plain = WriteFeedback(_gui, "from-ada_2026-12-11_0900_question.md", "From: Ada\nNeeds reply: yes\n\n# Question\n\nCan you check this?\n");
+        Assert.True(FeedbackParser.Parse(plain, "GUI", _gui).NeedsReply);
+        var brain = WriteFeedback(_brainstorming, "2026-12-07 Ada (designer) - BRAINSTORM no reply.md", "Needs reply: no\n\n# No reply\n\nFYI.\n");
+        Assert.False(FeedbackParser.Parse(brain, "Brainstorming", _brainstorming).NeedsReply);
+    }
+
+    [Fact]
+    public void ReplyFileNames_AreReplies_EvenWhenTheTopicSaysBrainstorm()
+    {
+        var a = WriteFeedback(_brainstorming, "from-bram_2026-12-11_0900_re-server-survey.md", "From: Bram\n\n# RE server survey\n\nMy answer.\n");
+        Assert.Equal("reply", FeedbackParser.Parse(a, "Brainstorming", _brainstorming).NoticeType);
+        var b = WriteFeedback(_brainstorming, "from-bram_2026-12-11_0901_re-brainstorm-clearer-logs.md", "From: Bram\n\n# RE clearer logs\n\nAgreed.\n");
+        Assert.Equal("reply", FeedbackParser.Parse(b, "Brainstorming", _brainstorming).NoticeType);
+    }
+
     [Fact]
     public void ProviderSupport_AndMethodsSummary()
     {
@@ -1224,6 +1339,26 @@ public sealed class AsterismTests : IDisposable
         Assert.Contains(found, s => s.Name == "Worker B" && s.Status == "Running – busy");
         Assert.Equal("Past Custom Session", found[2].Name);
         Assert.DoesNotContain(found, s => s.Name == "StaleCrash");
+    }
+
+    [Fact]
+    public void ClaudeSessionDiscovery_LeavesOutAsterismsOwnWakeHelper()
+    {
+        var fakeClaude = Path.Combine(_root, "fake_claude_helper");
+        var sessionsDir = Path.Combine(fakeClaude, "sessions");
+        var helperProj = Path.Combine(fakeClaude, "projects", "C--Users-tester-AppData-Local-Asterism-claude-wake-cwd");
+        var realProj = Path.Combine(fakeClaude, "projects", "C--Users-tester-work");
+        Directory.CreateDirectory(sessionsDir);
+        Directory.CreateDirectory(helperProj);
+        Directory.CreateDirectory(realProj);
+        File.WriteAllText(Path.Combine(sessionsDir, "2001.json"),
+            "{\"pid\":2001,\"sessionId\":\"00000000-0000-0000-0000-000000002001\",\"name\":\"\",\"status\":\"busy\",\"cwd\":\"C:\\\\Users\\\\tester\\\\AppData\\\\Local\\\\Asterism\\\\claude-wake-cwd\",\"startedAt\":1796550589510}");
+        File.WriteAllLines(Path.Combine(helperProj, "helper-past.jsonl"), ["{\"type\":\"user\"}"], Encoding.UTF8);
+        File.WriteAllLines(Path.Combine(realProj, "real-past.jsonl"), ["{\"type\":\"custom-title\",\"customTitle\":\"Real Work\"}"], Encoding.UTF8);
+
+        var found = SessionDiscovery.DiscoverClaudeCodeFromDir(fakeClaude, pidChecker: pid => pid == 2001);
+
+        Assert.Equal("Real Work", Assert.Single(found).Name);
     }
 
     // ----- Local API ------------------------------------------------------------------------------------

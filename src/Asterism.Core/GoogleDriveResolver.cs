@@ -79,6 +79,8 @@ public static class GoogleDriveResolver
             var fullTarget = Path.GetFullPath(localFolderPath.Trim()).TrimEnd('\\', '/');
             var prefDb = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Google", "DriveFS", "root_preference_sqlite.db");
             if (!File.Exists(prefDb)) return null;
+            // Drive for desktop streams My Drive as its own drive letter (G:\My Drive), which isn't one of the mirrored roots.
+            if (StreamedMyDrivePath(fullTarget) is { } streamed) return streamed;
             var root = LoadSyncRoots(prefDb)
                 .Select(r => r.LocalPath.TrimEnd('\\', '/'))
                 .Where(r => fullTarget.Equals(r, StringComparison.OrdinalIgnoreCase) || fullTarget.StartsWith(r + "\\", StringComparison.OrdinalIgnoreCase))
@@ -94,6 +96,18 @@ public static class GoogleDriveResolver
         {
             return null;
         }
+    }
+
+    /// <summary>"My Drive/..." for a folder inside the streamed My Drive (for example G:\My Drive\Hub), or null.</summary>
+    private static string? StreamedMyDrivePath(string fullTarget)
+    {
+        var root = Path.GetPathRoot(fullTarget);
+        if (string.IsNullOrEmpty(root)) return null;
+        var myDrive = Path.Combine(root, "My Drive");
+        if (!(fullTarget.Equals(myDrive, StringComparison.OrdinalIgnoreCase) || fullTarget.StartsWith(myDrive + "\\", StringComparison.OrdinalIgnoreCase))) return null;
+        if (!Directory.Exists(myDrive)) return null;
+        var rel = Path.GetRelativePath(myDrive, fullTarget);
+        return rel == "." ? "My Drive" : "My Drive/" + rel.Replace('\\', '/');
     }
 
     private static SqliteConnection OpenReadOnly(string dbPath)

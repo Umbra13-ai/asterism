@@ -22,6 +22,10 @@ public partial class MainWindow : Window, IHubShell
     /// <summary>The MCP connector, for the Settings page's status line; null when the API could not be set up.</summary>
     public McpConnectorServer? Connector => _connector;
     private readonly DispatcherTimer _refreshTimer;
+    private readonly DispatcherTimer _updateTimer;
+    private UpdateState _updateState;
+    private UpdateInfo? _latestRelease;
+    private bool _updateBusy;
     private readonly DispatcherTimer _toastTimer;
     private readonly NotifyIcon _trayIcon;
     private readonly ToolStripMenuItem _trayPauseItem;
@@ -81,6 +85,7 @@ public partial class MainWindow : Window, IHubShell
             Visible = true
         };
         _trayIcon.DoubleClick += (_, _) => Dispatcher.Invoke(RestoreFromTray);
+        _trayIcon.BalloonTipClicked += (_, _) => Dispatcher.Invoke(() => { RestoreFromTray(); Navigate("dashboard"); });
 
         _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.6) };
         _toastTimer.Tick += (_, _) => { _toastTimer.Stop(); AnimateToast(false); };
@@ -97,6 +102,18 @@ public partial class MainWindow : Window, IHubShell
         _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _refreshTimer.Tick += (_, _) => RefreshView();
         _refreshTimer.Start();
+
+        // Update check: a minute after start, then whenever a day has passed since the last one.
+        _updateState = UpdateState.Load(_engine.DataDir);
+        _updateTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+        _updateTimer.Tick += (_, _) =>
+        {
+            _updateTimer.Interval = TimeSpan.FromMinutes(30);
+            if (_engine.Config.Data.Settings.CheckForUpdates
+                && TimeHelper.UnixNow() - _updateState.LastCheck >= Updates.CheckEverySeconds)
+                _ = CheckForUpdatesAsync(manual: false);
+        };
+        _updateTimer.Start();
 
         RefreshView();
 
@@ -208,6 +225,19 @@ public partial class MainWindow : Window, IHubShell
             _ => ("Asterism", ToolTipIcon.Info)
         };
         Dispatcher.BeginInvoke(() => ShowDesktopPopup(title, summary, icon));
+    }
+
+    /// <summary>The name of a recipient with unsaved changes, if any.</summary>
+    public string? UnsavedRecipientName => ViewRecipients.UnsavedRecipientName;
+
+    /// <summary>Starts a new copy of Asterism and quits this one (after a restore is staged).</summary>
+    public void RestartForRestore()
+    {
+        bool isDefaultData = Path.GetFullPath(_engine.DataDir).TrimEnd('\\').Equals(Path.GetFullPath(TimeHelper.DefaultDataDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+        Program.RestartApp(_engine.DataDir, isDefaultData);
+        _reallyQuitting = true;
+        Close();
+        System.Windows.Application.Current.Shutdown();
     }
 
     private void ConfirmQuit()
@@ -410,6 +440,127 @@ public partial class MainWindow : Window, IHubShell
         {
             ShowToast($"Could not open the log: {ex.Message}", error: true);
         }
+    }
+
+    // ----- Updates --------------------------------------------------------------------------------
+
+    public UpdateInfo? AvailableUpdate =>
+        _latestRelease is { } u && Updates.IsNewer(u.Version, AppInfo.Version) && u.Version != _updateState.SkippedVersion ? u : null;
+
+    public string? UpdateProgress { get; private set; }
+
+    public string UpdateStatus => _updateBusy ? "Checking…"
+        : _updateState.LastCheck <= 0 ? "Not checked yet."
+        : $"Last checked {TimeHelper.FormatShortTime(_updateState.LastCheck)}: {_updateState.LastResult}";
+
+    public void CheckForUpdatesNow() => _ = CheckForUpdatesAsync(manual: true);
+
+    private async Task CheckForUpdatesAsync(bool manual)
+    {
+        if (_updateBusy) return;
+        _updateBusy = true;
+        RefreshNow();
+        try
+        {
+            using var http = Updates.CreateClient(AppInfo.Version);
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var latest = await Updates.FetchLatestAsync(http, cts.Token);
+            _latestRelease = latest;
+            _updateState.LastCheck = TimeHelper.UnixNow();
+            bool newer = latest is not null && Updates.IsNewer(latest.Version, AppInfo.Version);
+            _updateState.LastResult = newer ? $"Asterism {latest!.Version} is available." : $"up to date ({AppInfo.Version}).";
+            if (newer && manual && latest!.Version == _updateState.SkippedVersion)
+                _updateState.SkippedVersion = ""; // asking again un-skips it
+            if (newer && AvailableUpdate is { } u && u.Version != _updateState.NotifiedVersion)
+            {
+                _updateState.NotifiedVersion = u.Version;
+                _engine.LogLine("INFO", $"Asterism {u.Version} is available (this is {AppInfo.Version}).");
+                // The Dashboard banner is the only place an update shows (no desktop notification).
+                if (manual) ShowToast($"Asterism {u.Version} is available: update from the banner on the Dashboard");
+            }
+            else if (manual) ShowToast(newer ? $"Asterism {latest!.Version} is available" : $"Asterism is up to date ({AppInfo.Version})");
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or IOException)
+        {
+            _updateState.LastCheck = TimeHelper.UnixNow();
+            _updateState.LastResult = "couldn't reach GitHub.";
+            if (manual) ShowToast("Couldn't check for updates: GitHub couldn't be reached", error: true);
+            else _engine.LogLine("WARN", $"Update check failed ({ex.GetType().Name}).");
+        }
+        finally
+        {
+            _updateState.Save(_engine.DataDir);
+            _updateBusy = false;
+            RefreshNow();
+        }
+    }
+
+    public void SkipUpdate()
+    {
+        if (AvailableUpdate is not { } u) return;
+        _updateState.SkippedVersion = u.Version;
+        _updateState.Save(_engine.DataDir);
+        ShowToast($"Skipped {u.Version}. Check now in Settings brings it back.");
+        RefreshNow();
+    }
+
+    public async void InstallUpdate()
+    {
+        if (AvailableUpdate is not { } u || _updateBusy) return;
+        var unsaved = ViewRecipients.UnsavedRecipientName is { } n ? $"\n\nChanges to {n} are not saved and will be lost." : "";
+        var answer = System.Windows.MessageBox.Show(this,
+            $"Download Asterism {u.Version} from GitHub and install it?\n\nAsterism closes while the installer runs, then starts again. Windows will ask for permission to install.{unsaved}",
+            "Update Asterism", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes) return;
+
+        _updateBusy = true;
+        UpdateProgress = $"Downloading Asterism {u.Version}…";
+        RefreshNow();
+        string path;
+        try
+        {
+            using var http = Updates.CreateClient(AppInfo.Version);
+            int lastShown = -1;
+            var progress = new Progress<double>(f =>
+            {
+                int pct = (int)(f * 100);
+                if (pct / 5 == lastShown / 5) return; // every 5% is plenty
+                lastShown = pct;
+                UpdateProgress = $"Downloading Asterism {u.Version}… {pct}%";
+                RefreshNow();
+            });
+            path = await Updates.DownloadAsync(http, u, Path.Combine(_engine.DataDir, "updates"), CancellationToken.None, progress);
+            UpdateProgress = $"Installing Asterism {u.Version}…";
+            RefreshNow();
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            _updateBusy = false;
+            UpdateProgress = null;
+            RefreshNow();
+            _engine.LogLine("ERROR", $"Update download failed: {ex.Message}");
+            ShowToast(ex is InvalidDataException ? "The download didn't match the release's checksum, so it was deleted" : "Couldn't download the update", error: true);
+            return;
+        }
+
+        _engine.LogLine("INFO", $"Installing Asterism {u.Version} (SHA-256 checked); Asterism closes and starts again afterwards.");
+        Program.ReleaseInstanceLock();
+        try
+        {
+            Process.Start(new ProcessStartInfo(path, "/SILENT /NORESTART") { UseShellExecute = true });
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            _updateBusy = false;
+            UpdateProgress = null;
+            RefreshNow();
+            _engine.LogLine("WARN", $"The update installer didn't start ({ex.Message}).");
+            ShowToast("The installer didn't start (permission refused?). Asterism keeps running; restart it to update later.", error: true);
+            return;
+        }
+        _reallyQuitting = true;
+        Close();
+        System.Windows.Application.Current.Shutdown();
     }
 
     public void CopyToClipboard(string text, string toast)
@@ -711,9 +862,32 @@ public partial class MainWindow : Window, IHubShell
         help.Click += (_, _) => ShowHelp();
         var about = new System.Windows.Controls.MenuItem { Header = "About Asterism" };
         about.Click += (_, _) => ShowAbout();
+        var setup = new System.Windows.Controls.MenuItem { Header = "Run guided setup…" };
+        setup.Click += (_, _) => ShowGuidedSetup();
         menu.Items.Add(help);
+        menu.Items.Add(setup);
         menu.Items.Add(about);
         menu.IsOpen = true;
+    }
+
+    private SetupWindow? _setupWindow;
+
+    /// <summary>Opens the guided setup (one copy at a time). It adds to the current settings; nothing is removed.</summary>
+    public void ShowGuidedSetup()
+    {
+        if (_setupWindow is { IsLoaded: true }) { Bring(_setupWindow); return; }
+        RestoreFromTray();
+        _setupWindow = new SetupWindow(_engine);
+        _setupWindow.Closed += (_, _) => { _setupWindow = null; RefreshNow(); };
+        Place(_setupWindow);
+        _setupWindow.Show();
+    }
+
+    /// <summary>A first start: no agents, no folders and the setup never finished or skipped.</summary>
+    public bool NeedsGuidedSetup()
+    {
+        var c = _engine.Config.Data;
+        return !c.Settings.GuidedSetupDone && c.Recipients.Count == 0 && c.Settings.WatchFolders.Count == 0 && c.Groups.Count == 0;
     }
 
     /// <summary>Opens Help, or brings the open one forward: only one copy at a time.</summary>

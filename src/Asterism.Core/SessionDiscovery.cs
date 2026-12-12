@@ -49,6 +49,20 @@ public static class SessionDiscovery
         };
     }
 
+    /// <summary>The folder Asterism's background Claude wake helper runs in (claude-wake-cwd in its data folder).</summary>
+    public const string WakeHelperFolderName = "claude-wake-cwd";
+
+    /// <summary>
+    /// True for the wake helper's own sessions: a working folder ending in claude-wake-cwd, or Claude Code's
+    /// project folder for it (path separators become dashes, so it ends in -claude-wake-cwd).
+    /// </summary>
+    public static bool IsWakeHelperFolder(string folder)
+    {
+        var f = (folder ?? "").TrimEnd('\\', '/');
+        return f.EndsWith(WakeHelperFolderName, StringComparison.OrdinalIgnoreCase)
+            || f.EndsWith(@"claude\wake\cwd", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool IsPidRunning(int pid)
     {
         if (pid <= 0) return false;
@@ -200,6 +214,7 @@ public static class SessionDiscovery
                         var name = root.TryGetProperty("name", out var nameProp) ? nameProp.GetString()?.Trim() : null;
                         var statusRaw = root.TryGetProperty("status", out var stProp) ? stProp.GetString()?.Trim().ToLowerInvariant() : "idle";
                         var cwd = root.TryGetProperty("cwd", out var cwdProp) ? cwdProp.GetString()?.Trim() ?? "" : "";
+                        if (IsWakeHelperFolder(cwd)) continue; // Asterism's own wake helper, not an agent
 
                         DateTime lastActive = DateTime.MinValue;
                         if (root.TryGetProperty("startedAt", out var saProp) && saProp.TryGetInt64(out var saMs) && saMs > 0)
@@ -233,7 +248,7 @@ public static class SessionDiscovery
         // 2. Past sessions from transcripts not in liveSessions
         var pastSessions = new List<DiscoveredSession>();
         foreach (var (id, fi) in transcriptsById
-            .Where(kv => !liveSessions.ContainsKey(kv.Key))
+            .Where(kv => !liveSessions.ContainsKey(kv.Key) && !IsWakeHelperFolder(kv.Value.DirectoryName ?? ""))
             .OrderByDescending(kv => kv.Value.LastWriteTimeUtc)
             .Take(maxResults))
         {

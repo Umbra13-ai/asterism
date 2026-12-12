@@ -318,6 +318,34 @@ public sealed class McpTests : IDisposable
     }
 
     [Fact]
+    public async Task Deliver_ATaskThatFailsAfterBeingAccepted_IsReportedAsAProblem()
+    {
+        await SignIn();
+        var problems = new List<string>();
+        _plugin.BackgroundProblem = (r, n, msg) => { lock (problems) problems.Add(r.Name + ": " + msg); };
+        _plugin.CallTimeout = TimeSpan.FromSeconds(1);
+        _server.ToolFails = true;
+        _server.BodyDelay = TimeSpan.FromSeconds(3);
+        Assert.Equal(DeliveryOutcome.Delivered, _plugin.Deliver(Scribe(), Note(), Ctx()).Outcome);
+        for (int i = 0; i < 50 && problems.Count == 0; i++) await Task.Delay(200);
+        var p = Assert.Single(problems);
+        Assert.Contains("reported a problem", p);
+    }
+
+    [Fact]
+    public void TokenStoreKey_KeepsPathCase_AndFindsOldLowerCaseEntries()
+    {
+        Assert.Equal("https://x.test/MCP", McpTokenStore.Key("HTTPS://X.Test:443/MCP/"));
+        Assert.NotEqual(McpTokenStore.Key("https://x.test/MCP"), McpTokenStore.Key("https://x.test/mcp"));
+
+        var store = new McpTokenStore(_dir);
+        store.Put("https://x.test/mcp", new McpAuthEntry { AccessToken = "lower" });
+        store.Put("https://x.test/MCP", new McpAuthEntry { AccessToken = "upper" });
+        Assert.Equal("lower", store.Get("https://x.test/mcp")!.AccessToken);
+        Assert.Equal("upper", store.Get("https://x.test/MCP")!.AccessToken);
+    }
+
+    [Fact]
     public async Task Deliver_AServerThatNeverAcceptsIsUnknown_AndNotSentAgain()
     {
         await SignIn();

@@ -19,6 +19,8 @@ public sealed class WatchFolderConfig
     [JsonPropertyName("name")] public string Name { get; set; } = "";
     [JsonPropertyName("path")] public string Path { get; set; } = "";
     [JsonPropertyName("drive_url")] public string DriveUrl { get; set; } = "";
+    /// <summary>discussion, announcements, requests, inbox or general; "" takes the role from the folder's name.</summary>
+    [JsonPropertyName("role")] public string Role { get; set; } = "";
 }
 
 public sealed class HubSettings
@@ -43,9 +45,13 @@ public sealed class HubSettings
     [JsonPropertyName("loop_hop_limit")] public int LoopHopLimit { get; set; } = 20;
     /// <summary>False lifts the loop guard and the wake budgets (the sidebar's Limits switch). One note, one alert still applies.</summary>
     [JsonPropertyName("wake_guards_enabled")] public bool WakeGuardsEnabled { get; set; } = true;
+    /// <summary>Once a day, ask GitHub whether a newer Asterism release is out.</summary>
+    [JsonPropertyName("check_for_updates")] public bool CheckForUpdates { get; set; } = true;
     [JsonPropertyName("approval_note")] public string ApprovalNote { get; set; } = "";
     /// <summary>The owner's name, used in MCP alert text ("not by {owner}"). Empty: "the owner".</summary>
     [JsonPropertyName("owner_name")] public string OwnerName { get; set; } = "";
+    /// <summary>Set once the guided setup has been finished or skipped, so it never opens by itself again.</summary>
+    [JsonPropertyName("guided_setup_done")] public bool GuidedSetupDone { get; set; } = false;
     /// <summary>The MCP connector: agents connect to Asterism to read and post notes. Changed only in the window.</summary>
     [JsonPropertyName("connector_enabled")] public bool ConnectorEnabled { get; set; } = false;
     [JsonPropertyName("connector_port")] public int ConnectorPort { get; set; } = 47822;
@@ -349,7 +355,11 @@ public sealed class ConfigStore
         if (s.TeamWakeLimitPerHour is < 0 or > 100_000) return "Wakes for all agents per hour must be 0 (no limit) or a whole number up to 100,000.";
         if (s.LoopHopLimit is < 0 or > 10_000) return "Agent replies in a row must be 0 (no limit) or a whole number up to 10,000.";
         foreach (var wf in s.WatchFolders)
+        {
             if (string.IsNullOrWhiteSpace(wf.Path)) return "A global watched folder has an empty path.";
+            if (wf.Role.Length > 0 && !FolderRoles.IsKnown(wf.Role))
+                return $"Folder role '{wf.Role}' is unknown. Use discussion, announcements, requests, inbox or general, or leave it empty.";
+        }
 
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var r in cfg.Recipients)
@@ -422,6 +432,7 @@ public sealed class ConfigStore
             wf.Path = NormalizeFolderPath(wf.Path ?? "", s.FeedbackRoot);
             wf.Name ??= "";
             wf.DriveUrl ??= "";
+            wf.Role = (wf.Role ?? "").Trim().ToLowerInvariant();
         }
 
         cfg.Groups ??= [];

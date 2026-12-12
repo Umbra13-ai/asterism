@@ -33,6 +33,14 @@ public interface IHubShell
     void RefreshNow();
     Task<DiscoveredSession?> PickSessionAsync(string kind, string platformLabel, List<(string Label, string Path)> pinned);
     void CopyToClipboard(string text, string toast);
+    /// <summary>A newer release found by the update check (not one the user skipped), or null.</summary>
+    UpdateInfo? AvailableUpdate { get; }
+    string UpdateStatus { get; }
+    /// <summary>While an update downloads, a line such as "Downloading Asterism 1.0.7… 40%"; otherwise null.</summary>
+    string? UpdateProgress { get; }
+    void CheckForUpdatesNow();
+    void InstallUpdate();
+    void SkipUpdate();
 }
 
 /// <summary>The glowing status dot: green and pulsing while running, amber when paused, red when something needs attention.</summary>

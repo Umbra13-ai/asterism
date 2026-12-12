@@ -203,22 +203,35 @@ public sealed class McpTokenStore
 
     public McpTokenStore(string dataDir) => _path = Path.Combine(dataDir, "mcp-auth.dat");
 
-    public static string Key(string serverUrl) => serverUrl.Trim().TrimEnd('/').ToLowerInvariant();
+    /// <summary>
+    /// The store key for a server: scheme and host in lower case and a default port dropped, but the path and query kept
+    /// exactly, since https://x/MCP and https://x/mcp can be different servers.
+    /// </summary>
+    public static string Key(string serverUrl)
+    {
+        var raw = serverUrl.Trim().TrimEnd('/');
+        if (!Uri.TryCreate(raw, UriKind.Absolute, out var u)) return raw;
+        var port = u.IsDefaultPort ? "" : ":" + u.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return $"{u.Scheme.ToLowerInvariant()}://{u.Host.ToLowerInvariant()}{port}{u.AbsolutePath.TrimEnd('/')}{u.Query}";
+    }
+
+    /// <summary>The key older versions used (the whole address in lower case), to find sign-ins saved before 1.0.6.</summary>
+    private static string LegacyKey(string serverUrl) => serverUrl.Trim().TrimEnd('/').ToLowerInvariant();
 
     private Dictionary<string, McpAuthEntry> Load()
     {
-        if (!File.Exists(_path)) return new(StringComparer.OrdinalIgnoreCase);
+        if (!File.Exists(_path)) return new(StringComparer.Ordinal);
         try
         {
             var bytes = ProtectedData.Unprotect(File.ReadAllBytes(_path), Entropy, DataProtectionScope.CurrentUser);
             return JsonSerializer.Deserialize<Dictionary<string, McpAuthEntry>>(bytes) is { } d
-                ? new(d, StringComparer.OrdinalIgnoreCase)
-                : new(StringComparer.OrdinalIgnoreCase);
+                ? new(d, StringComparer.Ordinal)
+                : new(StringComparer.Ordinal);
         }
         catch (Exception ex) when (ex is CryptographicException or JsonException or IOException)
         {
             StateFiles.SetAside(_path);
-            return new(StringComparer.OrdinalIgnoreCase);
+            return new(StringComparer.Ordinal);
         }
     }
 
@@ -232,7 +245,20 @@ public sealed class McpTokenStore
 
     public McpAuthEntry? Get(string serverUrl)
     {
-        lock (Gate) return Load().TryGetValue(Key(serverUrl), out var e) ? e : null;
+        lock (Gate)
+        {
+            var d = Load();
+            if (d.TryGetValue(Key(serverUrl), out var e)) return e;
+            // A sign-in saved by 1.0.5 or earlier sits under the old key: move it once to the new one.
+            var legacy = LegacyKey(serverUrl);
+            if (legacy != Key(serverUrl) && d.Remove(legacy, out var old))
+            {
+                d[Key(serverUrl)] = old;
+                Save(d);
+                return old;
+            }
+            return null;
+        }
     }
 
     public void Put(string serverUrl, McpAuthEntry entry)
@@ -250,7 +276,7 @@ public sealed class McpTokenStore
         lock (Gate)
         {
             var d = Load();
-            if (!d.Remove(Key(serverUrl))) return false;
+            if (!d.Remove(Key(serverUrl)) && !d.Remove(LegacyKey(serverUrl))) return false;
             Save(d);
             return true;
         }
@@ -716,6 +742,9 @@ public sealed class McpTaskPlugin : IDeliveryPlugin
     /// <summary>Writes a log line about a task that finished in the background (level, message).</summary>
     public Action<string, string>? BackgroundLog { get; set; }
 
+    /// <summary>Called (recipient, the alert, plain message) when a task the server accepted later fails or never finishes.</summary>
+    public Action<RecipientConfig, NoticePayload, string>? BackgroundProblem { get; set; }
+
     public McpTaskPlugin(string dataDir, HttpClient? http = null, Func<double>? clock = null)
     {
         _dataDir = dataDir;
@@ -790,8 +819,14 @@ public sealed class McpTaskPlugin : IDeliveryPlugin
             _ = call.ContinueWith(t =>
             {
                 if (t.IsCompletedSuccessfully) BackgroundLog?.Invoke("INFO", $"MCP task -> {name}: {host} finished the task.");
-                else if (t.IsCanceled) BackgroundLog?.Invoke("WARN", $"MCP task -> {name}: {host} accepted the task but gave no answer within {AnswerTimeout.TotalMinutes:0} minutes; it was not sent again.");
-                else BackgroundLog?.Invoke("WARN", $"MCP task -> {name}: {host} accepted the task, then reported a problem: {SafetyChecks.ForWakeMessage(t.Exception?.GetBaseException().Message, 200)}");
+                else
+                {
+                    var problem = t.IsCanceled
+                        ? $"{host} accepted the alert for {name} but gave no answer within {AnswerTimeout.TotalMinutes:0} minutes"
+                        : $"{host} accepted the alert for {name}, then reported a problem: {SafetyChecks.Scrub(SafetyChecks.ForWakeMessage(t.Exception?.GetBaseException().Message, 200))}";
+                    BackgroundLog?.Invoke("WARN", $"MCP task -> {name}: {problem}; it was not sent again.");
+                    BackgroundProblem?.Invoke(recipient, notice, problem);
+                }
             }, TaskScheduler.Default);
             return DeliveryResult.Delivered($"MCP task accepted by {host} ({cfg.Tool}); the agent is working on it");
         }

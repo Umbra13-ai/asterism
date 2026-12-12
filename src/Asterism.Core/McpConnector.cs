@@ -164,6 +164,12 @@ public sealed class McpConnectorServer : IDisposable
             Write(ctx.Response, 404, """{"error":"not_found","message":"The MCP connector is at /mcp."}""");
             return;
         }
+        // Browsers always send Origin on cross-site requests; local agents do not (MCP transport rules: check Origin).
+        if (!string.IsNullOrEmpty(req.Headers["Origin"]))
+        {
+            Write(ctx.Response, 403, """{"error":"forbidden","message":"Requests from web pages are not accepted."}""");
+            return;
+        }
         var auth = req.Headers["Authorization"] ?? "";
         var key = auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? auth[7..].Trim() : pathKey;
         var agent = ConnectorKeys.Find(_engine.Config.Data, key);
@@ -177,6 +183,11 @@ public sealed class McpConnectorServer : IDisposable
         {
             ctx.Response.AddHeader("Allow", "POST");
             Write(ctx.Response, 405, """{"error":"method_not_allowed","message":"Send JSON-RPC requests with POST."}""");
+            return;
+        }
+        if (!(req.ContentType ?? "").StartsWith("application/json", StringComparison.OrdinalIgnoreCase))
+        {
+            Write(ctx.Response, 415, """{"error":"unsupported_media_type","message":"Send JSON-RPC with Content-Type: application/json."}""");
             return;
         }
         string body;
@@ -474,7 +485,7 @@ public sealed class McpConnectorServer : IDisposable
         var sb = new StringBuilder($"Newest notes in {f.Name}:\n");
         foreach (var fi in files)
         {
-            var n = FeedbackParser.Parse(fi.FullName, f.Name, f.LocalPath);
+            var n = FeedbackParser.Parse(fi.FullName, f.Name, f.LocalPath, FolderRoles.Resolve(_engine.Config.Data, f.LocalPath, f.Name));
             var when = TimeHelper.FromUnixSecondsEastern(new DateTimeOffset(fi.LastWriteTimeUtc).ToUnixTimeSeconds())
                 .ToString("yyyy-MM-dd h:mm tt", CultureInfo.InvariantCulture);
             sb.AppendLine($"- {fi.Name} | by {(string.IsNullOrWhiteSpace(n.Author) ? "unknown" : n.Author)} | {when} ET");

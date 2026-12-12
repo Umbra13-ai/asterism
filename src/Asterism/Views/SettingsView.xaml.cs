@@ -49,7 +49,17 @@ public partial class SettingsView : System.Windows.Controls.UserControl
                 : $"subscribers.json has a problem and cannot be changed here until it is fixed: {Config.LoadError}";
             TxtSub.SetResourceReference(TextBlock.ForegroundProperty, Config.LoadError is null ? "Text2Brush" : "RedBrush");
 
-            var folders = s.WatchFolders.Select(w => new FolderVm { Path = w.Path, DriveUrl = w.DriveUrl }).ToList();
+            var folders = s.WatchFolders.Select(w =>
+            {
+                var role = FolderRoles.Resolve(Config.Data, w.Path, w.Name);
+                return new FolderVm
+                {
+                    Path = w.Path,
+                    DriveUrl = w.DriveUrl,
+                    RoleLabel = FolderRoles.Label(role),
+                    RoleTooltip = FolderRoles.Description(role) + (w.Role.Length == 0 ? " (Taken from the folder's name; click to choose.)" : "")
+                };
+            }).ToList();
             GlobalFolders.ItemsSource = folders;
             TxtNoFolders.Visibility = folders.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
@@ -95,6 +105,8 @@ public partial class SettingsView : System.Windows.Controls.UserControl
             SegThemeDark.IsChecked = s.Theme == "dark";
             SwTooltips.IsChecked = s.ShowTooltips;
             SwTray.IsChecked = s.MinimizeToTray;
+            SwUpdates.IsChecked = s.CheckForUpdates;
+            TxtUpdateStatus.Text = $"This is {AppInfo.Version}. {_shell.UpdateStatus}";
             var startup = StartupRegistry.IsEnabled();
             SwStartup.IsChecked = startup == true;
             SwStartup.IsEnabled = startup is not null;
@@ -151,6 +163,93 @@ public partial class SettingsView : System.Windows.Controls.UserControl
 
     private void OnCopyConnectorClick(object sender, RoutedEventArgs e) =>
         _shell.CopyToClipboard(ConnectorAddress(Config.Data.Settings), "Copied connector address");
+
+    private void OnUpdatesClick(object sender, RoutedEventArgs e)
+    {
+        bool on = SwUpdates.IsChecked == true;
+        Save(s => s.CheckForUpdates = on, on ? "Daily update check on" : "Daily update check off");
+    }
+
+    private void OnCheckUpdatesClick(object sender, RoutedEventArgs e) => _shell.CheckForUpdatesNow();
+
+    private async void OnBackupClick(object sender, RoutedEventArgs e)
+    {
+        var now = DateTimeOffset.Now;
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Back up Asterism",
+            FileName = Backup.SuggestedFileName(now),
+            DefaultExt = ".zip",
+            Filter = "Asterism backup (*.zip)|*.zip",
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+        };
+        if (dlg.ShowDialog(Window.GetWindow(this)) != true) return;
+        bool keys = ChkBackupKeys.IsChecked == true;
+        var dataDir = _shell.Engine.DataDir;
+        SetBackupBusy(true, "Backing up…");
+        try
+        {
+            var info = await Task.Run(() => Backup.Create(dataDir, dlg.FileName, keys, AppInfo.Version, now));
+            _shell.Engine.LogLine("INFO", $"Backed up the settings to {dlg.FileName} ({info.Recipients} recipient(s), {info.Groups} group(s), keys {(keys ? "included" : "left out")}).");
+            SetBackupBusy(false, $"Saved {Path.GetFileName(dlg.FileName)}: {Count(info.Recipients, "agent")}, {Count(info.Groups, "group")}.");
+            _shell.ShowToast("Backup saved");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SetBackupBusy(false, "");
+            MessageBox.Show(Window.GetWindow(this), $"The backup wasn't saved: {ex.Message}", "Back up Asterism", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async void OnRestoreClick(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Restore Asterism from a backup",
+            Filter = "Asterism backup (*.zip)|*.zip",
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+        };
+        if (dlg.ShowDialog(Window.GetWindow(this)) != true) return;
+        SetBackupBusy(true, "Checking the backup…");
+        var info = await Task.Run(() => Backup.Inspect(dlg.FileName));
+        SetBackupBusy(false, "");
+        var owner = Window.GetWindow(this);
+        if (info.Error is not null)
+        {
+            MessageBox.Show(owner, info.Error, "Restore Asterism", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var made = info.CreatedUtc is { } c ? c.ToLocalTime().ToString("MMM d, yyyy h:mm tt", CultureInfo.CurrentCulture) : "an unknown date";
+        var unsaved = (_shell.Window as MainWindow)?.UnsavedRecipientName is { } n ? $"\n\nChanges to {n} are not saved and will be lost." : "";
+        var question =
+            $"Restore this backup?\n\nMade {made}{(info.AppVersion is { } v ? $" by Asterism {v}" : "")}\n" +
+            $"{Count(info.Recipients, "agent")}, {Count(info.Groups, "group")}, {Count(info.Folders, "watched folder")}\n" +
+            (info.IncludesKeys ? "Keys and sign-ins: included" : "Keys and sign-ins: not included (the ones on this PC are kept)") +
+            "\n\nIts settings, agents and groups replace the ones in place. Notes already alerted on this PC aren't alerted again." +
+            $"\n\nAsterism restarts to restore it. Your current setup is saved first in {Path.Combine(_shell.Engine.DataDir, Backup.BackupsFolder)}, so you can undo this.{unsaved}";
+        if (MessageBox.Show(owner, question, "Restore Asterism", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+
+        try
+        {
+            Backup.StageRestore(dlg.FileName, _shell.Engine.DataDir);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            MessageBox.Show(owner, $"The backup couldn't be prepared: {ex.Message}", "Restore Asterism", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        _shell.Engine.LogLine("INFO", $"Restoring the backup {dlg.FileName}; Asterism restarts to apply it.");
+        (_shell.Window as MainWindow)?.RestartForRestore();
+    }
+
+    private void SetBackupBusy(bool busy, string status)
+    {
+        BtnBackup.IsEnabled = BtnRestore.IsEnabled = !busy;
+        TxtBackupStatus.Text = status;
+    }
+
+    private static string Count(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
 
     private void OnTooltipsClick(object sender, RoutedEventArgs e)
     {
@@ -290,6 +389,30 @@ public partial class SettingsView : System.Windows.Controls.UserControl
             Path = norm,
             DriveUrl = GoogleDriveResolver.ResolveFolderUrl(norm) ?? ""
         }), "Folder added. Choose which recipients follow it on the Recipients page.");
+    }
+
+    /// <summary>Opens the role menu for one global folder: each role with what it is for.</summary>
+    private void OnFolderRoleClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string path } button) return;
+        var cfg = Config.Data;
+        var current = FolderRoles.Resolve(cfg, path);
+        var menu = new System.Windows.Controls.ContextMenu { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var role in FolderRoles.All)
+        {
+            var item = new System.Windows.Controls.MenuItem
+            {
+                Header = FolderRoles.Label(role) + (role == current ? "  ✓" : ""),
+                ToolTip = FolderRoles.Description(role)
+            };
+            item.Click += (_, _) => Save(x =>
+            {
+                var wf = x.WatchFolders.FirstOrDefault(w => w.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
+                if (wf is not null) wf.Role = role;
+            }, $"Role set to {FolderRoles.Label(role)}");
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
     }
 
     private void OnRemoveFolderClick(object sender, RoutedEventArgs e)

@@ -57,6 +57,21 @@ public static class SafetyChecks
         return s;
     }
 
+    /// <summary>
+    /// Like <see cref="ForWakeMessage"/> for a file path, but when the path is too long the middle of the folder part
+    /// is shortened, so the file name itself always survives whole.
+    /// </summary>
+    public static string ForWakePath(string? path, int maxLength = 260)
+    {
+        var s = ForWakeMessage(path, int.MaxValue);
+        if (s.Length <= maxLength) return s;
+        var cut = s.LastIndexOf('\\');
+        var name = cut >= 0 ? s[(cut + 1)..] : s;
+        if (name.Length + 8 >= maxLength) return "..." + name[^(maxLength - 3)..];
+        var keep = maxLength - name.Length - 4; // room for the folder start plus "...\"
+        return s[..keep] + "...\\" + name;
+    }
+
     public static (bool Ok, string Reason) ValidateAlert(string? message, string? topic)
     {
         var msg = (message ?? "").Trim();

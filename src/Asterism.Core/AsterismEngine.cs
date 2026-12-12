@@ -226,7 +226,16 @@ public sealed class AsterismEngine : IDisposable
         BoxPlugin = new BoxFilePlugin(DataDir);
         EmailPlugin = new EmailPlugin(DataDir, _clock);
         WakePlugin = new SessionWakePlugin(DataDir);
-        McpPlugin = new McpTaskPlugin(DataDir, clock: _clock) { BackgroundLog = (level, msg) => Log.Write(level, msg) };
+        McpPlugin = new McpTaskPlugin(DataDir, clock: _clock)
+        {
+            BackgroundLog = (level, msg) => Log.Write(level, msg),
+            // Accepted, then failed: the alert joins the Needs you list as not delivered, where Redeliver sends it again.
+            BackgroundProblem = (recipient, notice, problem) =>
+            {
+                AddUndelivered(recipient, notice, new RecipientAlertOutcome { Ok = false, Outcome = "failed", Detail = $"{problem}; it may have arrived, so it was not sent again", Methods = ["mcp_task"] });
+                RaiseNotification("warning", $"{recipient.Name} may not have finished an Asterism alert: {problem}. It is under Needs you on the Dashboard.");
+            }
+        };
 
         _warnings = LoadState("warnings.json", new List<HubWarning>(), out _);
         // Known duplicates from the last run: not announced again, and cleared if they are gone.
@@ -293,18 +302,21 @@ public sealed class AsterismEngine : IDisposable
         }
     }
 
-    private void SaveState<T>(string fileName, T value)
+    /// <summary>Writes a state file. Returns false (after logging and warning) when it could not be written.</summary>
+    private bool SaveState<T>(string fileName, T value)
     {
         try
         {
             StateFiles.WriteAtomic(Path.Combine(DataDir, fileName), JsonSerializer.Serialize(value, JsonOpts));
             ClearWarning("save:" + fileName);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             var msg = $"Could not save {fileName} ({ex.GetType().Name}: {ex.Message}).";
             Log.Write("ERROR", msg);
             if (fileName != "warnings.json") AddWarning("save:" + fileName, msg);
+            return false;
         }
     }
 
@@ -563,7 +575,7 @@ public sealed class AsterismEngine : IDisposable
 
         string? originalCanonical = null;
         string note = "";
-        if (notice.NoticeType == "reply" && notice.FolderKey.Equals("Brainstorming", StringComparison.OrdinalIgnoreCase)
+        if (notice.NoticeType == "reply" && notice.Role == FolderRoles.Discussion
             && cfg.Settings.RepliesAlertOriginalAuthorOnly)
         {
             originalCanonical = string.IsNullOrEmpty(notice.OriginalAuthorHint) ? null : Config.MatchAuthorToRecipient(notice.OriginalAuthorHint);
@@ -592,7 +604,7 @@ public sealed class AsterismEngine : IDisposable
         string text;
         try
         {
-            parsed = FeedbackParser.Parse(fi.FullName, folderName, folderPath);
+            parsed = FeedbackParser.Parse(fi.FullName, folderName, folderPath, FolderRoles.Resolve(cfg, folderPath, folderName));
             text = File.ReadAllText(fi.FullName, Encoding.UTF8);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -626,13 +638,6 @@ public sealed class AsterismEngine : IDisposable
         {
             if (compareText) RememberText(eventId, fi.Name, parsed.FolderLabel);
             MarkAnnounced(fi, announced);
-        }
-
-        if (cfg.Settings.Paused)
-        {
-            Announce();
-            Log.Write("INFO", $"Paused: logged without sending: {fi.Name} ({parsed.NoticeType})");
-            return;
         }
 
         var normDir = ConfigStore.NormalizeFolderPath(folderPath, cfg.Settings.FeedbackRoot);
@@ -684,11 +689,13 @@ public sealed class AsterismEngine : IDisposable
         bool loopHeld = hopLimit > 0 && chain.Hop > hopLimit;
         var loopWhy = loopHeld ? $"{chain.Hop} agent notes in a row on one reply chain with no note from a person (the limit is {hopLimit})" : "";
 
+        bool saved;
         lock (_sync)
         {
+            var added = new List<PendingItem>();
             foreach (var r in recipients)
             {
-                _pending.Add(new PendingItem
+                added.Add(new PendingItem
                 {
                     Id = Guid.NewGuid().ToString("N")[..12],
                     RecipientId = r.Id,
@@ -705,7 +712,14 @@ public sealed class AsterismEngine : IDisposable
                     HeldWhy = loopWhy
                 });
             }
-            SaveState("pending.json", _pending); // saved before the file is marked announced
+            _pending.AddRange(added);
+            saved = SaveState("pending.json", _pending); // saved before the file is marked announced
+            if (!saved) _pending.RemoveAll(added.Contains); // not marked announced either, so the next check tries again
+        }
+        if (!saved)
+        {
+            Log.Write("WARN", $"{fi.Name} was not queued because the queue could not be saved; it will be tried again.", fi.Name);
+            return;
         }
         Announce();
         if (loopHeld)
@@ -716,7 +730,9 @@ public sealed class AsterismEngine : IDisposable
             RaiseNotification("warning", $"Loop guard held {file}: agents have replied to each other {chain.Hop} times in a row. Open the Dashboard to release or discard it.");
             return;
         }
-        Log.Write("INFO", $"Queued {fi.Name} for {string.Join(", ", recipients.Select(r => r.Name))}.", fi.Name);
+        Log.Write("INFO", cfg.Settings.Paused
+            ? $"Paused: queued {fi.Name} for {string.Join(", ", recipients.Select(r => r.Name))}; sent when alerts resume."
+            : $"Queued {fi.Name} for {string.Join(", ", recipients.Select(r => r.Name))}.", fi.Name);
     }
 
     private void RememberText(string eventId, string fileName, string folderLabel)
@@ -1060,7 +1076,7 @@ public sealed class AsterismEngine : IDisposable
             var dropped = items.Where(i => recipient is null || !recipient.Enabled
                 || (!string.IsNullOrEmpty(i.Folder) && !GroupRouting.Watches(cfg, recipient, i.Folder))
                 || (i.OnlyMethod == "email" && !recipient.Delivery.Email.Enabled)
-                || (i.OnlyMethod == "backup_email" && !recipient.Delivery.SessionWake.BackupEmailOnFailure)).ToList();
+                || (i.OnlyMethod == "backup_email" && !recipient.Delivery.SessionWake.BackupEmailOnFailure && !recipient.Delivery.McpTask.BackupEmailOnFailure)).ToList();
             if (dropped.Count > 0)
             {
                 RemovePending(dropped);

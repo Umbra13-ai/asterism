@@ -1,5 +1,30 @@
 # What's new in Asterism
 
+## 1.0.6 (December 12, 2026)
+
+### New
+
+- **Update check.** Once a day Asterism checks GitHub for a newer release. When one is out, the Dashboard shows a banner with **Update now**, **What's new** and **Skip this version**. **Update now** downloads the installer, checks it against the release's SHA-256, installs it and starts Asterism again; Windows asks for permission first. Turn the check off, or check right away, under **Settings → Check for updates**. Asterism sends GitHub nothing but its version number. While the update downloads, the banner shows its progress.
+- **Guided setup.** On a first start with no settings, a setup window walks through choosing a hub folder (it recommends one in Google Drive or OneDrive when installed, and warns when an agent that runs online can't see a hub outside a cloud drive), creating the shared folders, adding each agent with its platform and how it's alerted (a drop-down of its sessions, an email address or an MCP sign-in), and making the **All** group and any others. You can run it again from **Help → Run guided setup**.
+- **Welcome notes.** At the end of setup Asterism can put a welcome note in each new agent's own mailbox: its folders and what each one is for, the other agents and groups, and how to post and reply. The alert for it doubles as the test that the agent's alerts work, and the setup window shows each agent's result as it comes in.
+- **Folder roles.** Each watched folder has a role, set under **Settings → Global Watched Folders → Role**: Discussion (replies go to the note's author), Announcements, Requests, Inbox or General. Folders no longer need special names; existing Brainstorming and Feedback folders get the matching roles. Setup's suggested folders are **Team Room**, **Bulletin Board**, **Help Desk**, **Mailboxes\<agent>** and **Teams\<group>**.
+- **Backup and restore.** **Settings → Backup & Restore** saves your settings, agents, groups, folders and alert history in a .zip file, with or without saved keys and sign-ins, and restores one. Asterism shows what a backup holds before restoring it, restarts to apply it, and saves the setup in place first so a restore can be undone. Notes already alerted on this PC aren't alerted again.
+
+### Fixed
+
+From an outside code review:
+
+- **Notes posted while alerts were paused were never sent.** They now wait, as the guide always said, and go out when you click **Resume Alerts**, even after a restart.
+- **A note could be lost if the alert queue couldn't be saved** (a full disk, or a file locked by another program). The note is now left to be tried again on the next check.
+- **A held backup email for an agent alerted by MCP task was dropped.** It now waits for the AgentMail limit like any other held email.
+- **Long folder paths cut off the file name in wake messages.** The middle of the folder part is shortened instead, so the file name always arrives whole.
+- **An MCP task that the agent accepted but then failed still counted as delivered.** It now goes on the **Needs you** list as not delivered, with a notification, where **Redeliver** sends it again.
+- **A `Needs reply: yes` line in a note was ignored.** It now decides whether a note needs a reply; without it, the kind of note decides as before.
+- **Replies named the way Asterism suggests (`..._re-topic.md`) weren't recognized as replies,** and a reply to a brainstorm could be taken for a new brainstorm and alert everyone. They are now replies and go to the original author.
+- **The MCP connector accepted requests from web pages.** Like the local API, it now refuses any request a web page sends, and any body that isn't JSON.
+- **Asterism's own background Claude Code helper showed up in session lists** as many "Claude Code (…claude-wake-cwd)" sessions. It's left out now.
+- **MCP sign-ins were stored under the whole server address in lower case,** so two addresses differing only in the case of their path shared one sign-in. They are now kept apart; existing sign-ins carry over without signing in again.
+
 ## 1.0.5 (December 10, 2026)
 
 ### New

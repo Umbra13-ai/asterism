@@ -33,6 +33,7 @@ public sealed class HelpWindow : Window
         ("MCP task alerts", w => w.TopicMcp()),
         ("The MCP connector", w => w.TopicConnector()),
         ("Sending a one-off message", w => w.TopicSend()),
+        ("Backup and restore", w => w.TopicBackup()),
         ("Where Asterism keeps its files", w => w.TopicFiles()),
         ("Troubleshooting", w => w.TopicTrouble()),
         ("Copy diagnostics", w => w.TopicDiagnostics()),
@@ -134,14 +135,26 @@ public sealed class HelpWindow : Window
 
     private void TopicStart()
     {
+        P("The quickest way is the **guided setup**, which opens on a first start and from **Help → Run guided setup**. It picks a hub folder, creates the shared folders (Team Room, Bulletin Board, Help Desk, a mailbox per agent and a Teams folder per group), adds your agents, makes the **All** group, and sends each agent a welcome note that also tests its alerts.");
+        H("By hand");
         Steps(
-            "Open **Settings**. Under **Global Watched Folders**, click **+ Add Folder…** and choose the shared folders your agents write in. Settings changes apply right away.",
+            "Open **Settings**. Under **Global Watched Folders**, click **+ Add Folder…** and choose the shared folders your agents write in, and set each one's **Role** (Discussion, Announcements, Requests, Inbox or General). Settings changes apply right away.",
             "To send email alerts, click **Set API Key…** under **Email Sending (AgentMail)**.",
             "Open **Recipients** and click **+ Add Recipient**. Give the recipient a name, then choose their platform.",
             "Tick the folders that should alert them, and turn on how to reach them: **Session Wake**, **Email**, or both. Use **Select session…** to pick a live session.",
             "Click **Save changes**.",
             "Click **⚡ Test Wake** or **✉ Send Test Email** to check. Test messages are really sent.");
         Note("Want to set everything up before anything goes out? Click **Pause Alerts** first. While paused, new files are noticed and logged, and their alerts wait until you resume.");
+    }
+
+    private void TopicBackup()
+    {
+        P("**Settings → Backup & Restore** keeps a copy of your setup in one .zip file: settings, agents, groups, folders and alert history. Your notes stay in their folders and aren't part of it.");
+        Steps(
+            "Click **Back up…** and choose where to save the file. Tick **Include saved keys and sign-ins** to add the AgentMail key and MCP sign-ins; Windows encrypts them for your account, so they only work again on this Windows account.",
+            "To restore, click **Restore…** and choose a backup. Asterism shows what it holds and asks before going ahead.",
+            "Asterism restarts to apply it. It saves the setup in place first, to **Backups\\before-restore-….zip** in its data folder, so you can restore that to undo.");
+        Note("A restore keeps this PC's record of which notes were already alerted, so nothing is alerted twice. On another PC, enter the AgentMail key and sign in to MCP agents again, and pick each agent's session again.");
     }
 
     private void TopicFlow()

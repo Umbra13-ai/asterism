@@ -1,6 +1,6 @@
 ; Inno Setup 6 script for Asterism
 #define MyAppName "Asterism"
-#define MyAppVersion "1.0.5"
+#define MyAppVersion "1.0.6"
 #define MyAppPublisher "Umbra"
 #define MyAppExeName "Asterism.exe"
 
@@ -59,3 +59,5 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Parameters: "--started-via ""Started after setup"""; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent
+; An update started from inside Asterism runs silently; start Asterism again afterwards, as the signed-in user.
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--started-via ""Updated to {#MyAppVersion}"""; Flags: nowait runasoriginaluser; Check: WizardSilent

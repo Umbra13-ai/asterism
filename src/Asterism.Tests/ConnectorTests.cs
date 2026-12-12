@@ -72,6 +72,27 @@ public sealed class ConnectorTests : IDisposable
     }
 
     [Fact]
+    public async Task Http_RefusesWebPages_AndNonJsonBodies()
+    {
+        var key = GiveKey("Ada");
+        int port = 49000 + Random.Shared.Next(1000);
+        Assert.True(_conn.Start(port));
+        using var http = new HttpClient();
+        var url = $"http://127.0.0.1:{port}/mcp";
+        HttpRequestMessage Req(string type)
+        {
+            var m = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""", Encoding.UTF8, type) };
+            m.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", key);
+            return m;
+        }
+        var fromPage = Req("application/json");
+        fromPage.Headers.Add("Origin", "https://example.com");
+        Assert.Equal(403, (int)(await http.SendAsync(fromPage)).StatusCode);
+        Assert.Equal(415, (int)(await http.SendAsync(Req("text/plain"))).StatusCode);
+        Assert.Equal(200, (int)(await http.SendAsync(Req("application/json"))).StatusCode);
+    }
+
+    [Fact]
     public async Task Http_RefusesWithoutAKey_AndAcceptsABearerKeyOrAKeyInTheAddress()
     {
         var key = GiveKey("Ada");

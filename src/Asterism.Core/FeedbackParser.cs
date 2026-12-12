@@ -17,6 +17,8 @@ public sealed class FeedbackNotice
     public bool NeedsReply { get; init; }
     public string TopicSlug { get; init; } = "";
     public string OriginalAuthorHint { get; init; } = "";
+    /// <summary>The folder's role (see <see cref="FolderRoles"/>).</summary>
+    public string Role { get; init; } = FolderRoles.General;
 
     public string BuildSubject()
     {
@@ -52,8 +54,9 @@ public static class FeedbackParser
     private static readonly Regex StatusLine = new(@"^status\s*:\s*(.+)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex FromLine = new(@"^(?:\*\*)?from(?:\*\*)?\s*:\s*(.+)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex ReLine = new(@"^re\s*:\s*(.+)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex NeedsReplyLine = new(@"^(?:\*\*)?needs[ _-]?reply(?:\*\*)?\s*:\s*(yes|no|true|false)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex DateHeader = new(@"^(?:\*\*)?date(?:\*\*)?\s*:", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex TagPrefix = new(@"^(?:BRAINSTORM|PROPOSAL|NOTICE|RE:?)\s+", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex TagPrefix = new(@"^(?:(?:BRAINSTORM|PROPOSAL|NOTICE|RE:?)\s+|RE-)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex QuotedMdFile = new(@"(\d{4}-\d{2}-\d{2}\s+[^""'\r\n]+\.md)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex WordTokens = new(@"[a-z0-9]{4,}", RegexOptions.Compiled);
 
@@ -62,9 +65,11 @@ public static class FeedbackParser
         "brainstorm", "proposal", "comment", "reply", "view", "player", "table", "from", "with", "that", "this"
     ];
 
-    public static FeedbackNotice Parse(string filePath, string folderName, string folderPath)
+    /// <param name="role">The folder's role; null takes it from the folder's name.</param>
+    public static FeedbackNotice Parse(string filePath, string folderName, string folderPath, string? role = null)
     {
         string folderKey = string.IsNullOrWhiteSpace(folderName) ? "Feedback" : folderName.Trim();
+        role = FolderRoles.IsKnown(role) ? role!.Trim().ToLowerInvariant() : FolderRoles.FromName(folderKey, folderPath);
         // The label is shown in alerts, history and email, so it never contains the local path.
         string folderLabel = folderKey;
 
@@ -81,6 +86,7 @@ public static class FeedbackParser
         var (author, title) = SplitAuthorAndTitle(stem);
 
         string status = "", reLine = "", bodyFrom = "";
+        bool? statedNeedsReply = null;
         foreach (var raw in lines.Take(15))
         {
             var s = raw.Trim();
@@ -89,6 +95,8 @@ public static class FeedbackParser
             if (ms.Success && string.IsNullOrEmpty(status)) { status = ms.Groups[1].Value.Trim(); continue; }
             var mf = FromLine.Match(s);
             if (mf.Success && string.IsNullOrEmpty(bodyFrom)) { bodyFrom = mf.Groups[1].Value.Trim().Trim('*'); continue; }
+            var mn = NeedsReplyLine.Match(s);
+            if (mn.Success && statedNeedsReply is null) { statedNeedsReply = mn.Groups[1].Value.ToLowerInvariant() is "yes" or "true"; continue; }
             var mr = ReLine.Match(s);
             if (mr.Success && string.IsNullOrEmpty(reLine)) { reLine = mr.Groups[1].Value.Trim(); continue; }
         }
@@ -96,15 +104,16 @@ public static class FeedbackParser
         if (string.IsNullOrEmpty(author) && !string.IsNullOrEmpty(bodyFrom))
             author = bodyFrom;
 
-        var noticeType = ClassifyType(folderKey, stem, title, status, reLine);
-        var needsReply = noticeType is "brainstorm" or "proposal";
+        var noticeType = ClassifyType(role, stem, title, status, reLine);
+        // A "Needs reply:" line in the note decides; without one, the kind of note does.
+        var needsReply = statedNeedsReply ?? noticeType is "brainstorm" or "proposal";
         var summary = ExtractSummary(lines);
         var cleanTitle = TagPrefix.Replace(title, "").Trim();
         if (string.IsNullOrEmpty(cleanTitle)) cleanTitle = title;
         var topicSlug = SafetyChecks.MakeTopicSlug(string.IsNullOrEmpty(cleanTitle) ? stem : cleanTitle);
 
         string origAuthor = "";
-        if (noticeType == "reply" && folderKey.Equals("Brainstorming", StringComparison.OrdinalIgnoreCase))
+        if (noticeType == "reply" && role == FolderRoles.Discussion)
         {
             origAuthor = FindOriginalAuthor(Path.GetDirectoryName(filePath) ?? "", fileName, cleanTitle, reLine, status);
         }
@@ -113,6 +122,7 @@ public static class FeedbackParser
         {
             FilePath = filePath,
             FolderKey = folderKey,
+            Role = role,
             FolderLabel = folderLabel,
             FileName = fileName,
             Title = cleanTitle,
@@ -150,25 +160,31 @@ public static class FeedbackParser
         return ("", rest);
     }
 
-    private static string ClassifyType(string folderKey, string stem, string title, string status, string reLine)
+    private static string ClassifyType(string role, string stem, string title, string status, string reLine)
     {
         var upStem = stem.ToUpperInvariant();
         var upTitle = title.ToUpperInvariant();
         var upStatus = status.ToUpperInvariant();
 
-        if (upStem.Contains("NOTICE") || upTitle.StartsWith("NOTICE")) return "notice";
-        if (upStem.Contains("PROPOSAL") || upStem.Contains("RECOMMENDATION") || upStatus.Contains("(PROPOSAL")) return "proposal";
-        if (upStem.Contains("BRAINSTORM") || upStatus.Contains("(BRAINSTORM")) return "brainstorm";
-        if (upStem.Contains("BUILT") || upStem.Contains("RESULT")) return "notice";
-
-        if (folderKey.Equals("Brainstorming", StringComparison.OrdinalIgnoreCase))
+        // A reply ("RE topic", "RE: topic", or Asterism's own "re-topic" file names) is checked first, so a reply to a
+        // brainstorm or proposal is not taken for a new one.
+        bool isReply = upTitle.StartsWith("RE ") || upTitle.StartsWith("RE:") || upTitle.StartsWith("RE-") || !string.IsNullOrEmpty(reLine);
+        if (!isReply)
         {
-            if (upTitle.StartsWith("RE ") || upTitle.StartsWith("RE:") || !string.IsNullOrEmpty(reLine)
+            if (upStem.Contains("NOTICE") || upTitle.StartsWith("NOTICE")) return "notice";
+            if (upStem.Contains("PROPOSAL") || upStem.Contains("RECOMMENDATION") || upStatus.Contains("(PROPOSAL")) return "proposal";
+            if (upStem.Contains("BRAINSTORM") || upStatus.Contains("(BRAINSTORM")) return "brainstorm";
+            if (upStem.Contains("BUILT") || upStem.Contains("RESULT")) return "notice";
+        }
+
+        if (role == FolderRoles.Discussion)
+        {
+            if (isReply
                 || upStatus.Contains("COMMENT ON") || title.Contains(" - "))
                 return "reply";
             return "brainstorm";
         }
-        if (folderKey.Equals("Feedback", StringComparison.OrdinalIgnoreCase) || folderKey.Equals("root", StringComparison.OrdinalIgnoreCase))
+        if (role == FolderRoles.Requests)
             return "report";
         return "notice";
     }

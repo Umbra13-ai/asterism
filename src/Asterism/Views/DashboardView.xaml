@@ -19,6 +19,25 @@
 
         <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="22,18,22,24">
+                <!-- A newer Asterism release on GitHub -->
+                <Border x:Name="UpdateBanner" Visibility="Collapsed" Margin="0,0,0,14" Padding="14,12" CornerRadius="10" BorderThickness="1"
+                        Background="{DynamicResource AccentBgBrush}" BorderBrush="{DynamicResource AccentLineBrush}">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="BtnSkipUpdate" Style="{StaticResource BtnSm}" Content="Skip this version" Margin="0,0,8,0" Click="OnSkipUpdateClick"
+                                    ToolTip="Don't show this version again. Check now in Settings brings it back."/>
+                            <Button Style="{StaticResource BtnSm}" Content="What's new" Margin="0,0,8,0" Click="OnWhatsNewClick"
+                                    ToolTip="Opens the release page on GitHub."/>
+                            <Button x:Name="BtnUpdateNow" Style="{StaticResource BtnPrimary}" Padding="12,5" Content="Update now" Click="OnUpdateNowClick"
+                                    ToolTip="Downloads the installer from GitHub, checks its SHA-256, installs it and starts Asterism again."/>
+                        </StackPanel>
+                        <StackPanel Margin="0,0,12,0">
+                            <TextBlock x:Name="TxtUpdateTitle" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+                            <TextBlock x:Name="TxtUpdateSub" Margin="0,2,0,0" FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource Text2Brush}"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
                 <!-- Problems the hub itself has (warnings, settings file, folder listing) -->
                 <Border x:Name="WarningBanner" Visibility="Collapsed" Margin="0,0,0,14" Padding="14,12" CornerRadius="10" BorderThickness="1"
                         Background="{DynamicResource RedBgBrush}" BorderBrush="{DynamicResource RedLineBrush}">

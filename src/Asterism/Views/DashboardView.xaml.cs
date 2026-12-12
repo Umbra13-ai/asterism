@@ -21,6 +21,14 @@ public partial class DashboardView : System.Windows.Controls.UserControl
 
     public void Init(IHubShell shell) => _shell = shell;
 
+    private void OnUpdateNowClick(object sender, RoutedEventArgs e) => _shell.InstallUpdate();
+    private void OnSkipUpdateClick(object sender, RoutedEventArgs e) => _shell.SkipUpdate();
+    private void OnWhatsNewClick(object sender, RoutedEventArgs e)
+    {
+        if (_shell.AvailableUpdate?.PageUrl is { } url && url.StartsWith("https://github.com/", StringComparison.Ordinal))
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+    }
+
     public void Refresh()
     {
         var engine = _shell.Engine;
@@ -32,6 +40,17 @@ public partial class DashboardView : System.Windows.Controls.UserControl
         int folderCount = cfg.Settings.WatchFolders.Count + cfg.Recipients.SelectMany(r => r.ExtraFolders).Distinct(StringComparer.OrdinalIgnoreCase).Count();
         var lastCheck = engine.LastCheck.HasValue ? $"Last checked {Rows.Ago(now, engine.LastCheck.Value)}" : "Not checked yet";
         TxtSub.Text = $"Monitoring {folderCount} watched folder{(folderCount == 1 ? "" : "s")} · {lastCheck}";
+
+        // Update available
+        if (_shell.AvailableUpdate is { } update)
+        {
+            UpdateBanner.Visibility = Visibility.Visible;
+            TxtUpdateTitle.Text = $"Asterism {update.Version} is available";
+            TxtUpdateSub.Text = _shell.UpdateProgress
+                ?? $"You have {AppInfo.Version}. Updating keeps your settings; Asterism closes while it installs and starts again.";
+            BtnUpdateNow.IsEnabled = BtnSkipUpdate.IsEnabled = _shell.UpdateProgress is null;
+        }
+        else UpdateBanner.Visibility = Visibility.Collapsed;
 
         // Hub problems
         var lines = new List<string>();
