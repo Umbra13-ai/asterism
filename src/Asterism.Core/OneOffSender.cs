@@ -66,9 +66,9 @@ public static class OneOffSender
         if (config.LoadError is not null && cfg.Recipients.Count == 0)
             result = DeliveryResult.Fail($"settings could not be loaded: {config.LoadError}");
         else if (recipient is null)
-            result = DeliveryResult.Fail($"unknown recipient: {SafetyChecks.ForWakeMessage(name, 80)}");
+            result = DeliveryResult.Fail($"unknown agent: {SafetyChecks.ForWakeMessage(name, 80)}");
         else if (!recipient.Enabled)
-            result = DeliveryResult.Fail($"recipient {recipient.Name} is turned off");
+            result = DeliveryResult.Fail($"agent {recipient.Name} is turned off");
         else if (settings.Paused)
             result = DeliveryResult.Fail("sending is paused");
         else

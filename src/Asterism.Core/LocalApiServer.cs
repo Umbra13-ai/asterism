@@ -677,7 +677,7 @@ public sealed class LocalApiServer : IDisposable
         RequireObject(root);
         var ownerOnly = root.EnumerateObject().Select(p => p.Name).Where(n => OwnerOnlySettingsKeys.Contains(n, StringComparer.OrdinalIgnoreCase)).ToList();
         if (ownerOnly.Count > 0 && !fullControl)
-            throw new RequestError(403, "owner_only", $"{string.Join(", ", ownerOnly)} can be changed only in the Asterism window (General Settings), or by a connected agent the owner gave full control, not through the API.");
+            throw new RequestError(403, "owner_only", $"{string.Join(", ", ownerOnly)} can be changed only in the Asterism window (Settings), or by a connected agent the owner gave full control, not through the API.");
         RejectUnknown(root, "", fullControl ? [.. SettingsKeys, .. OwnerOnlySettingsKeys] : SettingsKeys);
         if (fullControl)
         {

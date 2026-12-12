@@ -52,6 +52,24 @@ public sealed class ActivityRowVm : INotifyPropertyChanged
     public bool Failed { get; init; }
     public bool UsedSession { get; init; }
     public bool UsedEmail { get; init; }
+    public bool UsedMcp { get; init; }
+    /// <summary>Held by a limit or skipped (shown under the Held filter).</summary>
+    public bool Held { get; init; }
+    /// <summary>The note's own title, when it has one.</summary>
+    public string Title { get; init; } = "";
+    /// <summary>Line one of a row: the note's title, else its file name.</summary>
+    public string Heading => Title.Length > 0 ? Title : File;
+    /// <summary>Line two: what went wrong for a row that needs a look, else where the note is.</summary>
+    public string SubLine
+    {
+        get
+        {
+            if (StatusText is not ("DELIVERED" or "SIMULATED")) return Detail;
+            var folder = System.IO.Path.GetFileName(FolderPath.TrimEnd('\\', '/'));
+            var file = Title.Length > 0 ? File : "";
+            return string.Join(" · ", new[] { folder, file }.Where(x => x.Length > 0));
+        }
+    }
     public string Note { get; init; } = "";
     public List<ActivityRecipientVm> Recipients { get; init; } = [];
     public bool HasFolder => FolderPath.Length > 0;
@@ -76,6 +94,16 @@ public sealed class ActivityRowVm : INotifyPropertyChanged
 public sealed class FolderVm
 {
     public string Path { get; init; } = "";
+    /// <summary>The folder's own name (its last part), shown in bold above the full path.</summary>
+    public string Name
+    {
+        get
+        {
+            var trimmed = Path.TrimEnd('\\', '/');
+            var name = System.IO.Path.GetFileName(trimmed);
+            return name.Length > 0 ? name : Path;
+        }
+    }
     public string DriveUrl { get; init; } = "";
     public bool IsChecked { get; set; }
     public bool IsPrimary { get; init; }
@@ -158,13 +186,13 @@ public static class Rows
         else if (outcomes.Count > 0 && outcomes.All(o => o.Value.Outcome == "simulated")) { status = "SIMULATED"; kind = "muted"; shortStatus = "SIMULATED"; }
         else if (outcomes.Count > 0 && outcomes.All(o => o.Value.Outcome == "skipped")) { status = "SKIPPED"; kind = "paused"; shortStatus = "SKIPPED"; }
         else if (outcomes.Any(o => o.Value.Outcome == "held")) { status = "HELD"; kind = "paused"; shortStatus = "HELD"; }
-        else { status = "DELIVERED"; kind = "ok"; shortStatus = "OK"; }
+        else { status = "DELIVERED"; kind = "ok"; shortStatus = "DELIVERED"; }
 
         string detail;
         if (r.Blocked)
             detail = $"Not sent: {(r.Note.Length > 0 ? r.Note : "stopped by the secret check")}";
         else if (outcomes.Count == 0)
-            detail = r.Note.Length > 0 ? r.Note : "No recipients.";
+            detail = r.Note.Length > 0 ? r.Note : "No agents.";
         else
             detail = string.Join(" · ", outcomes.Select(o => $"{o.Key}: {OutcomeWord(o.Value)}"))
                      + (r.Note.Length > 0 ? $"  ({r.Note})" : "");
@@ -186,6 +214,9 @@ public static class Rows
             Failed = r.Blocked || r.AnyFailed,
             UsedSession = methods.Contains("session_wake"),
             UsedEmail = methods.Contains("email") || methods.Contains("backup_email"),
+            UsedMcp = methods.Contains("mcp_task"),
+            Held = status is "HELD" or "SKIPPED",
+            Title = r.Title,
             Note = r.Note,
             Recipients = outcomes.Select(o => new ActivityRecipientVm(o.Key, OutcomeWord(o.Value).ToUpperInvariant(), OutcomeKind(o.Value), o.Value.Detail)).ToList()
         };

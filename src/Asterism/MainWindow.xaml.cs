@@ -306,8 +306,8 @@ public partial class MainWindow : Window, IHubShell
         TxtLimits.Text = settings.WakeGuardsEnabled ? "On" : "Off: no limits";
         LimitsChip.SetResourceReference(Border.BorderBrushProperty, settings.WakeGuardsEnabled ? "LineBrush" : "AmberBrush");
         LimitsChip.ToolTip = settings.WakeGuardsEnabled
-            ? "Reply limits are on: Asterism holds alerts when agents keep replying to each other or wake too often (see Wake Guards in Settings). Switch off for a busy brainstorm."
-            : "Reply limits are off: no alert is held for loops or wake counts. Switch back on when the brainstorm is over.";
+            ? "Wake limits are on: Asterism holds alerts when agents keep replying to each other or wake too often (see Wake Guards in Settings). Switch off for a busy brainstorm."
+            : "Wake limits are off: no alert is held for loops or wake counts. Switch back on when the brainstorm is over.";
 
         if (_apiServer?.IsRunning == true)
         {
@@ -331,7 +331,10 @@ public partial class MainWindow : Window, IHubShell
         var recipients = _engine.Config.Data.Recipients;
         TxtNavRecCount.Text = $"{recipients.Count(r => r.Enabled)}/{recipients.Count}";
         TxtNavGroupCount.Text = _engine.Config.Data.Groups.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        TxtNavActCount.Text = snap.RecentAlerts.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var dayAgo = TimeHelper.UnixNow() - 86400;
+        var failed = snap.RecentAlerts.Count(a => a.Time >= dayAgo && (a.Blocked || a.AnyFailed));
+        TxtNavActCount.Text = failed.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        NavActBadge.Visibility = failed > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         // Tray
         var tip = snap.Tooltip.Length > 63 ? snap.Tooltip[..60] + "..." : snap.Tooltip;
@@ -363,6 +366,11 @@ public partial class MainWindow : Window, IHubShell
     {
         if (sender is not System.Windows.Controls.RadioButton { Tag: string view }) return;
         if (ViewDashboard is null) return; // still loading the window
+        if (_currentView == "recipients" && view != "recipients" && !ViewRecipients.CanLeave())
+        {
+            NavRecipients.IsChecked = true; // stay on the agent with unsaved changes
+            return;
+        }
         _currentView = view;
         ViewDashboard.Visibility = view == "dashboard" ? Visibility.Visible : Visibility.Collapsed;
         ViewRecipients.Visibility = view == "recipients" ? Visibility.Visible : Visibility.Collapsed;
@@ -405,8 +413,8 @@ public partial class MainWindow : Window, IHubShell
     {
         bool on = SwLimits.IsChecked == true;
         var res = _engine.SetWakeGuards(on);
-        if (!res.Ok) ShowToast($"Could not change reply limits: {res.Error}", error: true);
-        else ShowToast(on ? "Reply limits on" : "Reply limits off: every alert goes out");
+        if (!res.Ok) ShowToast($"Could not change wake limits: {res.Error}", error: true);
+        else ShowToast(on ? "Wake limits on" : "Wake limits off: every alert goes out");
         RefreshView();
     }
 
@@ -595,7 +603,7 @@ public partial class MainWindow : Window, IHubShell
         string? problem = null;
         if (!ConfigStore.IsValidRecipientName(name, out var reason)) problem = reason;
         else if (_engine.Config.Data.Recipients.Any(r => r.Id != selfId && r.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
-            problem = $"A recipient named '{name}' already exists.";
+            problem = $"An agent named '{name}' already exists.";
         if (problem is null) return true;
         System.Windows.MessageBox.Show(this, problem, title, MessageBoxButton.OK, MessageBoxImage.Warning);
         return false;
@@ -603,10 +611,10 @@ public partial class MainWindow : Window, IHubShell
 
     public void AddRecipient()
     {
-        var name = InputDialogs.AskText(this, "Add Recipient", "Enter a name for the new recipient:");
+        var name = InputDialogs.AskText(this, "Add Agent", "Enter a name for the new agent:");
         if (string.IsNullOrWhiteSpace(name)) return;
         var clean = name.Trim();
-        if (!CheckNewName(clean, "Add Recipient")) return;
+        if (!CheckNewName(clean, "Add Agent")) return;
         var rec = ConfigStore.MakeRecipient(
             clean,
             provider: "Claude Code",
@@ -616,8 +624,8 @@ public partial class MainWindow : Window, IHubShell
             heartbeatEnabled: false,
             heartbeatsRoot: _engine.Config.Data.Settings.HeartbeatsRoot);
         if (!UpdateConfig(c => c.Recipients.Add(rec))) return;
-        _engine.LogLine("INFO", $"Recipient '{clean}' added.");
-        ShowToast($"Added recipient '{clean}'");
+        _engine.LogLine("INFO", $"Agent '{clean}' added.");
+        ShowToast($"Added agent '{clean}'");
         OpenRecipient(rec.Id);
     }
 
@@ -628,7 +636,7 @@ public partial class MainWindow : Window, IHubShell
         bool enable = !rec.Enabled;
         if (UpdateConfig(c => c.Recipients.First(r => r.Id == recipientId).Enabled = enable))
         {
-            _engine.LogLine("INFO", enable ? $"Recipient '{rec.Name}' enabled." : $"Recipient '{rec.Name}' disabled.");
+            _engine.LogLine("INFO", enable ? $"Agent '{rec.Name}' enabled." : $"Agent '{rec.Name}' disabled.");
             ShowToast(enable ? $"{rec.Name} enabled — alerts resumed" : $"{rec.Name} disabled — no alerts until enabled again");
         }
         RefreshView();
@@ -638,10 +646,10 @@ public partial class MainWindow : Window, IHubShell
     {
         var src = FindRecipient(recipientId);
         if (src is null) return;
-        var newName = InputDialogs.AskText(this, "Duplicate Recipient", "Name for the duplicate recipient:", $"{src.Name} Copy");
+        var newName = InputDialogs.AskText(this, "Duplicate Agent", "Name for the duplicate agent:", $"{src.Name} Copy");
         if (string.IsNullOrWhiteSpace(newName)) return;
         var clean = newName.Trim();
-        if (!CheckNewName(clean, "Duplicate Recipient")) return;
+        if (!CheckNewName(clean, "Duplicate Agent")) return;
 
         // The copy keeps the folders and options but starts turned off, with nothing that would reach the original's session or inbox.
         var clone = ConfigStore.CloneRecipient(src);
@@ -664,7 +672,7 @@ public partial class MainWindow : Window, IHubShell
             StaleSeconds = src.Heartbeat.StaleSeconds
         };
         if (!UpdateConfig(c => c.Recipients.Add(clone))) return;
-        _engine.LogLine("INFO", $"Recipient '{src.Name}' duplicated as '{clean}' (turned off).");
+        _engine.LogLine("INFO", $"Agent '{src.Name}' duplicated as '{clean}' (turned off).");
         ShowToast($"Duplicated '{src.Name}' as '{clean}' (starts disabled, with no session or email)");
         OpenRecipient(clone.Id);
     }
@@ -673,11 +681,11 @@ public partial class MainWindow : Window, IHubShell
     {
         var rec = FindRecipient(recipientId);
         if (rec is null) return;
-        var newName = InputDialogs.AskText(this, "Rename Recipient", "Enter a new name:", rec.Name);
+        var newName = InputDialogs.AskText(this, "Rename Agent", "Enter a new name:", rec.Name);
         if (string.IsNullOrWhiteSpace(newName)) return;
         var clean = newName.Trim();
         if (clean == rec.Name) return;
-        if (!CheckNewName(clean, "Rename Recipient", rec.Id)) return;
+        if (!CheckNewName(clean, "Rename Agent", rec.Id)) return;
         var oldName = rec.Name;
         if (!UpdateConfig(c =>
         {
@@ -687,7 +695,7 @@ public partial class MainWindow : Window, IHubShell
                 .Prepend(clean).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         })) return;
         _engine.SyncRecipientNames(); // carries history, queue and rate limits to the new name
-        _engine.LogLine("INFO", $"Recipient '{oldName}' renamed to '{clean}'.");
+        _engine.LogLine("INFO", $"Agent '{oldName}' renamed to '{clean}'.");
         ShowToast($"Renamed '{oldName}' to '{clean}'");
         RefreshView();
     }
@@ -696,10 +704,10 @@ public partial class MainWindow : Window, IHubShell
     {
         var rec = FindRecipient(recipientId);
         if (rec is null) return;
-        var confirm = System.Windows.MessageBox.Show(this, $"Delete recipient '{rec.Name}'?", "Delete Recipient", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        var confirm = System.Windows.MessageBox.Show(this, $"Delete agent '{rec.Name}'?", "Delete Agent", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (confirm != MessageBoxResult.Yes) return;
         if (!UpdateConfig(c => c.Recipients.RemoveAll(r => r.Id == recipientId))) return;
-        _engine.LogLine("INFO", $"Recipient '{rec.Name}' deleted.");
+        _engine.LogLine("INFO", $"Agent '{rec.Name}' deleted.");
         ShowToast($"Deleted '{rec.Name}'");
         RefreshView();
     }

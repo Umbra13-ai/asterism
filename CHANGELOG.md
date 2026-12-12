@@ -1,5 +1,17 @@
 # What's new in Asterism
 
+## 1.0.9 (not yet released)
+
+### Changed: clearer screens (first stage of a layout review)
+- **"Agents" everywhere.** The Recipients page is now **Agents**, with **+ Add Agent**, and every message says "agent". The local API and the settings file keep the name `recipients`, so existing scripts keep working.
+- **Folders show their name.** Every folder list (an agent's page, Groups, Settings) shows the folder's name in bold with its path underneath, instead of a long path cut off partway.
+- **An agent's page is tidier.** The platform cards are hidden behind **Change…** next to the platform name, and open in two columns, so no name is cut off. The header no longer overlaps the Enabled, Duplicate and Delete buttons. **Author aliases** has a short label with the explanation below it. The email card no longer has a "Google Drive Link" label crowding its test button.
+- **Unsaved changes are never left behind.** Opening another page while an agent has unsaved changes asks whether to save them, as switching agents already did.
+- **Activity:** each row shows the note's title, then its folder and file name, or what went wrong. New **Held** and **MCP** filters. **Clear log…** is red, since it deletes the history. The sidebar count shows only alerts that failed in the last 24 hours, and is hidden when there are none.
+- **One name for each thing:** the sidebar switch and the Settings section are both **Wake limits**; **Shared Folders** in Settings; **+ Add Group**; page titles match the sidebar (**Agents**, **Activity**, **Settings**). Delivered alerts say **DELIVERED** on the Dashboard as on Activity.
+- **Removed:** the "AI CONSOLE" label in the title bar, and the Dashboard's **View Log** button (it only opened Activity; **View all** under Recent Deliveries still does).
+- **Settings:** once an AgentMail key is set, its button reads **Replace API Key…** and no longer stands out.
+
 ## 1.0.8 (December 12, 2026)
 
 ### New

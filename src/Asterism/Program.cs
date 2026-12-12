@@ -158,8 +158,8 @@ public static class Program
 
         if (pos.Count < 2 || (filePath is null && pos.Count < 3))
         {
-            Console.WriteLine("Usage: Asterism.exe send <Recipient or Group> <topic> <message> [--from Sender] [--reply]");
-            Console.WriteLine("       Asterism.exe send <Recipient or Group> <topic> --file <path> [--from Sender] [--reply]");
+            Console.WriteLine("Usage: Asterism.exe send <Agent or Group> <topic> <message> [--from Sender] [--reply]");
+            Console.WriteLine("       Asterism.exe send <Agent or Group> <topic> --file <path> [--from Sender] [--reply]");
             return 1;
         }
 
@@ -179,7 +179,7 @@ public static class Program
         // Send-only path: reads the settings without changing them and never touches the folder watcher's state.
         if (!File.Exists(Path.Combine(dataDir, "subscribers.json")))
         {
-            Console.WriteLine("NOT SENT: Asterism has no settings yet. Start the app once and add recipients.");
+            Console.WriteLine("NOT SENT: Asterism has no settings yet. Start the app once and add agents.");
             return 1;
         }
         var config = ConfigStore.OpenReadOnly(dataDir);

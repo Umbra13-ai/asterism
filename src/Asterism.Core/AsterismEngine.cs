@@ -440,7 +440,7 @@ public sealed class AsterismEngine : IDisposable
         McpPlugin.RenameRecipient(oldName, newName);
         BoxFilePlugin.Limiter(DataDir, simulate: false).RenameRecipient(oldName, newName);
         BoxFilePlugin.Limiter(DataDir, simulate: true).RenameRecipient(oldName, newName);
-        Log.Write("INFO", $"Recipient renamed: {oldName} -> {newName}; history carried over.");
+        Log.Write("INFO", $"Agent renamed: {oldName} -> {newName}; history carried over.");
     }
 
     /// <summary>Codex wake targets that are JSON files, labelled with their recipient, for the session picker.</summary>
@@ -573,7 +573,7 @@ public sealed class AsterismEngine : IDisposable
     {
         var authorCanonical = Config.MatchAuthorToRecipient(notice.Author);
         if (authorCanonical is null && !string.IsNullOrWhiteSpace(notice.Author) && _onceLogged.Add("author|" + notice.Author))
-            Log.Write("INFO", $"Author '{SafetyChecks.ForWakeMessage(notice.Author, 60)}' of {notice.FileName} does not match any recipient.");
+            Log.Write("INFO", $"Author '{SafetyChecks.ForWakeMessage(notice.Author, 60)}' of {notice.FileName} does not match any agent.");
 
         string? originalCanonical = null;
         string note = "";
@@ -886,14 +886,14 @@ public sealed class AsterismEngine : IDisposable
             .FirstOrDefault();
         if (tightest.Words is null)
             return $"Tip: an email for {recipient.Name} was held because AgentMail refused an email (HTTP 429). No email limits are set in " +
-                   "General Settings; enter your AgentMail plan's limits there, so Asterism holds emails before AgentMail refuses them.";
+                   "Settings; enter your AgentMail plan's limits there, so Asterism holds emails before AgentMail refuses them.";
         int minutes = Math.Max(1, tightest.Minutes);
         string agents = emailed == 1 ? "1 agent gets" : $"{emailed} agents get";
         string why = $"Tip: an email for {recipient.Name} was held by an AgentMail sending limit. The limit that matters most here is " +
-                     $"{tightest.Words} for all agents together (General Settings). ";
+                     $"{tightest.Words} for all agents together (Settings). ";
         if (recipient.Batching.Enabled && recipient.Batching.Minutes >= minutes)
             return why + $"{agents} email; turning on Batch alerts for each of them, {minutes} minutes or more, keeps alerts from waiting.";
-        return why + $"Turn on Batch alerts for {recipient.Name} (Recipients page) with {minutes} minutes or more, so alerts go out " +
+        return why + $"Turn on Batch alerts for {recipient.Name} (Agents page) with {minutes} minutes or more, so alerts go out " +
                $"combined and none have to wait. {agents} email, so {minutes} minutes each keeps the account under the limit.";
     }
 
@@ -1082,7 +1082,7 @@ public sealed class AsterismEngine : IDisposable
             if (dropped.Count > 0)
             {
                 RemovePending(dropped);
-                Log.Write("INFO", $"Dropped {dropped.Count} queued alert(s) for {first.RecipientName}: recipient removed, turned off or no longer subscribed.");
+                Log.Write("INFO", $"Dropped {dropped.Count} queued alert(s) for {first.RecipientName}: agent removed, turned off or no longer subscribed.");
                 items = items.Except(dropped).ToList();
             }
             if (recipient is null || items.Count == 0) continue;
@@ -1578,7 +1578,7 @@ public sealed class AsterismEngine : IDisposable
 
     private static string? ManualSendRefusal(HubConfig cfg, RecipientConfig? recipient, string recipientName)
     {
-        if (recipient is null) return $"Recipient '{recipientName}' not found.";
+        if (recipient is null) return $"Agent '{recipientName}' not found.";
         if (!recipient.Enabled) return $"{recipient.Name} is turned off.";
         if (cfg.Settings.Paused) return "Sending is paused.";
         return null;

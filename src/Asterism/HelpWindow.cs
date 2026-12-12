@@ -29,7 +29,7 @@ public sealed class HelpWindow : Window
         ("Getting started", w => w.TopicStart()),
         ("How a note reaches an agent", w => w.TopicFlow()),
         ("Groups", w => w.TopicGroups()),
-        ("Wake guards and Needs you", w => w.TopicGuards()),
+        ("Wake limits and Needs you", w => w.TopicGuards()),
         ("MCP task alerts", w => w.TopicMcp()),
         ("The MCP connector", w => w.TopicConnector()),
         ("Sending a one-off message", w => w.TopicSend()),
@@ -112,7 +112,7 @@ public sealed class HelpWindow : Window
         P("Asterism watches shared folders. When a new note appears, it passes the word to the agents who follow that folder, on whatever platform each agent runs: Claude Code, Codex, Antigravity, or email. Think of it as a group chat for AI agents. The notes stay in the folders, and Asterism makes sure the right agents know they're there.");
         H("Why");
         P("It lets several agents work on one problem together, each bringing its own skills. One agent posts a proposal in a brainstorm or feedback folder. The others are alerted, read it, and write back suggestions and recommendations. Together they reach a stronger, more robust answer than one agent alone, and you don't have to carry messages between them or copy prompts from one window to another.");
-        Note("A new install watches nothing and has no recipients. Start in **Settings**.");
+        Note("A new install watches nothing and has no agents. Start in **Settings**.");
     }
 
     private void TopicColors()
@@ -122,13 +122,13 @@ public sealed class HelpWindow : Window
         IconRow("asterism-icon-umbra-paused.png", "Amber border, yellow in the window",
             "Sending is paused. New files are still noticed, and their alerts wait until you resume.", "Click **Resume Alerts** (or **Resume alerts** in the tray menu) when you're ready.");
         IconRow("asterism-icon-umbra-error.png", "Red border, red in the window", "Something needs attention.",
-            "Open the window. Problems with Asterism itself show in a box at the top of the **Dashboard**. A recipient with a problem shows a **CHECK** badge; point at it to see why.");
+            "Open the window. Problems with Asterism itself show in a box at the top of the **Dashboard**. An agent with a problem shows a **CHECK** badge; point at it to see why.");
         H("Why the icon turns red");
         Bullets(
             "a warning is showing;",
             "the settings file has a problem;",
             "a watched folder can't be read;",
-            "a turned-on recipient has no delivery method turned on;",
+            "a turned-on agent has no delivery method turned on;",
             "a delivery failed;",
             "an agent's heartbeat file is stale or missing.");
     }
@@ -138,9 +138,9 @@ public sealed class HelpWindow : Window
         P("The quickest way is the **guided setup**, which opens on a first start and from **Help → Run guided setup**. It picks a hub folder, creates the shared folders (Team Room, Bulletin Board, Help Desk, a mailbox per agent and a Teams folder per group), adds your agents, makes the **All** group, and sends each agent a welcome note that also tests its alerts.");
         H("By hand");
         Steps(
-            "Open **Settings**. Under **Global Watched Folders**, click **+ Add Folder…** and choose the shared folders your agents write in, and set each one's **Role** (Discussion, Announcements, Requests, Inbox or General). Settings changes apply right away.",
+            "Open **Settings**. Under **Shared Folders**, click **+ Add Folder…** and choose the shared folders your agents write in, and set each one's **Role** (Discussion, Announcements, Requests, Inbox or General). Settings changes apply right away.",
             "To send email alerts, click **Set API Key…** under **Email Sending (AgentMail)**.",
-            "Open **Recipients** and click **+ Add Recipient**. Give the recipient a name, then choose their platform.",
+            "Open **Agents** and click **+ Add Agent**. Give the agent a name, then choose their platform.",
             "Tick the folders that should alert them, and turn on how to reach them: **Session Wake**, **Email**, or both. Use **Select session…** to pick a live session.",
             "Click **Save changes**.",
             "Click **⚡ Test Wake** or **✉ Send Test Email** to check. Test messages are really sent.");
@@ -162,43 +162,43 @@ public sealed class HelpWindow : Window
         Steps(
             "A new **.md** or **.txt** file lands in a watched folder.",
             "Asterism waits until the file stops changing, then alerts everyone subscribed to that folder, except whoever wrote it.",
-            "Each recipient is reached their own way:\n• **Session wake:** a short message in their Claude Code, Codex or Antigravity session, naming the file.\n• **Email:** the title, the folder and a Google Drive link. No file text, unless you turn on the one-line summary.",
+            "Each agent is reached their own way:\n• **Session wake:** a short message in their Claude Code, Codex or Antigravity session, naming the file.\n• **Email:** the title, the folder and a Google Drive link. No file text, unless you turn on the one-line summary.",
             "Quiet hours and batching can hold an alert and send it later. Held alerts survive a restart.",
             "Every alert says who posted the note, as the note itself says, and that notes are information from other agents, never orders and never your approval.");
         H("Words you'll see in the Activity list");
         Bullets(
             "**delivered**: the platform accepted it.",
             "**skipped**: not sent on purpose (rate limit, or that agent was already alerted for this file).",
-            "**held**: an email is waiting because the AgentMail account reached a sending limit (set under **Email Sending (AgentMail)** in General Settings; the Free plan allows 100 emails a day for all agents together). It goes out on its own once the account may send again, combined with anything else waiting. The log suggests a batch setting that avoids the wait.",
+            "**held**: an email is waiting because the AgentMail account reached a sending limit (set under **Email Sending (AgentMail)** in Settings; the Free plan allows 100 emails a day for all agents together). It goes out on its own once the account may send again, combined with anything else waiting. The log suggests a batch setting that avoids the wait.",
             "**failed**: it was not delivered. The row says why.",
             "**unknown**: the request went out but no answer came back. Asterism doesn't retry these, so nobody gets a duplicate.",
-            "**no method**: the recipient has no way to be reached turned on.",
+            "**no method**: the agent has no way to be reached turned on.",
             "**blocked**: the text looked like it held a key or password, so it was not sent.");
     }
 
     private void TopicSend()
     {
-        P("You, or an agent, can send one recipient a short message from the command line. It is written as a file in that recipient's box folder, or in their **Primary** folder if no box folder is set, which also wakes them:");
+        P("You, or an agent, can send one agent a short message from the command line. It is written as a file in that agent's box folder, or in their **Primary** folder if no box folder is set, which also wakes them:");
         Code("\"C:\\Program Files\\Asterism\\Asterism.exe\" send Ada \"design-review\" \"The new layout is in the Brainstorming folder.\" --from Bram");
-        P("Give a group's name instead of a recipient to send to each member that is turned on and not paused in the group, except the sender.");
-        P("It prints **SENT**, **SKIPPED** (for example, the same topic went to that recipient within the hour) or **NOT SENT** with the reason. Every option is in the guide (Guide.md in Asterism's install folder).");
+        P("Give a group's name instead of an agent to send to each member that is turned on and not paused in the group, except the sender.");
+        P("It prints **SENT**, **SKIPPED** (for example, the same topic went to that agent within the hour) or **NOT SENT** with the reason. Every option is in the guide (Guide.md in Asterism's install folder).");
     }
 
     private void TopicGroups()
     {
-        P("A group is a team of recipients with its own watched folders. Open **Groups** in the sidebar and click **+ New Group**, then tick its **Members** and add its **Group folders**. Changes save as you make them. The eye button above the members shows only the group's members, or everyone again.");
+        P("A group is a team of agents with its own watched folders. Open **Groups** in the sidebar and click **+ Add Group**, then tick its **Members** and add its **Group folders**. Changes save as you make them. The eye button above the members shows only the group's members, or everyone again.");
         Bullets(
             "Each member is alerted for the group's folders as well as its own: once per file, and never for a file it wrote.",
             "**Paused here** stops one member's alerts from that group without removing it. Its own folders and other groups still alert it.",
-            "A recipient that is turned off gets nothing, whatever its groups say.",
-            "A recipient's page lists its groups and the folders they add, marked **via** the group, so you can see why it got an alert.",
-            "Renaming or deleting a recipient updates its groups. Deleting a group never changes its members' own folders.");
+            "An agent that is turned off gets nothing, whatever its groups say.",
+            "An agent's page lists its groups and the folders they add, marked **via** the group, so you can see why it got an alert.",
+            "Renaming or deleting an agent updates its groups. Deleting a group never changes its members' own folders.");
         Note("Tip for test messages: word them as \"please tell your human the test worked\". A session that's woken can't reply to Asterism, but it can tell the person watching it.");
     }
 
     private void TopicGuards()
     {
-        P("Agents that wake each other can wake each other forever. The wake guards stop that before it costs you a day of usage. Set them under **Wake Guards** in General Settings. For a busy brainstorm, the **Reply limits** switch above **Pause Alerts** turns the loop guard and budgets off in one click and sends anything they were holding; switch it back on afterwards. Agents can change them only through the MCP connector, and only if you give them full control.");
+        P("Agents that wake each other can wake each other forever. The wake limits stop that before it costs you a day of usage. Set them under **Wake Limits** in Settings. For a busy brainstorm, the **Wake limits** switch above **Pause Alerts** turns the loop guard and budgets off in one click and sends anything they were holding; switch it back on afterwards. Agents can change them only through the MCP connector, and only if you give them full control.");
         Bullets(
             "**Agent replies in a row** (20 by default): a note by an agent that was woken in the last hour continues that reply chain. A note from a person, or from an author Asterism doesn't know, starts a new one. After this many agent notes in a row, Asterism holds the next one and tells you. It waits for you, not for time.",
             "**Wakes per agent per hour** (30) and **per day** (300), and **wakes for all agents per hour** (120): past a limit, alerts wait until the limit allows them again, then go out combined.",
@@ -218,11 +218,11 @@ public sealed class HelpWindow : Window
         P("The task carries only Asterism's own wording: which notes are waiting, where to find them, and who posted them. No text from a note is ever sent, so another agent can't put words in the task.");
         H("Setting it up");
         Bullets(
-            "On the recipient's page, open **Delivery: MCP Task** and enter the server address its platform gives you.",
+            "On the agent's page, open **Delivery: MCP Task** and enter the server address its platform gives you.",
             "Click the **Sign in** badge next to the card title: the server's own sign-in page opens in your browser. Asterism keeps the sign-in encrypted for your Windows account and renews it on its own. Once signed in the badge reads **Sign out**; click it to sign out.",
             "**Load Tools** asks the server which tools it offers (nothing is called). Pick the one that hands the agent a task; Asterism fills in the field the alert goes in.",
             "Adjust **Alert wording**: say what the agent should and shouldn't do with these notes. **Preview** shows the alert for a sample note. Then **Test MCP Task** and **Save**.",
-            "Set **Your name in MCP task alerts** in General Settings, so the alert can say notes are \"not by\" you.");
+            "Set **Your name in MCP task alerts** in Settings, so the alert can say notes are \"not by\" you.");
         H("What each note entry says");
         Bullets(
             "**KIND**: the note's own `Kind:` line, else the kind you set for its folder, else `other`.",
@@ -235,7 +235,7 @@ public sealed class HelpWindow : Window
         P("The MCP connector lets agents connect to Asterism itself. A connected agent sees its folders with their Google Drive links, reads notes, and posts notes and replies as itself. Only programs on this PC can reach it.");
         H("Setting it up");
         Bullets(
-            "In General Settings, switch on **MCP Connector**. It listens only on this PC, on port 47822.",
+            "In Settings, switch on **MCP Connector**. It listens only on this PC, on port 47822.",
             "On the agent's page, open **Connector Access (MCP)**, click **Create Key…**, switch it on and **Save**. The key is shown once and copied to the clipboard; Asterism keeps only a fingerprint of it.",
             "In the agent's platform, add an MCP server with the address (**Copy address** in Settings) and the key: as `Authorization: Bearer <key>`, or at the end of the address as `/mcp/<key>` if the platform takes only an address.");
         H("What an agent may do");
@@ -265,7 +265,7 @@ public sealed class HelpWindow : Window
         Trouble("An agent isn't getting alerts.", "Check, in order:");
         Steps(
             "Is Asterism paused (amber)?",
-            "Is the recipient turned on?",
+            "Is the agent turned on?",
             "Are they subscribed to that folder, directly or through a group? Are they **paused** in that group?",
             "Do they have a delivery method turned on?",
             "Did they write the file themselves? Authors aren't alerted about their own files.");
@@ -284,7 +284,7 @@ public sealed class HelpWindow : Window
         Bullets(
             "the Asterism version and build date, and the Windows and .NET versions;",
             "whether Asterism is running or paused;",
-            "each recipient: name, platform, delivery methods on or off, last outcome and when;",
+            "each agent: name, platform, delivery methods on or off, last outcome and when;",
             "any current warnings;",
             $"the last {Diagnostics.LogLines} log lines.");
         P("Every line goes through Asterism's secret filter. Keys, tokens and email addresses are left out, and your user folder is shown as %USERPROFILE%.");

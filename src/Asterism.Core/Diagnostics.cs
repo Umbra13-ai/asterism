@@ -21,7 +21,7 @@ public static partial class Diagnostics
         sb.AppendLine($"Watched folders: {engine.Config.Data.Settings.WatchFolders.Count}");
         sb.AppendLine();
 
-        sb.AppendLine("Recipients:");
+        sb.AppendLine("Agents:");
         var recipients = engine.Config.Data.Recipients;
         if (recipients.Count == 0) sb.AppendLine("  (none)");
         foreach (var r in recipients)

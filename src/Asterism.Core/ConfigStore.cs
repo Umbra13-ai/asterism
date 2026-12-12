@@ -326,12 +326,12 @@ public sealed class ConfigStore
     public static bool IsValidRecipientName(string? name, out string reason)
     {
         var n = name ?? "";
-        if (string.IsNullOrWhiteSpace(n)) { reason = "A recipient name is required."; return false; }
-        if (n != n.Trim()) { reason = $"Recipient name '{n}' must not start or end with spaces."; return false; }
-        if (n.Length > 64) { reason = $"Recipient name '{n}' is longer than 64 characters."; return false; }
-        if (n is "." or ".." || n.EndsWith('.')) { reason = $"Recipient name '{n}' must not end with a dot."; return false; }
+        if (string.IsNullOrWhiteSpace(n)) { reason = "An agent name is required."; return false; }
+        if (n != n.Trim()) { reason = $"Agent name '{n}' must not start or end with spaces."; return false; }
+        if (n.Length > 64) { reason = $"Agent name '{n}' is longer than 64 characters."; return false; }
+        if (n is "." or ".." || n.EndsWith('.')) { reason = $"Agent name '{n}' must not end with a dot."; return false; }
         if (n.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || n.Contains('/') || n.Contains('\\'))
-        { reason = $"Recipient name '{n}' contains a character that cannot be used in a folder name."; return false; }
+        { reason = $"Agent name '{n}' contains a character that cannot be used in a folder name."; return false; }
         reason = "";
         return true;
     }
@@ -365,7 +365,7 @@ public sealed class ConfigStore
         foreach (var r in cfg.Recipients)
         {
             if (!IsValidRecipientName(r.Name, out var reason)) return reason;
-            if (!names.Add(r.Name)) return $"Two recipients are named '{r.Name}'. Names must be unique.";
+            if (!names.Add(r.Name)) return $"Two agents are named '{r.Name}'. Names must be unique.";
             if (r.QuietHours.Enabled &&
                 (!TimeHelper.TryParseClockTime(r.QuietHours.Start, out _) || !TimeHelper.TryParseClockTime(r.QuietHours.End, out _)))
                 return $"{r.Name}: quiet hours must be 24-hour times like 23:00 and 07:00.";
@@ -380,9 +380,9 @@ public sealed class ConfigStore
             if (!GroupRouting.IsValidGroupName(g.Name, out var reason)) return reason;
             if (!groupNames.Add(g.Name)) return $"Two groups are named '{g.Name}'. Group names must be unique.";
             // Sends can target a recipient or a group by name, so the two never share one.
-            if (names.Contains(g.Name)) return $"Group '{g.Name}' has the same name as a recipient. Choose a different name.";
+            if (names.Contains(g.Name)) return $"Group '{g.Name}' has the same name as an agent. Choose a different name.";
             foreach (var m in g.Members)
-                if (!names.Contains(m)) return $"Group '{g.Name}': there is no recipient named '{m}'.";
+                if (!names.Contains(m)) return $"Group '{g.Name}': there is no agent named '{m}'.";
         }
         return null;
     }

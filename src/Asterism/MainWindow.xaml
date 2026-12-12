@@ -32,9 +32,6 @@
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Image Source="Assets/AppIcon/asterism-icon-umbra.png" Width="18" Height="18" RenderOptions.BitmapScalingMode="HighQuality"/>
                     <TextBlock Text="Asterism" Margin="9,0,9,0" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Text2Brush}" VerticalAlignment="Center"/>
-                    <Border Padding="7,2" CornerRadius="10" BorderThickness="1" Background="{DynamicResource AccentBgBrush}" BorderBrush="{DynamicResource AccentLineBrush}" VerticalAlignment="Center">
-                        <TextBlock Text="AI CONSOLE" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
-                    </Border>
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -73,7 +70,7 @@
                                 <DockPanel>
                                     <ToggleButton x:Name="SwLimits" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnLimitsClick"/>
                                     <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
-                                        <TextBlock Text="Reply limits" FontWeight="SemiBold" FontSize="12.5"/>
+                                        <TextBlock Text="Wake limits" FontWeight="SemiBold" FontSize="12.5"/>
                                         <TextBlock x:Name="TxtLimits" FontSize="11" Foreground="{DynamicResource Text3Brush}" Text="On"/>
                                     </StackPanel>
                                 </DockPanel>
@@ -118,7 +115,7 @@
                                 </Border>
                                 <StackPanel Orientation="Horizontal">
                                     <Path Style="{StaticResource NavIcon}" Data="M16,21 V19 A4,4 0 0 0 12,15 H6 A4,4 0 0 0 2,19 V21 M13,7 A4,4 0 1 1 5,7 A4,4 0 1 1 13,7 Z M22,21 V19 A4,4 0 0 0 19,15.13 M16,3.13 A4,4 0 0 1 16,10.88"/>
-                                    <TextBlock Text="Recipients" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Agents" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </DockPanel>
                         </RadioButton>
@@ -135,8 +132,9 @@
                         </RadioButton>
                         <RadioButton x:Name="NavActivity" Style="{StaticResource NavItem}" GroupName="Nav" Tag="activity" Checked="OnNavChecked">
                             <DockPanel>
-                                <Border DockPanel.Dock="Right" Style="{StaticResource NavCount}">
-                                    <TextBlock x:Name="TxtNavActCount" Text="0"/>
+                                <Border x:Name="NavActBadge" DockPanel.Dock="Right" Style="{StaticResource NavCount}" Visibility="Collapsed"
+                                        ToolTip="Alerts that failed in the last 24 hours">
+                                    <TextBlock x:Name="TxtNavActCount" Text="0" Foreground="{DynamicResource RedBrush}"/>
                                 </Border>
                                 <StackPanel Orientation="Horizontal">
                                     <Path Style="{StaticResource NavIcon}" Data="M22,12 L18,12 L15,21 L9,3 L6,12 L2,12"/>

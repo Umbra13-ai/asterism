@@ -6,12 +6,13 @@
         <Border DockPanel.Dock="Top" Padding="22,18,22,14" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Content="Clear log…" Click="OnClearLogClick" Margin="0,0,8,0"/>
+                    <Button Style="{StaticResource BtnDanger}" Content="Clear log…" Click="OnClearLogClick" Margin="0,0,8,0"
+                            ToolTip="Deletes the log files and this history"/>
                     <Button Content="Open raw log" Click="OnOpenLogClick"/>
                 </StackPanel>
                 <StackPanel>
-                    <TextBlock Style="{StaticResource PageTitle}" Text="Activity Log"/>
-                    <TextBlock Style="{StaticResource PageSub}" Text="Live record of detected files, session wakes (local path), and email alerts (Google Drive link)"/>
+                    <TextBlock Style="{StaticResource PageTitle}" Text="Activity"/>
+                    <TextBlock Style="{StaticResource PageSub}" Text="Every alert Asterism sent or held, with each agent's result. Click a row for details."/>
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -20,7 +21,7 @@
             <StackPanel Margin="22,18,22,24">
                 <DockPanel Margin="0,0,0,14">
                     <Grid DockPanel.Dock="Right">
-                        <TextBox x:Name="TxtSearch" Style="{StaticResource SearchBox}" local:Ui.Placeholder="Search files or recipients…" TextChanged="OnFilterChanged"/>
+                        <TextBox x:Name="TxtSearch" Style="{StaticResource SearchBox}" local:Ui.Placeholder="Search files or agents…" TextChanged="OnFilterChanged"/>
                         <Path Data="M19,11 A8,8 0 1 1 3,11 A8,8 0 1 1 19,11 Z M21,21 L16.65,16.65" Stroke="{DynamicResource Text3Brush}" StrokeThickness="2"
                               Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Left" Margin="9,0,0,0" IsHitTestVisible="False"
                               StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
@@ -29,7 +30,9 @@
                         <RadioButton x:Name="ChipAll" Style="{StaticResource Chip}" GroupName="ActFilter" Tag="all" Content="All" IsChecked="True" Checked="OnFilterChanged"/>
                         <RadioButton Style="{StaticResource Chip}" GroupName="ActFilter" Tag="ok" Content="Delivered" Checked="OnFilterChanged"/>
                         <RadioButton Style="{StaticResource Chip}" GroupName="ActFilter" Tag="fail" Content="Failed" Checked="OnFilterChanged"/>
+                        <RadioButton Style="{StaticResource Chip}" GroupName="ActFilter" Tag="held" Content="Held" Checked="OnFilterChanged"/>
                         <RadioButton Style="{StaticResource Chip}" GroupName="ActFilter" Tag="session" Content="Session Wake" Checked="OnFilterChanged"/>
+                        <RadioButton Style="{StaticResource Chip}" GroupName="ActFilter" Tag="mcp" Content="MCP" Checked="OnFilterChanged"/>
                         <RadioButton Style="{StaticResource Chip}" GroupName="ActFilter" Tag="email" Content="Email" Checked="OnFilterChanged"/>
                     </StackPanel>
                 </DockPanel>
@@ -55,9 +58,9 @@
                                                 <StackPanel Grid.Column="1" Margin="12,0">
                                                     <StackPanel Orientation="Horizontal">
                                                         <TextBlock x:Name="Chevron" Text="▸" Margin="0,0,6,0" Foreground="{DynamicResource Text3Brush}"/>
-                                                        <TextBlock Text="{Binding File}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Text="{Binding Heading}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding File}"/>
                                                     </StackPanel>
-                                                    <TextBlock Text="{Binding Detail}" Margin="0,2,0,0" FontSize="11" FontFamily="{StaticResource MonoFont}"
+                                                    <TextBlock Text="{Binding SubLine}" Margin="0,2,0,0" FontSize="11" FontFamily="{StaticResource MonoFont}"
                                                                Foreground="{DynamicResource Text3Brush}" TextTrimming="CharacterEllipsis"/>
                                                 </StackPanel>
                                                 <TextBlock Grid.Column="2" Text="{Binding RecipientsText}" FontSize="12" Foreground="{DynamicResource Text2Brush}"

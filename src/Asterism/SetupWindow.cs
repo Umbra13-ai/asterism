@@ -278,7 +278,7 @@ public sealed class SetupWindow : Window
     {
         var p = new StackPanel();
         p.Children.Add(Title1("Add your agents"));
-        p.Children.Add(Para("Add each agent that should take part. For each one, choose its platform and how Asterism reaches it. You can change everything later on the Recipients page."));
+        p.Children.Add(Para("Add each agent that should take part. For each one, choose its platform and how Asterism reaches it. You can change everything later on the Agents page."));
 
         if (_plan.Agents.Count > 0)
         {
@@ -425,7 +425,7 @@ public sealed class SetupWindow : Window
         host.Children.Clear();
         if (list.Count == 0)
         {
-            host.Children.Add(Para($"No {platform.Label} sessions found. Start the agent's session, then pick a different platform and back to refresh, or set it later on the Recipients page.", "AmberBrush"));
+            host.Children.Add(Para($"No {platform.Label} sessions found. Start the agent's session, then pick a different platform and back to refresh, or set it later on the Agents page.", "AmberBrush"));
             return;
         }
 
@@ -542,7 +542,7 @@ public sealed class SetupWindow : Window
         {
             var n = name.Text.Trim();
             var members = boxes.Where(b => b.IsChecked == true).Select(b => (string)b.Content).ToList();
-            if (!ConfigStore.IsValidRecipientName(n, out var reason)) { Ask(reason.Replace("recipient", "group").Replace("Recipient", "Group")); return; }
+            if (!ConfigStore.IsValidRecipientName(n, out var reason)) { Ask(reason.Replace("agent", "group").Replace("Agent", "Group")); return; }
             if (n.Equals(GuidedSetup.AllGroup, StringComparison.OrdinalIgnoreCase) || _plan.Groups.Any(g => g.Name.Equals(n, StringComparison.OrdinalIgnoreCase)))
             { Ask($"There is already a group named {n}."); return; }
             if (members.Count == 0) { Ask("Tick at least one member."); return; }

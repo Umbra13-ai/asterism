@@ -32,10 +32,13 @@ public partial class ActivityView : System.Windows.Controls.UserControl
                 "fail" => a.Failed,
                 "session" => a.UsedSession,
                 "email" => a.UsedEmail,
+                "mcp" => a.UsedMcp,
+                "held" => a.Held,
                 _ => true
             })
             .Where(a => q.Length == 0
                 || a.File.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || a.Title.Contains(q, StringComparison.OrdinalIgnoreCase)
                 || a.RecipientsText.Contains(q, StringComparison.OrdinalIgnoreCase)
                 || a.FolderPath.Contains(q, StringComparison.OrdinalIgnoreCase))
             .ToList();

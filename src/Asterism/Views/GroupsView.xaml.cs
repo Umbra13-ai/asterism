@@ -95,10 +95,10 @@ public partial class GroupsView : System.Windows.Controls.UserControl
             var recipients = _membersOnly ? all.Where(r => g.HasMember(r.Name)).ToList() : all;
             EyeIcon.Data = System.Windows.Media.Geometry.Parse(_membersOnly ? EyeClosed : EyeOpen);
             TxtShowMembers.Text = _membersOnly ? "Members only" : "Everyone";
-            System.Windows.Automation.AutomationProperties.SetName(BtnShowMembers, _membersOnly ? "Show every recipient" : "Show members only");
+            System.Windows.Automation.AutomationProperties.SetName(BtnShowMembers, _membersOnly ? "Show every agent" : "Show members only");
             BtnShowMembers.ToolTip = _membersOnly
-                ? "Showing only this group's members. Click to show every recipient, to add more."
-                : "Showing every recipient. Click to show only this group's members.";
+                ? "Showing only this group's members. Click to show every agent, to add more."
+                : "Showing every agent. Click to show only this group's members.";
             MemberList.ItemsSource = recipients.Select(r => new MemberVm
             {
                 Name = r.Name,
@@ -108,8 +108,8 @@ public partial class GroupsView : System.Windows.Controls.UserControl
                 Note = r.Enabled ? "" : "turned off: gets no alerts at all"
             }).ToList();
             TxtNoRecipients.Text = all.Count == 0
-                ? "No recipients yet. Add them on the Recipients page."
-                : "No members yet. Click the eye to show every recipient and tick the ones to add.";
+                ? "No agents yet. Add them on the Agents page."
+                : "No members yet. Click the eye to show every agent and tick the ones to add.";
             TxtNoRecipients.Visibility = recipients.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
             FolderList.ItemsSource = g.Folders.Select(f => new FolderVm
@@ -153,7 +153,7 @@ public partial class GroupsView : System.Windows.Controls.UserControl
 
     private void OnAddClick(object sender, RoutedEventArgs e)
     {
-        var name = InputDialogs.AskText(_shell.Window, "New Group", "Name the group (for example, Research Team):");
+        var name = InputDialogs.AskText(_shell.Window, "Add Group", "Name the group (for example, Research Team):");
         if (string.IsNullOrWhiteSpace(name)) return;
         var clean = name.Trim();
         if (!GroupRouting.IsValidGroupName(clean, out var reason)) { _shell.ShowToast(reason); return; }

@@ -121,7 +121,7 @@ public partial class DashboardView : System.Windows.Controls.UserControl
             AgentList.ItemsSource = rows;
         }
         TxtNoAgents.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        TxtNoAgents.Text = total == 0 ? "No recipients yet. Click \"+ Add Recipient\" to create one." : "No recipients match the filter.";
+        TxtNoAgents.Text = total == 0 ? "No agents yet. Click \"+ Add Agent\" to create one." : "No agents match the filter.";
 
         // Recent deliveries
         var recent = snap.RecentAlerts.Take(10).Select(a => Rows.Activity(a, now)).ToList();
@@ -201,7 +201,7 @@ public partial class DashboardView : System.Windows.Controls.UserControl
     }
 
     private void OnAddClick(object sender, RoutedEventArgs e) => _shell.AddRecipient();
-    private void OnViewLogClick(object sender, RoutedEventArgs e) => _shell.Navigate("activity");
+
     private void OnViewAllClick(object sender, RoutedEventArgs e) => _shell.Navigate("activity");
 }
 

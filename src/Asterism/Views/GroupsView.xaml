@@ -5,10 +5,10 @@
     <DockPanel>
         <Border DockPanel.Dock="Top" Padding="22,18,22,14" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1">
             <DockPanel>
-                <Button DockPanel.Dock="Right" Style="{StaticResource BtnPrimary}" Content="+ New Group" Click="OnAddClick" VerticalAlignment="Center"/>
+                <Button DockPanel.Dock="Right" Style="{StaticResource BtnPrimary}" Content="+ Add Group" Click="OnAddClick" VerticalAlignment="Center"/>
                 <StackPanel>
                     <TextBlock Style="{StaticResource PageTitle}" Text="Groups"/>
-                    <TextBlock Style="{StaticResource PageSub}" Text="Teams of recipients that share watched folders. Changes save as you make them."/>
+                    <TextBlock Style="{StaticResource PageSub}" Text="Teams of agents that share watched folders. Changes save as you make them."/>
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -39,7 +39,7 @@
                         <StackPanel>
                             <TextBlock Style="{StaticResource SectionTitle}" Text="No groups yet"/>
                             <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0" TextWrapping="Wrap"
-                                       Text="A group is a team of recipients with its own watched folders. Each member is alerted for the group's folders as well as its own, once per file. Click &quot;+ New Group&quot; to create one."/>
+                                       Text="A group is a team of agents with its own watched folders. Each member is alerted for the group's folders as well as its own, once per file. Click &quot;+ Add Group&quot; to create one."/>
                         </StackPanel>
                     </Border>
 
@@ -74,7 +74,7 @@
                                     <TextBlock Style="{StaticResource SectionTitle}" Text="Members" VerticalAlignment="Center"/>
                                 </DockPanel>
                                 <TextBlock Style="{StaticResource Desc}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                           Text="Tick the recipients in this group. &quot;Paused here&quot; stops alerts from this group's folders for one member without removing it; its own folders and other groups still alert it."/>
+                                           Text="Tick the agents in this group. &quot;Paused here&quot; stops alerts from this group's folders for one member without removing it; its own folders and other groups still alert it."/>
                                 <ItemsControl x:Name="MemberList">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
@@ -118,7 +118,10 @@
                                                                 ToolTip="{Binding DriveUrl}" Margin="0,0,5,0"/>
                                                         <Button Style="{StaticResource BtnSmGhost}" Content="✕" Tag="{Binding Path}" Click="OnRemoveFolderClick" ToolTip="Remove folder from this group"/>
                                                     </StackPanel>
-                                                    <TextBlock Text="{Binding Path}" Style="{StaticResource MonoText}" ToolTip="{Binding Path}"/>
+                                                    <StackPanel ToolTip="{Binding Path}">
+                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Text="{Binding Path}" Style="{StaticResource MonoText}" FontSize="11" Foreground="{DynamicResource Text3Brush}" TextTrimming="CharacterEllipsis"/>
+                                                    </StackPanel>
                                                 </DockPanel>
                                             </Border>
                                             <DataTemplate.Triggers>

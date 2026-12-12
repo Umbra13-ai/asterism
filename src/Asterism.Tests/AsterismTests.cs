@@ -1282,7 +1282,7 @@ public sealed class AsterismTests : IDisposable
     {
         // Free plan, 100 a day: 1440 * 4 / 100 = 57.6 minutes for four emailed agents.
         var cfg = _engine.Config.Data;
-        Assert.Contains("Turn on Batch alerts for Ada (Recipients page) with 58 minutes or more", AsterismEngine.EmailLimitTip(R(cfg, "Ada"), cfg));
+        Assert.Contains("Turn on Batch alerts for Ada (Agents page) with 58 minutes or more", AsterismEngine.EmailLimitTip(R(cfg, "Ada"), cfg));
         Assert.Contains("100 emails a day", AsterismEngine.EmailLimitTip(R(cfg, "Ada"), cfg));
 
         // Developer plan: the day (5.76 minutes) is tighter than the 5 minutes (0.2 minutes).
@@ -1686,8 +1686,8 @@ public sealed class AsterismTests : IDisposable
     [Fact]
     public void GroupRules_AreCheckedOnSave()
     {
-        Assert.Contains("same name as a recipient", _engine.Config.Update(c => c.Groups.Add(Group("ada", ["Bram"]))).Error);
-        Assert.Contains("no recipient named 'Zed'", _engine.Config.Update(c => c.Groups.Add(Group("Team", ["Zed"]))).Error);
+        Assert.Contains("same name as an agent", _engine.Config.Update(c => c.Groups.Add(Group("ada", ["Bram"]))).Error);
+        Assert.Contains("no agent named 'Zed'", _engine.Config.Update(c => c.Groups.Add(Group("Team", ["Zed"]))).Error);
         Assert.Contains("must be unique", _engine.Config.Update(c => { c.Groups.Add(Group("Team", [])); c.Groups.Add(Group("TEAM", [])); }).Error);
         Assert.Empty(_engine.Config.Data.Groups);
     }

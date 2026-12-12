@@ -7,8 +7,7 @@
         <Border DockPanel.Dock="Top" Padding="22,18,22,14" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Content="View Log" Click="OnViewLogClick" Margin="0,0,8,0"/>
-                    <Button Style="{StaticResource BtnPrimary}" Content="+ Add Recipient" Click="OnAddClick"/>
+                    <Button Style="{StaticResource BtnPrimary}" Content="+ Add Agent" Click="OnAddClick"/>
                 </StackPanel>
                 <StackPanel>
                     <TextBlock Style="{StaticResource PageTitle}" Text="Dashboard"/>
@@ -160,7 +159,7 @@
                               StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                     </Grid>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Style="{StaticResource SectionTitle}" Text="Agents &amp; Recipients"/>
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="Agents"/>
                         <TextBlock Margin="8,0,0,0" FontSize="11.5" Foreground="{DynamicResource Text3Brush}" VerticalAlignment="Center"
                                    Text="Click to edit inline · Right-click for quick actions"/>
                     </StackPanel>
@@ -295,8 +294,8 @@
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Text="{Binding TimeAndAgo}" FontSize="11.5" Foreground="{DynamicResource Text3Brush}" VerticalAlignment="Center"/>
                                             <StackPanel Grid.Column="1" Margin="12,0">
-                                                <TextBlock Text="{Binding File}" FontSize="12.5" FontWeight="Medium" TextTrimming="CharacterEllipsis"/>
-                                                <TextBlock Text="{Binding FolderPath}" Margin="0,2,0,0" FontSize="11" FontFamily="{StaticResource MonoFont}"
+                                                <TextBlock Text="{Binding Heading}" FontSize="12.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" ToolTip="{Binding File}"/>
+                                                <TextBlock Text="{Binding SubLine}" Margin="0,2,0,0" FontSize="11" FontFamily="{StaticResource MonoFont}"
                                                            Foreground="{DynamicResource Text3Brush}" TextTrimming="CharacterEllipsis"/>
                                             </StackPanel>
                                             <TextBlock Grid.Column="2" Text="{Binding RecipientsText}" FontSize="12" Foreground="{DynamicResource Text2Brush}"

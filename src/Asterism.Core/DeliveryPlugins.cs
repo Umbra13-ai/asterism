@@ -234,7 +234,7 @@ public sealed class BoxFilePlugin : IDeliveryPlugin
             var target = Path.GetFullPath(Path.Combine(simRoot, recipient.Name));
             return target.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase)
                 ? (target, "")
-                : (null, "recipient name resolves outside the simulated-boxes folder");
+                : (null, "agent name resolves outside the simulated-boxes folder");
         }
         var configured = (recipient.Delivery.BoxFile.Folder ?? "").Trim();
         if (!string.IsNullOrEmpty(configured)) return (configured, "");
@@ -244,7 +244,7 @@ public sealed class BoxFilePlugin : IDeliveryPlugin
         // so the file also wakes the recipient.
         var own = recipient.ExtraFolders.FirstOrDefault(f => !string.IsNullOrWhiteSpace(f));
         if (own is not null) return (ConfigStore.NormalizeFolderPath(own, settings.FeedbackRoot), "");
-        return (null, $"{recipient.Name} has no folder of its own to send to. Add one under Extra folders on the Recipients page");
+        return (null, $"{recipient.Name} has no folder of its own to send to. Add one under Extra folders on the Agents page");
     }
 
     public DeliveryResult Deliver(RecipientConfig recipient, NoticePayload notice, DeliveryContext ctx)
@@ -573,11 +573,11 @@ public sealed class EmailPlugin : IDeliveryPlugin
         var toAddr = (recipient.Delivery.Email.Address ?? "").Trim();
 
         if (!ctx.Simulate && string.IsNullOrEmpty(toAddr))
-            return DeliveryResult.Fail("No email address is entered for this recipient.");
+            return DeliveryResult.Fail("No email address is entered for this agent.");
 
         var inbox = (settings.AgentMailInbox ?? "").Trim();
         if (!ctx.Simulate && string.IsNullOrEmpty(inbox))
-            return DeliveryResult.Fail("No AgentMail sender inbox is set. Enter it in General Settings.");
+            return DeliveryResult.Fail("No AgentMail sender inbox is set. Enter it in Settings.");
 
         lock (StateGate)
         {
@@ -605,7 +605,7 @@ public sealed class EmailPlugin : IDeliveryPlugin
 
             var keyFile = (settings.AgentMailKeyFile ?? "").Trim();
             if (string.IsNullOrEmpty(keyFile) || !File.Exists(keyFile))
-                return DeliveryResult.Fail("AgentMail API key file was not found. Use 'Set API key…' in General Settings.");
+                return DeliveryResult.Fail("AgentMail API key file was not found. Use 'Set API key…' in Settings.");
 
             string? apiKey;
             try { apiKey = AgentMailKey.Read(keyFile); }
@@ -632,8 +632,8 @@ public sealed class EmailPlugin : IDeliveryPlugin
                     int code = (int)resp.StatusCode;
                     string friendly = code switch
                     {
-                        401 or 403 => "AgentMail rejected the API key (HTTP " + code + "). Check your key in General Settings → Set API key…",
-                        404 => $"Sender inbox '{inbox}' was not found under this AgentMail API key (HTTP 404). Check 'AgentMail sender inbox' in General Settings.",
+                        401 or 403 => "AgentMail rejected the API key (HTTP " + code + "). Check your key in Settings → Set API key…",
+                        404 => $"Sender inbox '{inbox}' was not found under this AgentMail API key (HTTP 404). Check 'AgentMail sender inbox' in Settings.",
                         429 => "AgentMail refused the email (HTTP 429): " + RefusalReason(resp),
                         >= 500 => $"AgentMail server error (HTTP {code}). Asterism will retry automatically.",
                         _ => $"AgentMail refused the request (HTTP {code})."

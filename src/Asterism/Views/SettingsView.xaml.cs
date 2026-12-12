@@ -71,6 +71,9 @@ public partial class SettingsView : System.Windows.Controls.UserControl
                 : File.Exists(s.AgentMailKeyFile)
                     ? "Key file found. Keys set here are stored encrypted for your Windows account."
                     : "The key file was not found. Set the key again or browse to the file.";
+            bool haveKey = !string.IsNullOrWhiteSpace(s.AgentMailKeyFile) && File.Exists(s.AgentMailKeyFile);
+            BtnSetKey.Style = (Style)FindResource(haveKey ? "BtnSm" : "BtnSmPrimary");
+            BtnSetKey.Content = haveKey ? "Replace API Key…" : "Set API Key…";
 
             TxtMailPerDay.Text = LimitText(s.EmailLimitPerDay);
             TxtMailPer5Min.Text = LimitText(s.EmailLimitPer5Min);
@@ -190,7 +193,7 @@ public partial class SettingsView : System.Windows.Controls.UserControl
         try
         {
             var info = await Task.Run(() => Backup.Create(dataDir, dlg.FileName, keys, AppInfo.Version, now));
-            _shell.Engine.LogLine("INFO", $"Backed up the settings to {dlg.FileName} ({info.Recipients} recipient(s), {info.Groups} group(s), keys {(keys ? "included" : "left out")}).");
+            _shell.Engine.LogLine("INFO", $"Backed up the settings to {dlg.FileName} ({info.Recipients} agent(s), {info.Groups} group(s), keys {(keys ? "included" : "left out")}).");
             SetBackupBusy(false, $"Saved {Path.GetFileName(dlg.FileName)}: {Count(info.Recipients, "agent")}, {Count(info.Groups, "group")}.");
             _shell.ShowToast("Backup saved");
         }
@@ -388,7 +391,7 @@ public partial class SettingsView : System.Windows.Controls.UserControl
             Name = Path.GetFileName(norm) is { Length: > 0 } n ? n : norm,
             Path = norm,
             DriveUrl = GoogleDriveResolver.ResolveFolderUrl(norm) ?? ""
-        }), "Folder added. Choose which recipients follow it on the Recipients page.");
+        }), "Folder added. Choose which agents follow it on the Agents page.");
     }
 
     /// <summary>Opens the role menu for one global folder: each role with what it is for.</summary>

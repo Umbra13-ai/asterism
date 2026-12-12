@@ -33,13 +33,13 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
     private bool _loading;
     private bool _qbExpanded;
     private bool _hbExpanded;
+    private bool _platformExpanded;
     private readonly Dictionary<string, System.Windows.Controls.RadioButton> _platformCards = [];
 
     public RecipientsView()
     {
         InitializeComponent();
         PillLocal.DataContext = new { Kind = "session" };
-        PillDrive.DataContext = new { Kind = "email" };
         PillActive.DataContext = new { StatusKind = "ok" };
         BuildPlatformCards();
     }
@@ -160,6 +160,9 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         DetailScroll.ScrollToTop();
     }
 
+    /// <summary>Asked before another page opens: saves, discards or keeps the unsaved changes.</summary>
+    public bool CanLeave() => ConfirmLeave();
+
     /// <summary>True when it is fine to leave the current draft (saved, discarded or unchanged).</summary>
     private bool ConfirmLeave()
     {
@@ -186,8 +189,15 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         }
     }
 
+    private void OnChangePlatformClick(object sender, RoutedEventArgs e)
+    {
+        _platformExpanded = !_platformExpanded;
+        AfterChange();
+    }
+
     private void LoadRecipient(RecipientConfig? rec)
     {
+        _platformExpanded = false;
         WakeResult.Visibility = Visibility.Collapsed;
         EmailResult.Visibility = Visibility.Collapsed;
         if (rec is null)
@@ -420,7 +430,7 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         BtnConnectorKey.Content = c.KeyHash.Length == 0 ? "Create Key…" : "New Key…";
         BtnConnectorRevoke.IsEnabled = c.KeyHash.Length > 0;
         TxtConnectorAbout.Text = c.FullControl
-            ? "With full control the agent can do anything the local API can, including changing the wake guards and other agents. It can't change connector keys or access."
+            ? "With full control the agent can do anything the local API can, including changing the wake limits and other agents. It can't change connector keys or access."
             : "Without full control the agent can read and post notes in its folders, post to any agent or group, and change its own folders, quiet hours, batching and on/off switch.";
     }
 
@@ -469,6 +479,7 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
     {
         if (_loading || _draft is null || sender is not System.Windows.Controls.RadioButton { Tag: string name }) return;
         if (name != Platforms.Other.Name) TxtCustomProvider.Text = "";
+        _platformExpanded = name == Platforms.Other.Name; // stay open while a custom name is typed
         ReadForm();
         var builtIn = McpPlatforms.For(_draft.Provider);
         if (builtIn is not null)
@@ -524,7 +535,9 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         TxtHeaderName.Text = r.Name.Length > 0 ? r.Name : "(no name)";
         bool session = Platforms.SupportsSession(r.Provider);
         var providerText = string.IsNullOrWhiteSpace(r.Provider) ? Platforms.ForDisplay(r.Provider).Name : r.Provider;
-        TxtHeaderSub.Text = $"{providerText} · {(session ? "Supports local session wake & email" : McpPlatforms.For(r.Provider) is not null ? "Supports MCP tasks & email" : "Email-only provider (session wake hidden)")}";
+        TxtHeaderSub.Text = $"{providerText} · {(session ? "Session wake and email" : McpPlatforms.For(r.Provider) is not null ? "MCP task and email" : "Email only")}";
+        PlatformPicker.Visibility = _platformExpanded ? Visibility.Visible : Visibility.Collapsed;
+        BtnChangePlatform.Content = _platformExpanded ? "Done" : "Change…";
         _loading = true;
         SwEnabled.IsChecked = r.Enabled;
         _loading = false;
@@ -602,7 +615,7 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         string? problem = null;
         if (!ConfigStore.IsValidRecipientName(draft.Name, out var reason)) problem = reason;
         else if (Config.Data.Recipients.Any(r => r.Id != id && r.Name.Equals(draft.Name, StringComparison.OrdinalIgnoreCase)))
-            problem = $"A recipient named '{draft.Name}' already exists.";
+            problem = $"An agent named '{draft.Name}' already exists.";
         if (problem is not null)
         {
             System.Windows.MessageBox.Show(_shell.Window, problem, "Not saved", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -638,7 +651,7 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         }
         if (!oldName.Equals(draft.Name, StringComparison.Ordinal))
             _shell.Engine.SyncRecipientNames(); // carries history, queue and rate limits to the new name
-        _shell.Engine.LogLine("INFO", $"Recipient '{draft.Name}' saved.");
+        _shell.Engine.LogLine("INFO", $"Agent '{draft.Name}' saved.");
         _shell.ShowToast($"Saved {draft.Name}");
         LoadRecipient(Config.Data.Recipients.FirstOrDefault(r => r.Id == id));
         _shownRevision = Config.Revision;
