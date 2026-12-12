@@ -157,6 +157,7 @@ public sealed class ConnectorTests : IDisposable
         GiveKey("Ada");
         var (text, error) = Call("Ada", "asterism_about");
         Assert.False(error);
+        Assert.Contains("You are Ada in Asterism 1.0.0.", text); // the version given to the connector
         Assert.Contains("Brainstorming", text);
         Assert.Contains("Inboxes/Ada (your inbox", text);
         Assert.DoesNotContain("Private", text);

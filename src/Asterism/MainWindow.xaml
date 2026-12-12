@@ -53,7 +53,10 @@
                         <StackPanel Orientation="Horizontal">
                             <Image Source="Assets/AppIcon/asterism-icon-umbra.png" Width="36" Height="36" RenderOptions.BitmapScalingMode="HighQuality"/>
                             <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="Asterism" FontSize="15" FontWeight="Bold"/>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Asterism" FontSize="15" FontWeight="Bold"/>
+                                    <TextBlock x:Name="TxtVersion" FontSize="11" Foreground="{DynamicResource Text3Brush}" Margin="6,0,0,1" VerticalAlignment="Bottom"/>
+                                </StackPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
                                     <local:PulseDot x:Name="SidebarDot"/>
                                     <TextBlock x:Name="TxtSidebarState" Text="Running" FontSize="11" Foreground="{DynamicResource Text2Brush}" Margin="6,0,0,0"/>

@@ -1462,6 +1462,13 @@ public sealed class AsterismTests : IDisposable
         Assert.Equal(100, _engine.Config.Data.Settings.EmailLimitPer5Min);
         Assert.Equal(0, _engine.Config.Data.Settings.EmailLimitPerMonth);
 
+        // The version: its own endpoint, a header on every answer, and in the status.
+        var ver = await http.SendAsync(Req(HttpMethod.Get, "/api/version"));
+        Assert.Equal(HttpStatusCode.OK, ver.StatusCode);
+        Assert.Contains($"\"{AsterismEngine.AppVersion}\"", await ver.Content.ReadAsStringAsync());
+        Assert.Equal(AsterismEngine.AppVersion, ver.Headers.GetValues(LocalApiServer.VersionHeader).Single());
+        Assert.Contains(AsterismEngine.AppVersion, await (await http.SendAsync(Req(HttpMethod.Get, "/api/status"))).Content.ReadAsStringAsync());
+
         // Folder roles: what GET returns can be sent back; a role left out is kept; an unknown role is refused.
         var room = Path.Combine(_feedbackDir, "Room");
         Edit(c => c.Settings.WatchFolders.Add(new WatchFolderConfig { Name = "Room", Path = room, Role = FolderRoles.Discussion }));

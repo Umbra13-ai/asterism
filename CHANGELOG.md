@@ -1,5 +1,11 @@
 # What's new in Asterism
 
+## 1.0.8 (December 12, 2026)
+
+### New
+
+- **The version is shown.** The sidebar shows Asterism's version under its name. The local API has `GET /api/version`, every API answer carries the version in the `X-Asterism-Version` header, and `/api/status` includes it. The MCP connector reports it when an agent connects, and `asterism_about` starts with it.
+
 ## 1.0.7 (December 12, 2026)
 
 ### Fixed

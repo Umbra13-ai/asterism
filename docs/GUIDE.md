@@ -225,7 +225,8 @@ Asterism creates this file the first time it starts. Any program running as your
 | Method and path | What it does |
 |---|---|
 | `GET /api/docs` | Lists the endpoints. No token needed. |
-| `GET /api/status` | Health: color and state, paused or not, warnings, each recipient's status and heartbeat, the last 50 alerts, and `Attention` (the same list as `/api/attention`). |
+| `GET /api/version` | The running Asterism's version. Every answer also carries it in the `X-Asterism-Version` header. |
+| `GET /api/status` | Health: the version, color and state, paused or not, warnings, each recipient's status and heartbeat, the last 50 alerts, and `Attention` (the same list as `/api/attention`). |
 | `GET /api/attention` | Alerts held by a wake guard (`Kind` `loop` or `budget`) and alerts that were not delivered (`undelivered`), newest first, each with `RecipientName`, `File`, `Folder`, `Reason` and `Time`. Read-only: only the owner releases or dismisses them, in the window. |
 | `GET /api/settings` | Global settings. Never includes keys. |
 | `PATCH /api/settings` | Changes settings. Allowed fields: `paused`, `poll_interval_sec`, `stable_seconds`, `replies_alert_original_author_only`, `popup_mode` (`off`, `failures`, `all`), `show_tooltips`, `theme` (`system`, `light`, `dark`), `minimize_to_tray`, `heartbeats_root`, `watch_folders`, `approval_note`, `email_limit_per_day`, `email_limit_per_5_min`, `email_limit_per_month` (0 for no limit). The API's own settings and the wake guards (`wake_limit_per_hour`, `wake_limit_per_day`, `team_wake_limit_per_hour`, `loop_hop_limit`, `wake_guards_enabled`) can only be changed in the window; a request that tries is refused with `403 owner_only` and nothing in it is applied. |

@@ -227,11 +227,13 @@ public sealed class LocalApiServer : IDisposable
     private object Docs() => new
     {
         app = "Asterism",
+        version = AsterismEngine.AppVersion,
         base_url = $"http://127.0.0.1:{Port}",
         authentication = $"Every endpoint below except /api/docs needs header {ApiToken.HeaderName} with the contents of the {ApiToken.FileName} file in Asterism's data folder. Bodies must be application/json, at most {MaxBodyBytes / 1024} KB.",
         endpoints = new[]
         {
             "GET /api/docs - this endpoint list",
+            "GET /api/version - the running Asterism's version (every answer also carries it in header X-Asterism-Version)",
             "GET /api/status - hub health, agents, heartbeats and the last 50 alerts",
             "GET /api/attention - alerts held by a wake guard (loop or budget) and alerts not delivered; only the owner releases them, in the window",
             "GET /api/settings - global settings (never includes API keys)",
@@ -274,6 +276,12 @@ public sealed class LocalApiServer : IDisposable
         if (method == "GET" && path == "/api/attention")
         {
             x.Respond(200, _engine.AttentionItems());
+            return;
+        }
+
+        if (method == "GET" && path == "/api/version")
+        {
+            x.Respond(200, new { app = "Asterism", version = AsterismEngine.AppVersion });
             return;
         }
 
@@ -477,6 +485,8 @@ public sealed class LocalApiServer : IDisposable
 
     /// <summary>Response header that carries a warning about an accepted change (the body stays the recipient record).</summary>
     public const string WarningHeader = "X-Asterism-Warning";
+    /// <summary>Every answer carries the running Asterism's version in this header.</summary>
+    public const string VersionHeader = "X-Asterism-Version";
 
     /// <summary>
     /// When a change moved the session-wake target, looks the new target up. The note is set to the new session's
@@ -583,6 +593,7 @@ public sealed class LocalApiServer : IDisposable
     {
         try
         {
+            resp.AddHeader(VersionHeader, AsterismEngine.AppVersion);
             var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload, JsonOpts));
             resp.StatusCode = statusCode;
             resp.ContentType = "application/json; charset=utf-8";

@@ -88,6 +88,8 @@ public sealed class AgentStatusRow
 
 public sealed class HubStatusSnapshot
 {
+    /// <summary>The running Asterism's version, such as "1.0.8".</summary>
+    public string Version { get; set; } = AsterismEngine.AppVersion;
     public string Color { get; set; } = "green";
     public string StateWord { get; set; } = "running";
     public string Tooltip { get; set; } = "";
@@ -1752,6 +1754,10 @@ public sealed class AsterismEngine : IDisposable
     {
         lock (_sync) { return _pending.Count(p => p.RecipientName.Equals(recipientName, StringComparison.OrdinalIgnoreCase)); }
     }
+
+    /// <summary>The app's version (set by the app at startup from its build), reported by the API and the MCP connector.</summary>
+    public static string AppVersion { get; set; } =
+        typeof(AsterismEngine).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
 
     public HubStatusSnapshot GetStatusSnapshot()
     {

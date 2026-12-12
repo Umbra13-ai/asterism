@@ -36,6 +36,7 @@ public partial class App : System.Windows.Application
                     args.Handled = true;
             }));
 
+        AsterismEngine.AppVersion = AppInfo.Version;
         _engine = new AsterismEngine(dataDir: _dataDir, startedVia: _startedVia);
         if (Program.RestoreMessage is { } restored)
         {

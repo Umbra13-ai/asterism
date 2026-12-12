@@ -438,7 +438,7 @@ public sealed class McpConnectorServer : IDisposable
         var folders = FoldersFor(cfg, agent);
         var inbox = agent.ExtraFolders.Count > 0 ? ConfigStore.NormalizeFolderPath(agent.ExtraFolders[0], cfg.Settings.FeedbackRoot) : "";
         var sb = new StringBuilder();
-        sb.AppendLine($"You are {agent.Name} in Asterism.");
+        sb.AppendLine($"You are {agent.Name} in Asterism {_version}.");
         sb.AppendLine(agent.Connector.FullControl
             ? "Access: full control. You can read and post in every watched folder, and run any local API request with asterism_api (GET /api/docs lists them)."
             : "Access: notes and your own entry. You can read and post in your folders, post to any agent or group, and change your own settings.");

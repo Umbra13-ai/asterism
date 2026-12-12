@@ -45,6 +45,8 @@ public partial class MainWindow : Window, IHubShell
     {
         InitializeComponent();
         _engine = engine;
+        TxtVersion.Text = "v" + AppInfo.Version;
+        TxtVersion.ToolTip = $"Asterism {AppInfo.Version}. Help → About shows the details; Settings → Check for updates looks for a newer one.";
         try
         {
             _apiServer = new LocalApiServer(_engine);

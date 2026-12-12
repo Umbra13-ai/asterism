@@ -671,7 +671,7 @@ public sealed class McpClient
         {
             ["protocolVersion"] = ProtocolVersion,
             ["capabilities"] = new JsonObject(),
-            ["clientInfo"] = new JsonObject { ["name"] = "Asterism", ["version"] = typeof(McpClient).Assembly.GetName().Version?.ToString(3) ?? "1" }
+            ["clientInfo"] = new JsonObject { ["name"] = "Asterism", ["version"] = AsterismEngine.AppVersion }
         }, false, ct).ConfigureAwait(false);
         _protocol = result?["protocolVersion"]?.ToString() ?? ProtocolVersion;
         await SendAsync("notifications/initialized", null, true, ct).ConfigureAwait(false);
