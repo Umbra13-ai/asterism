@@ -697,16 +697,34 @@ public sealed class LocalApiServer : IDisposable
             foreach (var item in wf.EnumerateArray())
             {
                 RequireObject(item);
-                RejectUnknown(item, "watch_folders[].", ["name", "path", "drive_url", "enabled"]);
+                RejectUnknown(item, "watch_folders[].", ["name", "path", "drive_url", "enabled", "role"]);
+                var path = OptionalString(item, "path")?.Trim() ?? "";
+                // A role left out keeps the one the folder already has (so a client that doesn't know roles can't
+                // clear them); "" takes the role from the folder's name again.
+                var role = OptionalString(item, "role")?.Trim().ToLowerInvariant();
+                if (role is { Length: > 0 } && !FolderRoles.IsKnown(role))
+                    throw new RequestError(400, "invalid_field", $"'watch_folders[].role' must be one of: {string.Join(", ", FolderRoles.All)}, or \"\".");
+                role ??= s.WatchFolders.FirstOrDefault(o => SamePath(o.Path, path))?.Role ?? "";
                 list.Add(new WatchFolderConfig
                 {
                     Name = OptionalString(item, "name")?.Trim() ?? "",
-                    Path = OptionalString(item, "path")?.Trim() ?? "",
-                    DriveUrl = OptionalString(item, "drive_url")?.Trim() ?? ""
+                    Path = path,
+                    DriveUrl = OptionalString(item, "drive_url")?.Trim() ?? "",
+                    Role = role
                 });
             }
             s.WatchFolders = list;
         }
+    }
+
+    private static bool SamePath(string a, string b)
+    {
+        static string Norm(string p)
+        {
+            try { return Path.TrimEndingDirectorySeparator(Path.GetFullPath(p)); }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return p.TrimEnd('\\', '/'); }
+        }
+        return a.Length > 0 && b.Length > 0 && Norm(a).Equals(Norm(b), StringComparison.OrdinalIgnoreCase);
     }
 
     private static readonly string[] RecipientKeys =

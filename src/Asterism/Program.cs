@@ -43,8 +43,10 @@ public static class Program
         psi.ArgumentList.Add("--wait-pid");
         psi.ArgumentList.Add(Environment.ProcessId.ToString());
         if (!isDefaultData) { psi.ArgumentList.Add("--data-dir"); psi.ArgumentList.Add(dataDir); }
-        ReleaseInstanceLock();
+        // Start the new copy first: it waits for this one to exit before taking the lock, so the lock is only
+        // given up once the hand-over is certain. If the start fails this copy keeps running, still locked.
         Process.Start(psi);
+        ReleaseInstanceLock();
     }
 
     /// <summary>The window-activation pipe for this data folder (set in Main).</summary>

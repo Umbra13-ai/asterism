@@ -71,11 +71,22 @@ public sealed class ConnectorTests : IDisposable
         return (res["content"]![0]!["text"]!.ToString(), res["isError"]!.GetValue<bool>());
     }
 
+    /// <summary>A port nothing is listening on. A random pick in 48000-49999 sometimes hit a port in use
+    /// (49152 and up is Windows' range for outgoing connections), which made these tests fail now and then.</summary>
+    private static int FreePort()
+    {
+        var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        l.Start();
+        int port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+        l.Stop();
+        return port;
+    }
+
     [Fact]
     public async Task Http_RefusesWebPages_AndNonJsonBodies()
     {
         var key = GiveKey("Ada");
-        int port = 49000 + Random.Shared.Next(1000);
+        int port = FreePort();
         Assert.True(_conn.Start(port));
         using var http = new HttpClient();
         var url = $"http://127.0.0.1:{port}/mcp";
@@ -96,7 +107,7 @@ public sealed class ConnectorTests : IDisposable
     public async Task Http_RefusesWithoutAKey_AndAcceptsABearerKeyOrAKeyInTheAddress()
     {
         var key = GiveKey("Ada");
-        int port = 48000 + Random.Shared.Next(1000);
+        int port = FreePort();
         Assert.True(_conn.Start(port));
         using var http = new HttpClient();
         var init = new StringContent("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""", Encoding.UTF8, "application/json");

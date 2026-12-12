@@ -585,6 +585,8 @@ public sealed class SetupWindow : Window
             p.Children.Add(Para("Alerts are only sent while Asterism is running.", "Text3Brush"));
         }
 
+        if (_engine.Config.Data.Settings.Paused)
+            p.Children.Add(Card(Para("Alerts are paused. Setup leaves them paused, so the welcome notes (and anything else held) go out only when you click Resume Alerts.", "TextBrush"), "AmberBgBrush", "AmberBrush"));
         if (_plan.Agents.Any(a => a.Email.Length > 0) && string.IsNullOrWhiteSpace(_engine.Config.Data.Settings.AgentMailKeyFile))
             p.Children.Add(Card(Para("Some agents get email alerts or backup emails. Set up AgentMail under Settings → AgentMail after setup, or those emails can't be sent.", "TextBrush"), "AmberBgBrush", "AmberBrush"));
         return p;
@@ -609,11 +611,9 @@ public sealed class SetupWindow : Window
         }
 
         var now = TimeHelper.UnixNow();
-        var res = _engine.Config.Update(c =>
-        {
-            GuidedSetup.Apply(c, _plan, now);
-            c.Settings.Paused = false;
-        });
+        // Setup never changes Pause: if alerts were paused, they stay paused (and everything held stays held)
+        // until Resume Alerts is clicked.
+        var res = _engine.Config.Update(c => GuidedSetup.Apply(c, _plan, now));
         if (!res.Ok) { Ask($"The settings couldn't be saved: {res.Error}"); return; }
         _engine.LogLine("INFO", $"Guided setup finished: hub {_plan.HubPath}, agents {string.Join(", ", _plan.Agents.Select(a => a.Name))}.");
         if (_startWithWindows && IsDefaultData && StartupRegistry.SetStartWithWindows(true) is { } err) _engine.LogLine("WARN", $"Start with Windows: {err}");
@@ -621,13 +621,8 @@ public sealed class SetupWindow : Window
         if (!_sendWelcome || _plan.Agents.Count == 0) { Close(); return; }
 
         // The new folders are seeded first (empty), so the welcome notes written next count as new and are alerted.
-        Task.Run(() =>
-        {
-            _engine.PollOnce();
-            var files = GuidedSetup.WriteWelcomeNotes(_plan, TimeHelper.NowEastern(), GoogleDriveResolver.ResolveDrivePath);
-            Dispatcher.Invoke(() => { _welcomeFiles.AddRange(files.Select(Path.GetFileName)!); ShowResults(); });
-        });
         _body.Content = Para("Writing the welcome notes…", "TextBrush");
+        _ = WriteWelcomeNotesAsync();
         _back.Visibility = Visibility.Collapsed;
         _skip.Visibility = Visibility.Collapsed;
         _next.Content = "Close";
@@ -635,11 +630,61 @@ public sealed class SetupWindow : Window
         _next.IsEnabled = false;
     }
 
+    /// <summary>
+    /// Writes the welcome notes off the UI thread. The setup is already saved, so a failure (a disconnected or
+    /// read-only mailbox) only means some notes are missing: the window says which, offers Try again, and can be closed.
+    /// </summary>
+    private async Task WriteWelcomeNotesAsync(IReadOnlyCollection<string>? onlyFor = null)
+    {
+        var failures = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var files = await Task.Run(() =>
+            {
+                _engine.PollOnce();
+                return GuidedSetup.WriteWelcomeNotes(_plan, TimeHelper.NowEastern(), GoogleDriveResolver.ResolveDrivePath, onlyFor, failures);
+            });
+            _welcomeFiles.AddRange(files.Select(f => Path.GetFileName(f)));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            foreach (var a in onlyFor ?? _plan.Agents.Select(x => x.Name).ToList()) failures.TryAdd(a, ex.Message);
+        }
+        if (failures.Count == 0) { ShowResults(); return; }
+        _engine.LogLine("WARN", $"Guided setup: welcome notes not written for {string.Join(", ", failures.Keys)}: {failures.Values.First()}");
+
+        var p = new StackPanel();
+        p.Children.Add(Title1("Welcome notes"));
+        var lines = string.Join("\n", failures.Select(kv => $"•  {kv.Key}: {kv.Value}"));
+        p.Children.Add(Card(Para($"Some welcome notes couldn't be written:\n{lines}", "TextBrush"), "AmberBgBrush", "AmberBrush"));
+        if (_welcomeFiles.Count > 0)
+            p.Children.Add(Para($"The other {_welcomeFiles.Count} note(s) were written and are being alerted.", "Text3Brush", 10));
+        p.Children.Add(Para("Your setup is saved; only these notes are missing. Check that the hub folder is reachable (a cloud drive that's signed in, a folder you can write to), then try again, or close this window and post the notes yourself later.", "Text3Brush", 10));
+        var retry = new System.Windows.Controls.Button { Content = "Try again", Style = (Style)FindResource("Btn"), HorizontalAlignment = System.Windows.HorizontalAlignment.Left, Margin = new Thickness(0, 12, 0, 0) };
+        System.Windows.Automation.AutomationProperties.SetName(retry, "Try again");
+        var failed = failures.Keys.ToList();
+        retry.Click += (_, _) =>
+        {
+            _body.Content = Para("Writing the welcome notes…", "TextBrush");
+            _next.IsEnabled = false;
+            _ = WriteWelcomeNotesAsync(failed);
+        };
+        p.Children.Add(retry);
+        _body.Content = p;
+        _next.IsEnabled = true;
+        _next.Click -= OnCloseAfterSetup;
+        _next.Click += OnCloseAfterSetup;
+    }
+
+    private void OnCloseAfterSetup(object sender, RoutedEventArgs e) => Close();
+
     private void ShowResults()
     {
         _next.IsEnabled = true;
-        _next.Click += (_, _) => Close();
+        _next.Click -= OnCloseAfterSetup;
+        _next.Click += OnCloseAfterSetup;
         _stepText.Text = "";
+        _resultTimer?.Stop();
         Render();
         _resultTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _resultTimer.Tick += (_, _) => Render();
@@ -651,6 +696,8 @@ public sealed class SetupWindow : Window
             var p = new StackPanel();
             p.Children.Add(Title1("Welcome notes"));
             p.Children.Add(Para("Each agent's alert result shows here as it comes in. You can close this window at any time; results also show on the Dashboard."));
+            if (_engine.Config.Data.Settings.Paused)
+                p.Children.Add(Card(Para("Alerts are paused: the welcome notes wait until you click Resume Alerts.", "TextBrush"), "AmberBgBrush", "AmberBrush"));
             foreach (var a in _plan.Agents)
             {
                 var hit = alerts.FirstOrDefault(r => r.Recipients.ContainsKey(a.Name) && _welcomeFiles.Any(f => r.File.Contains(f, StringComparison.OrdinalIgnoreCase) || f.Contains(r.File, StringComparison.OrdinalIgnoreCase)));

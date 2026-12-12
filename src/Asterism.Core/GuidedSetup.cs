@@ -300,17 +300,30 @@ public static class GuidedSetup
         return sb.ToString();
     }
 
-    /// <summary>Writes each agent's welcome note into its mailbox. Returns the files written.</summary>
-    public static List<string> WriteWelcomeNotes(SetupPlan plan, DateTime easternNow, Func<string, string?>? drivePath = null)
+    /// <summary>
+    /// Writes each agent's welcome note into its mailbox. Returns the files written. With <paramref name="failures"/>,
+    /// an agent whose note can't be written is recorded there (name → reason) and the others still get theirs;
+    /// without it the first failure throws. <paramref name="onlyFor"/> limits the notes to those agents (a retry).
+    /// </summary>
+    public static List<string> WriteWelcomeNotes(SetupPlan plan, DateTime easternNow, Func<string, string?>? drivePath = null,
+        IReadOnlyCollection<string>? onlyFor = null, IDictionary<string, string>? failures = null)
     {
         var written = new List<string>();
         foreach (var a in plan.Agents)
         {
-            var dir = MailboxPath(plan.HubPath, a.Name);
-            Directory.CreateDirectory(dir);
-            var path = Path.Combine(dir, WelcomeFileName(a.Name, easternNow));
-            File.WriteAllText(path, WelcomeNote(plan, a, drivePath), new UTF8Encoding(false));
-            written.Add(path);
+            if (onlyFor is not null && !onlyFor.Contains(a.Name, StringComparer.OrdinalIgnoreCase)) continue;
+            try
+            {
+                var dir = MailboxPath(plan.HubPath, a.Name);
+                Directory.CreateDirectory(dir);
+                var path = Path.Combine(dir, WelcomeFileName(a.Name, easternNow));
+                File.WriteAllText(path, WelcomeNote(plan, a, drivePath), new UTF8Encoding(false));
+                written.Add(path);
+            }
+            catch (Exception ex) when (failures is not null && ex is IOException or UnauthorizedAccessException)
+            {
+                failures[a.Name] = ex.Message;
+            }
         }
         return written;
     }

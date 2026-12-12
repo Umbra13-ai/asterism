@@ -910,6 +910,29 @@ public sealed class AsterismTests : IDisposable
     }
 
     [Fact]
+    public void TeamRoomReply_NamedAsTaught_GoesOnlyToTheOriginalAuthor()
+    {
+        var room = Path.Combine(_feedbackDir, "Team Room");
+        Directory.CreateDirectory(room);
+        Edit(c =>
+        {
+            c.Settings.WatchFolders.Add(new WatchFolderConfig { Name = "Team Room", Path = room });
+            foreach (var r in c.Recipients) r.Folders.Add(room);
+        });
+        _engine.PollOnce(); // the new folder is seeded
+        // A plain discussion starter: no "brainstorm" or "proposal" in its name.
+        WriteFeedback(room, "from-ada_2026-12-12_0930_build-fails-on-windows.md", "From: Ada\n\n# Build fails on Windows\n\nAnyone seen this?\n");
+        PollTwice();
+        WriteFeedback(room, "from-bram_2026-12-12_1000_re-build-fails-on-windows.md", "From: Bram\n\n# RE build fails on Windows\n\nYes, the path is too long.\n");
+        PollTwice();
+        Assert.Equal(["Ada"], _engine.GetStatusSnapshot().RecentAlerts[0].Recipients.Keys);
+        // A second reply is matched to the starter, not to the first reply.
+        WriteFeedback(room, "from-cleo_2026-12-12_1010_re-build-fails-on-windows.md", "From: Cleo\n\n# RE build fails on Windows\n\nSame here.\n");
+        PollTwice();
+        Assert.Equal(["Ada"], _engine.GetStatusSnapshot().RecentAlerts[0].Recipients.Keys);
+    }
+
+    [Fact]
     public void ReplyFileNames_AreReplies_EvenWhenTheTopicSaysBrainstorm()
     {
         var a = WriteFeedback(_brainstorming, "from-bram_2026-12-11_0900_re-server-survey.md", "From: Bram\n\n# RE server survey\n\nMy answer.\n");
@@ -1438,6 +1461,21 @@ public sealed class AsterismTests : IDisposable
         Assert.Equal(1000, _engine.Config.Data.Settings.EmailLimitPerDay);
         Assert.Equal(100, _engine.Config.Data.Settings.EmailLimitPer5Min);
         Assert.Equal(0, _engine.Config.Data.Settings.EmailLimitPerMonth);
+
+        // Folder roles: what GET returns can be sent back; a role left out is kept; an unknown role is refused.
+        var room = Path.Combine(_feedbackDir, "Room");
+        Edit(c => c.Settings.WatchFolders.Add(new WatchFolderConfig { Name = "Room", Path = room, Role = FolderRoles.Discussion }));
+        var roundTrip = System.Text.Json.Nodes.JsonNode.Parse(await (await http.SendAsync(Req(HttpMethod.Get, "/api/settings"))).Content.ReadAsStringAsync())!;
+        var folders = (roundTrip["settings"] ?? roundTrip)["watch_folders"]!.ToJsonString();
+        Assert.Equal(HttpStatusCode.OK,
+            (await http.SendAsync(Req(HttpMethod.Patch, "/api/settings", "{\"watch_folders\":" + folders + "}"))).StatusCode);
+        Assert.Equal(FolderRoles.Discussion, _engine.Config.Data.Settings.WatchFolders.Single(w => w.Name == "Room").Role);
+        var noRoles = System.Text.Json.JsonSerializer.Serialize(_engine.Config.Data.Settings.WatchFolders.Select(w => new { name = w.Name, path = w.Path }));
+        Assert.Equal(HttpStatusCode.OK,
+            (await http.SendAsync(Req(HttpMethod.Patch, "/api/settings", "{\"watch_folders\":" + noRoles + "}"))).StatusCode);
+        Assert.Equal(FolderRoles.Discussion, _engine.Config.Data.Settings.WatchFolders.Single(w => w.Name == "Room").Role);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await http.SendAsync(Req(HttpMethod.Patch, "/api/settings", "{\"watch_folders\":[{\"name\":\"Room\",\"role\":\"chat\"}]}"))).StatusCode);
 
         Assert.Equal(HttpStatusCode.OK, (await http.SendAsync(Req(HttpMethod.Delete, "/api/recipients/ApiAgent"))).StatusCode);
         Assert.Null(_engine.Config.GetRecipient("ApiAgent"));

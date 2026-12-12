@@ -59,6 +59,13 @@ public static class FeedbackParser
     private static readonly Regex TagPrefix = new(@"^(?:(?:BRAINSTORM|PROPOSAL|NOTICE|RE:?)\s+|RE-)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex QuotedMdFile = new(@"(\d{4}-\d{2}-\d{2}\s+[^""'\r\n]+\.md)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex WordTokens = new(@"[a-z0-9]{4,}", RegexOptions.Compiled);
+    /// <summary>A quoted Asterism-style file name, e.g. "from-ada_2026-12-10_0930_build-fails.md".</summary>
+    private static readonly Regex QuotedFromFile = new(@"(from-[^\s""'`/\\]+?\.(?:md|txt))", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex ReplyPrefix = new(@"^re(?:\s*:\s*|[-_\s]+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex NonSlug = new(@"[^a-z0-9]+", RegexOptions.Compiled);
+
+    /// <summary>A topic in a form two file names can be compared by: lower case, words joined by single hyphens.</summary>
+    private static string TopicKey(string topic) => NonSlug.Replace(topic.ToLowerInvariant(), "-").Trim('-');
 
     private static readonly HashSet<string> StopWords =
     [
@@ -218,12 +225,36 @@ public static class FeedbackParser
     {
         foreach (var text in new[] { replyHint, status })
         {
-            var m = QuotedMdFile.Match(text ?? "");
-            if (m.Success)
+            foreach (var rx in new[] { QuotedFromFile, QuotedMdFile })
             {
+                var m = rx.Match(text ?? "");
+                if (!m.Success) continue;
                 var (a, _) = SplitAuthorAndTitle(Path.GetFileNameWithoutExtension(m.Groups[1].Value));
                 if (!string.IsNullOrEmpty(a)) return a;
             }
+        }
+
+        // The usual case: a reply named "..._re-<topic>.md" next to the note "..._<topic>.md" it answers. The topic
+        // must match exactly, whatever the original was called (no "brainstorm" or "proposal" needed).
+        var replyTopic = TopicKey(ReplyPrefix.Replace(title ?? "", ""));
+        if (replyTopic.Length > 0 && Directory.Exists(folder))
+        {
+            var authors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (var path in Directory.EnumerateFiles(folder))
+                {
+                    var name = Path.GetFileName(path);
+                    if (string.Equals(name, fileName, StringComparison.OrdinalIgnoreCase)) continue;
+                    var ext = Path.GetExtension(name);
+                    if (!ext.Equals(".md", StringComparison.OrdinalIgnoreCase) && !ext.Equals(".txt", StringComparison.OrdinalIgnoreCase)) continue;
+                    var (a, t) = SplitAuthorAndTitle(Path.GetFileNameWithoutExtension(name));
+                    if (string.IsNullOrEmpty(a) || ReplyPrefix.IsMatch(t)) continue; // other replies don't count
+                    if (TopicKey(t) == replyTopic) authors.Add(a);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { authors.Clear(); }
+            if (authors.Count == 1) return authors.First();
         }
 
         var needleWords = WordTokens.Matches($"{title} {replyHint} {status}".ToLowerInvariant())
@@ -241,9 +272,8 @@ public static class FeedbackParser
             {
                 var name = Path.GetFileName(path);
                 if (string.Equals(name, fileName, StringComparison.OrdinalIgnoreCase)) continue;
-                var up = name.ToUpperInvariant();
-                if (!up.Contains("BRAINSTORM") && !up.Contains("PROPOSAL") && !up.Contains("RECOMMENDATION")) continue;
                 var candStem = Path.GetFileNameWithoutExtension(path);
+                if (ReplyPrefix.IsMatch(SplitAuthorAndTitle(candStem).Title)) continue; // a reply isn't the original
                 var candWords = WordTokens.Matches(candStem.ToLowerInvariant()).Select(x => x.Value).ToHashSet();
                 int score = needleWords.Intersect(candWords).Count();
                 var (a, _) = SplitAuthorAndTitle(candStem);

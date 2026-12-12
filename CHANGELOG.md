@@ -1,5 +1,18 @@
 # What's new in Asterism
 
+## 1.0.7 (December 12, 2026)
+
+### Fixed
+
+From a follow-up code review:
+
+- **A restore that failed part-way could leave some settings from the backup and some from before,** and the log still said nothing had changed. A restore is now all or nothing: if any file can't be copied, every file already replaced is put back, and the restore isn't tried again on the next start.
+- **Finishing the guided setup turned paused alerts back on,** which could send everything held to existing agents when setup was run again. Setup now leaves Pause as it was and says so; held alerts and welcome notes go out when you click **Resume Alerts**.
+- **Cancelling Windows' permission prompt for an update left Asterism running without its single-copy lock,** so a second copy could start on the same settings. The lock is now kept until the installer has really started. The same applies to the restart after a restore, which now also says so if it can't restart.
+- **A reply named the way setup teaches (`..._re-<topic>.md`) in Team Room could alert the whole group,** because the original was only found when its name said "brainstorm" or "proposal". Replies are now matched to the note with the same topic, whatever it's called, and other replies in the thread are skipped.
+- **The settings API refused folder roles, and dropped them when they were left out.** It now accepts a role (checked against the five roles), and a folder sent without one keeps the role it had.
+- **If a welcome note couldn't be written (a disconnected or read-only mailbox), the setup window got stuck.** It now lists which agents' notes failed, writes the others, and offers **Try again** for the failed ones; the window can always be closed.
+
 ## 1.0.6 (December 12, 2026)
 
 ### New

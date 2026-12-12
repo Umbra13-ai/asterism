@@ -85,6 +85,33 @@ public sealed class BackupTests : IDisposable
     }
 
     [Fact]
+    public void Restore_ThatFailsPartWay_PutsEverythingBack_AndIsNotRetried()
+    {
+        var source = DataDir("old", ["Ada", "Bram"], "{}", "key-old");
+        var zip = Path.Combine(_root, "b.zip");
+        Backup.Create(source, zip, includeKeys: true, "1.0.6", Now);
+
+        var target = DataDir("pc", ["Cleo"], "{}", "key-new");
+        var before = File.ReadAllText(Path.Combine(target, "subscribers.json"));
+        var locked = Path.Combine(target, "mcp-auth.dat"); // copied after the settings, so the settings are already in
+        File.SetAttributes(locked, FileAttributes.ReadOnly);
+        try
+        {
+            Backup.StageRestore(zip, target);
+            Assert.ThrowsAny<IOException>(() => Backup.ApplyPendingRestore(target, "1.0.6", Now));
+        }
+        finally { File.SetAttributes(locked, FileAttributes.Normal); }
+
+        Assert.Equal(before, File.ReadAllText(Path.Combine(target, "subscribers.json")));
+        Assert.Equal(["Cleo"], ConfigStore.OpenReadOnly(target).Data.Recipients.Select(r => r.Name));
+        Assert.Equal("key-new", File.ReadAllText(locked));
+        Assert.Empty(Directory.GetFiles(target, "*.pre-restore"));
+        Assert.Empty(Directory.GetFiles(target, "*.restoring"));
+        Assert.False(Directory.Exists(Path.Combine(target, Backup.StagingFolder)));
+        Assert.Null(Backup.ApplyPendingRestore(target, "1.0.6", Now));
+    }
+
+    [Fact]
     public void Restore_WithoutKeys_KeepsTheKeysOnThisPc()
     {
         var source = DataDir("old", ["Ada"], "{}", "key-old");

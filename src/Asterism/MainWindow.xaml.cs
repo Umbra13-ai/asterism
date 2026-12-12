@@ -234,7 +234,13 @@ public partial class MainWindow : Window, IHubShell
     public void RestartForRestore()
     {
         bool isDefaultData = Path.GetFullPath(_engine.DataDir).TrimEnd('\\').Equals(Path.GetFullPath(TimeHelper.DefaultDataDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
-        Program.RestartApp(_engine.DataDir, isDefaultData);
+        try { Program.RestartApp(_engine.DataDir, isDefaultData); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            _engine.LogLine("WARN", $"Asterism couldn't restart itself to apply the restore ({ex.Message}); it's applied the next time Asterism starts.");
+            ShowToast("Couldn't restart Asterism. Quit and start it again to finish the restore.", error: true);
+            return;
+        }
         _reallyQuitting = true;
         Close();
         System.Windows.Application.Current.Shutdown();
@@ -544,10 +550,13 @@ public partial class MainWindow : Window, IHubShell
         }
 
         _engine.LogLine("INFO", $"Installing Asterism {u.Version} (SHA-256 checked); Asterism closes and starts again afterwards.");
-        Program.ReleaseInstanceLock();
+        // The lock is kept until the installer has really started (Windows' permission prompt accepted). A refused
+        // prompt leaves this copy running and still the only one for its data folder. Once it has started, the lock
+        // is released at once, so the installer's own "is Asterism running?" check sees it gone.
         try
         {
             Process.Start(new ProcessStartInfo(path, "/SILENT /NORESTART") { UseShellExecute = true });
+            Program.ReleaseInstanceLock();
         }
         catch (System.ComponentModel.Win32Exception ex)
         {

@@ -186,35 +186,93 @@ public static class Backup
         using (var s = File.OpenRead(Path.Combine(staging, ManifestName)))
             hasKeys = JsonSerializer.Deserialize<Manifest>(s)?.IncludesKeys == true;
 
+        // Work out every copy first, then make them all or none: a copy that fails part-way puts back what was
+        // already replaced, so the settings are never half from the backup and half from before.
+        var copies = new List<(string Src, string Dst)>();
         int replaced = 0, filledIn = 0;
         foreach (var name in SettingsFiles)
-            if (CopyIn(name)) replaced++;
+            if (Planned(name)) replaced++;
         foreach (var name in HistoryFiles)
-            if (!File.Exists(Path.Combine(dataDir, name)) && CopyIn(name)) filledIn++;
+            if (!File.Exists(Path.Combine(dataDir, name)) && Planned(name)) filledIn++;
         if (hasKeys)
         {
             foreach (var name in KeyFiles)
-                if (CopyIn(name)) replaced++;
+                if (Planned(name)) replaced++;
             var keyDir = Path.Combine(staging, KeyFolder);
             if (Directory.Exists(keyDir))
-            {
-                Directory.CreateDirectory(Path.Combine(dataDir, KeyFolder));
                 foreach (var f in Directory.GetFiles(keyDir))
                 {
-                    File.Copy(f, Path.Combine(dataDir, KeyFolder, Path.GetFileName(f)), overwrite: true);
+                    copies.Add((f, Path.Combine(dataDir, KeyFolder, Path.GetFileName(f))));
                     replaced++;
                 }
+        }
+
+        var done = new List<(string Dst, string? Saved)>();
+        string? current = null, currentSaved = null;
+        try
+        {
+            foreach (var (src, dst) in copies)
+            {
+                current = dst;
+                currentSaved = null;
+                Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+                if (File.Exists(dst))
+                {
+                    currentSaved = dst + ".pre-restore";
+                    File.Copy(dst, currentSaved, overwrite: true);
+                }
+                var tmp = dst + ".restoring";
+                File.Copy(src, tmp, overwrite: true);
+                File.Move(tmp, dst, overwrite: true); // all or nothing for this file
+                done.Add((dst, currentSaved));
+                current = null;
             }
         }
-        Directory.Delete(staging, recursive: true);
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The file being copied when it failed was never replaced: only its spare copies are cleared away.
+            if (current is not null)
+                foreach (var spare in new[] { currentSaved, current + ".restoring" })
+                    if (spare is not null) DeleteSpare(spare);
+            foreach (var (dst, saved) in Enumerable.Reverse(done))
+            {
+                try
+                {
+                    if (saved is not null) { File.Copy(saved, dst, overwrite: true); DeleteSpare(saved); }
+                    else if (File.Exists(dst)) File.Delete(dst);
+                    if (File.Exists(dst + ".restoring")) File.Delete(dst + ".restoring");
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+            // Don't try the same restore again on every start; the backup file itself is untouched.
+            try { Directory.Delete(staging, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw new IOException($"{ex.Message} Nothing was changed: every file already copied was put back.", ex);
+        }
+        foreach (var (_, saved) in done)
+            if (saved is not null) DeleteSpare(saved);
+        try { Directory.Delete(staging, recursive: true); } catch (IOException) { }
         return $"Restored a backup: {replaced} settings and key file(s) replaced, {filledIn} history file(s) filled in"
              + $" (this PC's own alert history was kept). The setup before the restore is saved in {undo}.";
 
-        bool CopyIn(string name)
+        // A spare copy keeps the original's attributes, so a read-only file's spare is read-only too.
+        static void DeleteSpare(string path)
+        {
+            try
+            {
+                if (!File.Exists(path)) return;
+                File.SetAttributes(path, FileAttributes.Normal);
+                File.Delete(path);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        bool Planned(string name)
         {
             var src = Path.Combine(staging, name);
             if (!File.Exists(src)) return false;
-            File.Copy(src, Path.Combine(dataDir, name), overwrite: true);
+            copies.Add((src, Path.Combine(dataDir, name)));
             return true;
         }
     }
