@@ -393,6 +393,11 @@ public sealed partial class AsterismEngine : IDisposable
     /// <summary>True when the recipient has at least one automatic delivery method turned on.</summary>
     public static bool HasDeliveryMethod(RecipientConfig r) => WakeIsMethod(r) || McpIsMethod(r) || r.Delivery.Email.Enabled;
 
+    /// <summary>True when an alert could actually reach the agent now: a wake with a target, an MCP task, or email with an address.</summary>
+    public static bool CanBeReached(RecipientConfig r) =>
+        r.Enabled && ((WakeIsMethod(r) && r.Delivery.SessionWake.Target.Trim().Length > 0) || McpIsMethod(r)
+                      || (r.Delivery.Email.Enabled && r.Delivery.Email.Address.Trim().Length > 0));
+
     /// <summary>
     /// Carries per-recipient state (method status, queued alerts, wake and email history, rate limits, recent alerts)
     /// to a recipient's new name. Renames are detected by recipient id, so they work for the window, the API and hand edits.

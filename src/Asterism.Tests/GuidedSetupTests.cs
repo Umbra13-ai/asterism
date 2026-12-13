@@ -163,4 +163,63 @@ public sealed class GuidedSetupTests : IDisposable
         cfg.Settings.FeedbackRoot = @"C:\Hub";
         Assert.Empty(GuidedSetup.SettingsToFinish(cfg));
     }
+    [Fact]
+    public void WelcomeNoteFor_DescribesTheAgentsRealFolders_GroupsAndTeam_WithoutKeys()
+    {
+        var cfg = new HubConfig();
+        cfg.Settings.FeedbackRoot = @"C:\Hub";
+        cfg.Settings.OwnerName = "Dov";
+        cfg.Settings.WatchFolders.Add(new WatchFolderConfig { Name = "Bulletin", Path = @"C:\Hub\Bulletin", Role = FolderRoles.Announcements });
+        var ada = new RecipientConfig { Name = "Ada", Provider = "ChatGPT Codex", ExtraFolders = [@"C:\Hub\Inboxes\Ada"] };
+        ada.Connector.Enabled = true; ada.Connector.KeyHash = "hash"; ada.Connector.KeyHint = "Xy12";
+        var bram = new RecipientConfig { Name = "Bram", Provider = "Claude Code", ExtraFolders = [@"C:\Hub\Inboxes\Bram"] };
+        cfg.Recipients.AddRange([ada, bram]);
+        cfg.Groups.Add(new GroupConfig { Name = "Reviewers", Members = ["Ada", "Bram"], Folders = [@"C:\Hub\Groups\Reviewers"] });
+
+        var note = GuidedSetup.WelcomeNoteFor(cfg, ada, "Asterism connections on this PC: MCP at http://127.0.0.1:47822/mcp");
+
+        Assert.Contains("# Welcome to Asterism, Ada", note);
+        Assert.Contains(@"**Your home folder:** C:\Hub\Inboxes\Ada", note);
+        Assert.Contains(@"C:\Hub\Groups\Reviewers (through the Reviewers group)", note);
+        Assert.Contains(@"**Bulletin:** C:\Hub\Bulletin. Announcements", note);      // shared folder it can post in
+        Assert.Contains(@"**Bram** (Claude Code): home folder C:\Hub\Inboxes\Bram", note);
+        Assert.Contains("from-ada_", note);
+        Assert.Contains("ask Dov for it", note);
+        Assert.Contains("ending Xy12", note);
+        Assert.DoesNotContain("hash", note);
+        Assert.Contains("http://127.0.0.1:47822/mcp", note);
+    }
+
+    [Fact]
+    public void WriteWelcomeNoteFor_WritesInTheHomeFolder_AndRefusesWithoutOne()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "asterism-welcome-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var cfg = new HubConfig();
+            var ada = new RecipientConfig { Name = "Ada", ExtraFolders = [dir] };
+            cfg.Recipients.Add(ada);
+            var path = GuidedSetup.WriteWelcomeNoteFor(cfg, ada, new DateTime(2026, 12, 13, 9, 30, 0));
+            Assert.Equal(dir, Path.GetDirectoryName(path), ignoreCase: true);
+            Assert.StartsWith("From: Asterism", File.ReadAllText(path));
+            Assert.Throws<InvalidOperationException>(() => GuidedSetup.WriteWelcomeNoteFor(cfg, new RecipientConfig { Name = "Bram" }, DateTime.Now));
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+    [Fact]
+    public void CanBeReached_NeedsAWakeTarget_AnEmailAddress_OrMcp()
+    {
+        var r = ConfigStore.MakeRecipient("Ada", provider: "Claude Code", folders: [], wakeEnabled: true, wakeKind: "claude_code",
+            emailEnabled: false, heartbeatEnabled: false, heartbeatsRoot: "");
+        Assert.False(AsterismEngine.CanBeReached(r));             // a new agent: wake on, but no session chosen
+        r.Delivery.SessionWake.Target = "session-1";
+        Assert.True(AsterismEngine.CanBeReached(r));
+        r.Enabled = false;
+        Assert.False(AsterismEngine.CanBeReached(r));
+        var mail = new RecipientConfig { Name = "Bram" };
+        mail.Delivery.Email.Enabled = true;
+        Assert.False(AsterismEngine.CanBeReached(mail));
+        mail.Delivery.Email.Address = "bram@example.com";
+        Assert.True(AsterismEngine.CanBeReached(mail));
+    }
 }

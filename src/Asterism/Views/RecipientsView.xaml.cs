@@ -308,6 +308,17 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         if (_selectedId is not null) _shell.SendTestAlert(_selectedId);
     }
 
+    private void OnWelcomeNoteClick(object sender, RoutedEventArgs e)
+    {
+        if (_selectedId is null) return;
+        if (IsDirty)
+        {
+            _shell.ShowToast("Save or discard your changes first, so the note describes what is saved.");
+            return;
+        }
+        _shell.SendWelcomeNote(_selectedId);
+    }
+
     private void OnScheduleWakeClick(object sender, RoutedEventArgs e)
     {
         if (_base is not null) _shell.NewSchedule(_base.Name, false);
@@ -918,6 +929,8 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
             _shell.Engine.SyncRecipientNames(); // carries history, queue and rate limits to the new name
         _shell.Engine.LogLine("INFO", $"Agent '{draft.Name}' saved.");
         _shell.ShowToast($"Saved {draft.Name}");
+        if (draft.WelcomePending && AsterismEngine.CanBeReached(draft) && draft.ExtraFolders.Any(f => !string.IsNullOrWhiteSpace(f)))
+            _shell.SendWelcomeNote(id); // clears the flag once the note is written
         LoadRecipient(Config.Data.Recipients.FirstOrDefault(r => r.Id == id));
         _shownRevision = Config.Revision;
         _shell.RefreshNow();

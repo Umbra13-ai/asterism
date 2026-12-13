@@ -98,6 +98,8 @@
                                                           ToolTip="Turn alerts for this agent on or off (applies at once)"/>
                                             <Button Style="{StaticResource BtnSm}" Content="Test Alert" Click="OnHeaderTestClick" Margin="0,0,6,0"
                                                     ToolTip="Send a harmless test alert to this agent now, the way it normally gets alerts"/>
+                                            <Button Style="{StaticResource BtnSm}" Content="Welcome Note" Click="OnWelcomeNoteClick" Margin="0,0,6,0"
+                                                    ToolTip="Write this agent a note in its home folder: what Asterism is, the folders it follows, the other agents and how to reply. Its alert also tests the agent."/>
                                             <Button Style="{StaticResource BtnSm}" Content="+ Schedule Wake" Click="OnScheduleWakeClick" Margin="0,0,6,0"/>
                                             <Button Style="{StaticResource BtnSm}" Content="Duplicate" Click="OnDuplicateClick" Margin="0,0,6,0"/>
                                             <Button Style="{StaticResource BtnSmDanger}" Content="Delete" Click="OnDeleteClick"/>

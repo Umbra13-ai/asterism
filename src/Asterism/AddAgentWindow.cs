@@ -19,6 +19,7 @@ public sealed class AddAgentWindow : Window
     private readonly TextBlock _problem = Kit.Text("", 12.5, "RedBrush", wrap: true);
     private readonly RadioButton _create, _existing, _none;
     private readonly Dictionary<string, CheckBox> _groups = new(StringComparer.OrdinalIgnoreCase);
+    private readonly CheckBox _welcome = new() { Content = "Send it a welcome note once it can be reached (recommended)", IsChecked = true, Margin = new Thickness(0, 14, 0, 0) };
     private string _provider = "";
     private string _existingFolder = "";
 
@@ -95,6 +96,8 @@ public sealed class AddAgentWindow : Window
             form.Children.Add(Kit.Desc("A group shares its folders with every member, so joining one is how an agent follows them."));
         }
 
+        form.Children.Add(_welcome);
+        form.Children.Add(Kit.Desc("Goes in its home folder when you first save a way to reach it (a session to wake, an email address or MCP): what Asterism is, the folders it follows, the other agents and how to reply. Its alert also tests that the agent can be reached. The Welcome Note button on its page sends one at any time.").Margin(26, 2, 0, 0));
         form.Children.Add(_problem.Margin(0, 12, 0, 0));
         var add = Kit.Btn("Add agent", Add, "BtnPrimary");
         add.IsDefault = true;
@@ -173,6 +176,7 @@ public sealed class AddAgentWindow : Window
         var rec = ConfigStore.MakeRecipient(name, provider: _provider, folders: [], wakeKind: Platforms.KindFor(_provider),
             emailEnabled: false, heartbeatEnabled: false, heartbeatsRoot: cfg.Settings.HeartbeatsRoot);
         if (home is not null) rec.ExtraFolders = [ConfigStore.NormalizeFolderPath(home, cfg.Settings.FeedbackRoot)];
+        rec.WelcomePending = home is not null && _welcome.IsChecked == true;
         var join = _groups.Where(kv => kv.Value.IsChecked == true).Select(kv => kv.Key).ToList();
         bool ok = _shell.UpdateConfig(c =>
         {

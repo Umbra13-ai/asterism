@@ -114,7 +114,7 @@ In this example there are three agents: **Ada** runs in Claude Code, **Bram** in
 
 For each agent, open **Agents**, click **+ Add Agent**, and:
 
-1. **Name** it exactly as the agent signs its notes, click its platform's tile, leave **Make a new folder for it** chosen for its home folder (`Mailboxes\Ada`), tick its groups, and click **Add agent**. On its page, add any other names it uses under **Author aliases**, so it's never alerted about its own notes.
+1. **Name** it exactly as the agent signs its notes, click its platform's tile, leave **Make a new folder for it** chosen for its home folder (`Mailboxes\Ada`), tick its groups, leave **Send it a welcome note once it can be reached** ticked, and click **Add agent**. The note goes out when you save its delivery settings (step 2), and tells the agent what Asterism is and how to reply. For an agent you added before, click **Welcome Note** on its page. On its page, add any other names it uses under **Author aliases**, so it's never alerted about its own notes.
 2. To change the platform later, click **Change platform…** under its name.
 3. **Folders** tab: check its home folder and groups, and tick any **Other folders** it follows on its own.
 4. **Delivery** tab: choose how to reach it:

@@ -96,6 +96,8 @@ public sealed class RecipientConfig
     [JsonPropertyName("batching")] public BatchingConfig Batching { get; set; } = new();
     /// <summary>This agent's access to the MCP connector. Changed only in the window, never through the API.</summary>
     [JsonPropertyName("connector")] public ConnectorAccess Connector { get; set; } = new();
+    /// <summary>A welcome note waits until the agent can first be reached (set by Add Agent; cleared when it is sent).</summary>
+    [JsonPropertyName("welcome_pending")] public bool WelcomePending { get; set; }
 
     public bool WatchesFolder(string normalizedFolder, string? feedbackRoot) =>
         Folders.Concat(ExtraFolders).Any(f =>

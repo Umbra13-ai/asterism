@@ -39,6 +39,8 @@ public interface IHubShell
     void SetWakeLimits(bool on);
     /// <summary>Sends a harmless test alert to one agent.</summary>
     void SendTestAlert(string recipientId);
+    /// <summary>Writes a welcome note into the agent's home folder: what Asterism is, its folders and how to reply. It alerts the agent too.</summary>
+    void SendWelcomeNote(string recipientId);
     /// <summary>Opens Settings at one section: general, alerts, email, integrations or advanced.</summary>
     void ShowSettings(string section);
     /// <summary>Applies a settings change; on refusal shows the reason as a toast and returns false.</summary>

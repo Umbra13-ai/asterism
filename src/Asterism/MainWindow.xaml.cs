@@ -815,6 +815,30 @@ public partial class MainWindow : Window, IHubShell
         RefreshView();
     }
 
+    public async void SendWelcomeNote(string recipientId)
+    {
+        var rec = FindRecipient(recipientId);
+        if (rec is null) return;
+        var cfg = _engine.Config.Data;
+        var agent = ConfigStore.CloneRecipient(rec);
+        var connections = ConnectionInfoText();
+        try
+        {
+            var path = await Task.Run(() => GuidedSetup.WriteWelcomeNoteFor(cfg, agent, TimeHelper.NowEastern(), connections, GoogleDriveResolver.ResolveDrivePath));
+            _engine.LogLine("INFO", $"Welcome note written for '{agent.Name}': {path}");
+            if (FindRecipient(recipientId)?.WelcomePending == true)
+                _engine.Config.Update(c => { if (c.Recipients.FirstOrDefault(r => r.Id == recipientId) is { } r) r.WelcomePending = false; });
+            ShowToast(Snapshot.Paused
+                ? $"Welcome note written for {agent.Name}. Alerts are paused, so it goes out when you resume."
+                : $"Welcome note sent to {agent.Name}. Its alert also tests that {agent.Name} can be reached.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            ShowToast($"Couldn't write the welcome note for {agent.Name}: {ex.Message}", error: true);
+        }
+        RefreshView();
+    }
+
     public void ShowRecipientMenu(string recipientId, FrameworkElement placementTarget, bool atMouse)
     {
         var rec = FindRecipient(recipientId);
@@ -832,6 +856,7 @@ public partial class MainWindow : Window, IHubShell
         }
         Add("Edit settings", () => OpenRecipient(recipientId));
         Add("Send test alert", () => SendTestAlert(recipientId));
+        Add("Send welcome note", () => SendWelcomeNote(recipientId));
         menu.Items.Add(new Separator());
         Add(rec.Enabled ? "Disable" : "Enable", () => ToggleRecipientEnabled(recipientId));
         Add("Duplicate…", () => DuplicateRecipient(recipientId));
