@@ -79,18 +79,18 @@ public static class ScheduleText
     private static readonly Regex Spaces = new(@"\s+", RegexOptions.Compiled);
 
     /// <summary>
-    /// The prompt in the form it is sent: one line (runs of spaces and line breaks become one space), no control
-    /// characters, and typographic apostrophes and quotes, because a Claude Code wake carries the text inside quotes.
+    /// The prompt in the form it is sent: one line (runs of spaces and line breaks become one space) with no control
+    /// characters. Every other character, quotes and backticks included, is kept exactly as written.
     /// </summary>
     public static string CleanPrompt(string? prompt)
     {
         var s = new string((prompt ?? "").Where(c => !char.IsControl(c) || c is '\n' or '\r' or '\t').ToArray());
-        s = Spaces.Replace(s, " ").Trim();
-        return s.Replace('\'', '’').Replace('"', '”').Replace('`', '’');
+        return Spaces.Replace(s, " ").Trim();
     }
 
+    /// <summary>A schedule's name, shown inside quotes in the first line of every run: no quote marks of its own.</summary>
     public static string CleanName(string? name) =>
-        CleanPrompt(name).Replace("”", "");
+        new string(CleanPrompt(name).Where(c => c is not ('"' or '“' or '”')).ToArray()).Trim();
 
     public static string MakerLabel(ScheduleConfig s, string ownerName) =>
         s.MadeByOwner ? (string.IsNullOrWhiteSpace(ownerName) ? "the owner" : ownerName.Trim()) : s.MadeBy;

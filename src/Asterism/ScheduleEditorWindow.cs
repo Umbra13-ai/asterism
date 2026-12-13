@@ -128,7 +128,7 @@ public sealed class ScheduleEditorWindow : Window
 
         form.Children.Add(Kit.Label("Prompt").Margin(0, 12, 0, 5));
         form.Children.Add(_prompt);
-        form.Children.Add(Kit.Desc($"Sent word for word after a fixed first line that names the schedule and who set it up. One paragraph, up to {ScheduleConfig.MaxPromptLength} characters; straight quotes become curly ones."));
+        form.Children.Add(Kit.Desc($"Sent word for word after a fixed first line that names the schedule and who set it up. One paragraph, up to {ScheduleConfig.MaxPromptLength} characters; line breaks become spaces, and everything else is sent exactly as written."));
 
         // If missed and ends
         form.Children.Add(Kit.Label("If the PC was asleep or Asterism wasn't running").Margin(0, 12, 0, 5));

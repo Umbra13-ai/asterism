@@ -819,6 +819,18 @@ public sealed class SessionWakePlugin : IDeliveryPlugin
 
     private static string WithSpace(string text) => string.IsNullOrEmpty(text) ? "" : " " + text;
 
+    /// <summary>
+    /// What the small relay model is told to send to a Claude Code session. The message sits between ‹‹‹ and ›››
+    /// marks rather than in quotes, so quotes in it (a schedule's prompt is kept exactly as written) are copied as
+    /// they are. The marks are taken out of the message so it can't end the message early and add instructions.
+    /// </summary>
+    internal static string ClaudeRelayPrompt(string sessionName, string message)
+    {
+        var text = new string(message.Where(c => c is not ('‹' or '›')).ToArray());
+        return $"Call SendMessage with to set to the session named {sessionName} and message set to the text between ‹‹‹ and ›››, " +
+               $"copied exactly, character for character, without the marks: ‹‹‹{text}›››. Then reply with only OK or the exact error.";
+    }
+
     /// <summary>The file list placed in a wake message, reduced to plain characters.</summary>
     public static string DescribeFiles(NoticePayload notice)
     {
@@ -1022,9 +1034,7 @@ public sealed class SessionWakePlugin : IDeliveryPlugin
                 ? TestAlert.Message(recipient.Name)
                 : notice.ScheduledText.Length > 0 ? notice.ScheduledText
                 : $"{DescribeFiles(notice)}. Please check it. {notice.TrustNote()}{WithSpace(notice.BatchingNote())}";
-            string haikuPrompt =
-                $"Call SendMessage with to set to the session named {targetSessionName} and message '{wakeMsg}'. " +
-                "Then reply with only OK or the exact error.";
+            string haikuPrompt = ClaudeRelayPrompt(targetSessionName, wakeMsg);
 
             if (ctx.Simulate)
             {
