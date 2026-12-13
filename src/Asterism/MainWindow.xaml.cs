@@ -313,20 +313,37 @@ public partial class MainWindow : Window, IHubShell
         {
             TxtApiAddress.Text = $"127.0.0.1:{_apiServer.Port}";
             ApiDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "GreenBrush");
-            ApiChip.ToolTip = "Click to copy the local API address. Callers need the token; see Settings.";
+            ApiChip.ToolTip = "The local API is running. Click for Settings, Integrations. Callers need the token shown there.";
         }
         else if (settings.ApiEnabled)
         {
             TxtApiAddress.Text = "API not running";
             ApiDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "RedBrush");
-            ApiChip.ToolTip = "The local API is turned on but could not start (see the log). Click for Settings.";
+            ApiChip.ToolTip = "The local API is turned on but could not start (see the log). Click for Settings, Integrations.";
         }
         else
         {
             TxtApiAddress.Text = "API off";
             ApiDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Text3Brush");
-            ApiChip.ToolTip = "The local HTTP API is off. Click for Settings.";
+            ApiChip.ToolTip = "The local HTTP API is off. Click for Settings, Integrations.";
         }
+
+        if (Connector?.IsRunning == true)
+        {
+            TxtMcpAddress.Text = $"127.0.0.1:{settings.ConnectorPort}";
+            McpDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "GreenBrush");
+        }
+        else if (settings.ConnectorEnabled)
+        {
+            TxtMcpAddress.Text = "Connector not running";
+            McpDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "RedBrush");
+        }
+        else
+        {
+            TxtMcpAddress.Text = "Connector off";
+            McpDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Text3Brush");
+        }
+        ApiChip.ToolTip += " The MCP line shows the connector agents use to reach Asterism.";
 
         var recipients = _engine.Config.Data.Recipients;
         TxtNavRecCount.Text = $"{recipients.Count(r => r.Enabled)}/{recipients.Count}";
@@ -382,10 +399,12 @@ public partial class MainWindow : Window, IHubShell
 
     public void Navigate(string view)
     {
+        // "groups" and "folders" open the Folders & Groups page at that tab.
+        if (view is "groups" or "folders") ViewGroups.ShowTab(view);
         var target = view switch
         {
             "recipients" => NavRecipients,
-            "groups" => NavGroups,
+            "groups" or "folders" => NavGroups,
             "activity" => NavActivity,
             "settings" => NavSettings,
             _ => NavDashboard
@@ -400,6 +419,12 @@ public partial class MainWindow : Window, IHubShell
         ViewRecipients.Select(recipientId);
     }
 
+    public void ShowSettings(string section)
+    {
+        Navigate("settings");
+        ViewSettings.ShowSection(section);
+    }
+
     public void ShowActivity(string alertId)
     {
         Navigate("activity");
@@ -409,16 +434,17 @@ public partial class MainWindow : Window, IHubShell
 
     private void OnTogglePauseClick(object sender, RoutedEventArgs e) => TogglePause();
 
-    private void OnLimitsClick(object sender, RoutedEventArgs e)
+    private void OnLimitsClick(object sender, RoutedEventArgs e) => SetWakeLimits(SwLimits.IsChecked == true);
+
+    public void SetWakeLimits(bool on)
     {
-        bool on = SwLimits.IsChecked == true;
         var res = _engine.SetWakeGuards(on);
         if (!res.Ok) ShowToast($"Could not change wake limits: {res.Error}", error: true);
         else ShowToast(on ? "Wake limits on" : "Wake limits off: every alert goes out");
         RefreshView();
     }
 
-    private void TogglePause()
+    public void TogglePause()
     {
         var pause = !_engine.Config.Data.Settings.Paused;
         var res = _engine.SetPaused(pause);
@@ -429,10 +455,7 @@ public partial class MainWindow : Window, IHubShell
 
     private void OnApiChipClick(object sender, MouseButtonEventArgs e)
     {
-        if (_apiServer?.IsRunning == true)
-            CopyToClipboard($"http://127.0.0.1:{_apiServer.Port}/api/docs", "Copied local API URL");
-        else
-            Navigate("settings");
+        ShowSettings("integrations");
     }
 
     // ----- Shared actions ---------------------------------------------------------------------
@@ -713,7 +736,7 @@ public partial class MainWindow : Window, IHubShell
     }
 
     /// <summary>Sends a harmless test through the recipient's session wake, or its email when the wake is not used.</summary>
-    private async void SendTestAlert(string recipientId)
+    public async void SendTestAlert(string recipientId)
     {
         var rec = FindRecipient(recipientId);
         if (rec is null) return;

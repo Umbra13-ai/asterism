@@ -33,6 +33,7 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
     private bool _loading;
     private bool _qbExpanded;
     private bool _hbExpanded;
+    private bool _connExpanded;
     private bool _platformExpanded;
     private readonly Dictionary<string, System.Windows.Controls.RadioButton> _platformCards = [];
 
@@ -213,6 +214,7 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         {
             _qbExpanded = rec.QuietHours.Enabled || rec.Batching.Enabled;
             _hbExpanded = rec.Heartbeat.IsEnabled;
+            _connExpanded = false;
         }
         _selectedId = rec.Id;
         _base = ConfigStore.CloneRecipient(rec);
@@ -520,6 +522,18 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         QbBody.Visibility = _qbExpanded ? Visibility.Visible : Visibility.Collapsed;
         TxtQbChevron.Text = _qbExpanded ? "▾" : "▸";
         HbBody.Visibility = _hbExpanded ? Visibility.Visible : Visibility.Collapsed;
+        ConnBody.Visibility = _connExpanded ? Visibility.Visible : Visibility.Collapsed;
+        TxtConnChevron.Text = _connExpanded ? "▾" : "▸";
+        TxtConnSummary.Text = !r.Connector.Enabled || r.Connector.KeyHash.Length == 0
+            ? "Off"
+            : $"On · key …{r.Connector.KeyHint} · {(r.Connector.FullControl ? "full control" : "notes and own settings")}";
+        bool wakeOn = r.Delivery.SessionWake.Enabled, mcpOn = SwMcp.IsChecked == true, emailOn = r.Delivery.Email.Enabled;
+        WakeBody.Visibility = wakeOn ? Visibility.Visible : Visibility.Collapsed;
+        TxtWakeOff.Visibility = wakeOn ? Visibility.Collapsed : Visibility.Visible;
+        McpBody.Visibility = mcpOn ? Visibility.Visible : Visibility.Collapsed;
+        TxtMcpOff.Visibility = mcpOn ? Visibility.Collapsed : Visibility.Visible;
+        EmailBody.Visibility = emailOn ? Visibility.Visible : Visibility.Collapsed;
+        TxtEmailOff.Visibility = emailOn ? Visibility.Collapsed : Visibility.Visible;
         TxtHbChevron.Text = _hbExpanded ? "▾" : "▸";
 
         ShowHeader();
@@ -585,6 +599,12 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
     private void OnQuietHeaderClick(object sender, MouseButtonEventArgs e)
     {
         _qbExpanded = !_qbExpanded;
+        AfterChange();
+    }
+
+    private void OnConnectorHeaderClick(object sender, MouseButtonEventArgs e)
+    {
+        _connExpanded = !_connExpanded;
         AfterChange();
     }
 

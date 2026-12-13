@@ -34,12 +34,14 @@ public partial class DashboardView : System.Windows.Controls.UserControl
         var engine = _shell.Engine;
         var snap = _shell.Snapshot;
         var cfg = engine.Config.Data;
+        var settings = cfg.Settings;
         var now = TimeHelper.UnixNow();
 
         // Header line
-        int folderCount = cfg.Settings.WatchFolders.Count + cfg.Recipients.SelectMany(r => r.ExtraFolders).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-        var lastCheck = engine.LastCheck.HasValue ? $"Last checked {Rows.Ago(now, engine.LastCheck.Value)}" : "Not checked yet";
-        TxtSub.Text = $"Monitoring {folderCount} watched folder{(folderCount == 1 ? "" : "s")} · {lastCheck}";
+        int folderCount = settings.WatchFolders.Count
+            + cfg.Recipients.SelectMany(r => r.ExtraFolders).Concat(cfg.Groups.SelectMany(g => g.Folders)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        var lastCheck = engine.LastCheck.HasValue ? $"last checked {Rows.Ago(now, engine.LastCheck.Value)}" : "not checked yet";
+        TxtSub.Text = $"Watching {Plural(folderCount, "folder")} · {lastCheck}";
 
         // Update available
         if (_shell.AvailableUpdate is { } update)
@@ -51,6 +53,12 @@ public partial class DashboardView : System.Windows.Controls.UserControl
             BtnUpdateNow.IsEnabled = BtnSkipUpdate.IsEnabled = _shell.UpdateProgress is null;
         }
         else UpdateBanner.Visibility = Visibility.Collapsed;
+
+        // Paused, or wake limits off
+        int queued = snap.Agents.Sum(a => a.PendingCount);
+        PausedBanner.Visibility = snap.Paused ? Visibility.Visible : Visibility.Collapsed;
+        PausedBannerTitle.Text = queued > 0 ? $"Alerts are paused · {Plural(queued, "alert")} waiting" : "Alerts are paused";
+        LimitsBanner.Visibility = settings.WakeGuardsEnabled ? Visibility.Collapsed : Visibility.Visible;
 
         // Hub problems
         var lines = new List<string>();
@@ -76,7 +84,49 @@ public partial class DashboardView : System.Windows.Controls.UserControl
         if (failedCount > 0) parts.Add($"{failedCount} undelivered");
         TxtNeedsYou.Text = $"Needs you: {string.Join(", ", parts)}";
 
-        // KPI: hub status
+        // Agents that need a look
+        var problems = new List<ProblemAgentVm>();
+        int quietNow = 0;
+        foreach (var a in snap.Agents.Where(a => a.Enabled))
+        {
+            var rec = cfg.Recipients.FirstOrDefault(r => r.Name.Equals(a.Name, StringComparison.OrdinalIgnoreCase));
+            if (rec is null) continue;
+            bool quiet = TimeHelper.InQuietHours(rec.QuietHours, now);
+            if (quiet) quietNow++;
+            string? tag = null, reason = null;
+            if (a.NeedsAttention)
+            {
+                tag = a.NoMethod ? "NO METHOD" : a.MethodFailed ? "FAILING" : a.HeartbeatState is "stale" or "missing" ? "HEARTBEAT" : "CHECK";
+                reason = a.AttentionReason.Length > 0 ? a.AttentionReason : "Needs a check.";
+            }
+            else if (a.PendingCount > 0 && !snap.Paused)
+            {
+                tag = quiet ? "QUIET HOURS" : "WAITING";
+                reason = quiet
+                    ? $"{Plural(a.PendingCount, "alert")} waiting until quiet hours end at {rec.QuietHours.End}."
+                    : $"{Plural(a.PendingCount, "alert")} waiting for batching or a retry.";
+            }
+            if (tag is null) continue;
+            if (a.PendingCount > 0 && a.NeedsAttention) reason += $" {Plural(a.PendingCount, "alert")} waiting.";
+            problems.Add(new ProblemAgentVm(rec.Id, a.Name, a.Provider, tag, reason!));
+        }
+        var probSig = string.Join("|", problems.Select(p => p.Signature));
+        if (probSig != _agentSignature)
+        {
+            _agentSignature = probSig;
+            ProblemList.ItemsSource = problems;
+        }
+        int total = cfg.Recipients.Count, active = cfg.Recipients.Count(r => r.Enabled);
+        NoProblems.Visibility = problems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        TxtNoProblems.Text = total == 0 ? "No agents yet. Click \"+ Add Agent\" to add the first one." : $"All {Plural(active, "active agent")} are ready.";
+        var off = cfg.Recipients.Where(r => !r.Enabled).Select(r => r.Name).ToList();
+        TxtTurnedOff.Text = off.Count > 0 ? $"Turned off (get no alerts): {string.Join(", ", off)}" : "";
+        TxtTurnedOff.Visibility = off.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        AllClear.Visibility = needs.Count == 0 && problems.Count == 0 && lines.Count == 0 && total > 0 && !snap.Paused && settings.WakeGuardsEnabled ? Visibility.Visible : Visibility.Collapsed;
+        TxtAllClear.Text = "All clear. Nothing needs you right now.";
+
+        // At a glance: alerts
         var (word, kind, dot) = snap.Color switch
         {
             "red" => ("ATTENTION", "danger", "attention"),
@@ -87,44 +137,30 @@ public partial class DashboardView : System.Windows.Controls.UserControl
         KpiPill.DataContext = new { StatusKind = kind };
         KpiDot.State = dot;
         KpiPill.ToolTip = snap.StateWord;
-        TxtUptime.Text = $"Up {TimeHelper.FormatDuration(now - engine.StartedAt)}";
-        TxtHubMeta.Text = $"Poll every {cfg.Settings.PollIntervalSec}s · {engine.StartedVia}";
+        TxtAlertsBig.Text = snap.Paused ? "Paused" : queued > 0 ? $"{queued} queued" : "Nothing queued";
+        TxtAlertsMeta.Text = $"{Plural(folderCount, "folder")} watched · every {settings.PollIntervalSec}s · up {TimeHelper.FormatDuration(now - engine.StartedAt)}";
 
-        // KPI: recipients
-        int total = cfg.Recipients.Count, active = cfg.Recipients.Count(r => r.Enabled), disabled = total - active;
-        TxtActive.Text = $"{active} of {total} active";
-        TxtDisabledNote.Text = disabled > 0 ? $"{disabled} disabled" : "All active";
-        TxtDisabledNote.SetResourceReference(TextBlock.ForegroundProperty, disabled > 0 ? "RedBrush" : "GreenBrush");
-        PlatformBreakdown.ItemsSource = cfg.Recipients.Where(r => r.Enabled)
-            .GroupBy(r => Platforms.ForDisplay(r.Provider))
-            .Select(g => new { Dot = Platforms.DotBrush(g.Key), Text = $"{g.Count()} {g.Key.ShortName}" })
-            .ToList();
+        // At a glance: agents
+        int needLook = problems.Count(p => p.Tag is not ("QUIET HOURS" or "WAITING"));
+        TxtAgentsBig.Text = total == 0 ? "None yet" : $"{active - needLook} of {active} ready";
+        var agentParts = new List<string>();
+        if (needLook > 0) agentParts.Add($"{needLook} need{(needLook == 1 ? "s" : "")} a check");
+        if (quietNow > 0) agentParts.Add($"{quietNow} in quiet hours");
+        if (off.Count > 0) agentParts.Add($"{off.Count} turned off");
+        TxtAgentsMeta.Text = agentParts.Count > 0 ? string.Join(" · ", agentParts) : (total == 0 ? "Add an agent to start." : "Every active agent can be reached.");
 
-        // KPI: deliveries in the last 24 hours (the hub keeps the last 50 alerts)
+        // At a glance: last 24 hours (the hub keeps the last 50 alerts)
         var day = snap.RecentAlerts.Where(a => a.Time >= now - 86400).ToList();
         bool capped = day.Count == snap.RecentAlerts.Count && day.Count >= 50;
         int failed = day.Count(a => a.AnyFailed || a.Blocked);
-        TxtDeliveries.Text = $"{day.Count}{(capped ? "+" : "")} alert{(day.Count == 1 ? "" : "s")} sent";
-        TxtHealth.Text = day.Count == 0 ? "" : failed == 0 ? "100% healthy" : $"{failed} failed";
+        TxtDayBig.Text = $"{day.Count}{(capped ? "+" : "")} alert{(day.Count == 1 ? "" : "s")}";
+        TxtHealth.Text = day.Count == 0 ? "" : failed == 0 ? "None failed" : $"{failed} failed";
         TxtHealth.SetResourceReference(TextBlock.ForegroundProperty, failed == 0 ? "GreenBrush" : "RedBrush");
+        int Count(string m) => day.Count(a => a.Recipients.Values.Any(o => o.Methods.Contains(m, StringComparer.OrdinalIgnoreCase)));
+        TxtDayMeta.Text = day.Count == 0 ? "No alerts in the last day." : $"{Count("session_wake")} session · {Count("mcp_task")} MCP · {Count("email") + Count("backup_email")} email";
 
-        // Recipient rows (rebuilt only when something shown changed)
-        var q = TxtSearch.Text.Trim();
-        var rows = snap.Agents
-            .Select(a => Rows.Agent(a, cfg.Recipients.FirstOrDefault(r => r.Name.Equals(a.Name, StringComparison.OrdinalIgnoreCase)), now))
-            .Where(r => q.Length == 0 || r.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || r.Provider.Contains(q, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-        var signature = string.Join("\n", rows.Select(r => r.Signature));
-        if (signature != _agentSignature)
-        {
-            _agentSignature = signature;
-            AgentList.ItemsSource = rows;
-        }
-        TxtNoAgents.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        TxtNoAgents.Text = total == 0 ? "No agents yet. Click \"+ Add Agent\" to create one." : "No agents match the filter.";
-
-        // Recent deliveries
-        var recent = snap.RecentAlerts.Take(10).Select(a => Rows.Activity(a, now)).ToList();
+        // Recent activity
+        var recent = snap.RecentAlerts.Take(6).Select(a => Rows.Activity(a, now)).ToList();
         var recentSig = string.Join("|", recent.Select(r => r.Signature));
         if (recentSig != _recentSignature)
         {
@@ -134,44 +170,27 @@ public partial class DashboardView : System.Windows.Controls.UserControl
         TxtNoRecent.Visibility = recent.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private static string? RowId(object sender) => (sender as FrameworkElement)?.DataContext is AgentRowVm vm ? vm.Id : null;
+    private static string Plural(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
 
-    private void OnRowClick(object sender, MouseButtonEventArgs e)
+    private void OnResumeClick(object sender, RoutedEventArgs e) => _shell.TogglePause();
+    private void OnLimitsOnClick(object sender, RoutedEventArgs e) => _shell.SetWakeLimits(true);
+    private void OnAgentsCardClick(object sender, MouseButtonEventArgs e) => _shell.Navigate("recipients");
+    private void OnDayCardClick(object sender, MouseButtonEventArgs e) => _shell.Navigate("activity");
+    private void OnAllAgentsClick(object sender, RoutedEventArgs e) => _shell.Navigate("recipients");
+
+    private void OnProblemTestClick(object sender, RoutedEventArgs e)
     {
-        if (RowId(sender) is { } id) _shell.OpenRecipient(id);
+        if ((sender as FrameworkElement)?.DataContext is ProblemAgentVm vm) _shell.SendTestAlert(vm.Id);
     }
 
-    private void OnRowRightClick(object sender, MouseButtonEventArgs e)
+    private void OnProblemOpenClick(object sender, RoutedEventArgs e)
     {
-        if (RowId(sender) is { } id && sender is FrameworkElement fe)
-        {
-            _shell.ShowRecipientMenu(id, fe, atMouse: true);
-            e.Handled = true;
-        }
-    }
-
-    private void OnToggleClick(object sender, RoutedEventArgs e)
-    {
-        if (RowId(sender) is { } id)
-        {
-            _agentSignature = ""; // redraw even if the change is refused, so the switch shows the real state
-            _shell.ToggleRecipientEnabled(id);
-        }
-    }
-
-    private void OnMoreClick(object sender, RoutedEventArgs e)
-    {
-        if (RowId(sender) is { } id && sender is FrameworkElement fe) _shell.ShowRecipientMenu(id, fe, atMouse: false);
+        if ((sender as FrameworkElement)?.DataContext is ProblemAgentVm vm) _shell.OpenRecipient(vm.Id);
     }
 
     private void OnRecentClick(object sender, MouseButtonEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is ActivityRowVm vm) _shell.ShowActivity(vm.Id);
-    }
-
-    private void OnSearchChanged(object sender, TextChangedEventArgs e)
-    {
-        if (_shell is not null) Refresh();
     }
 
     private void OnDismissWarningsClick(object sender, RoutedEventArgs e)
@@ -203,6 +222,12 @@ public partial class DashboardView : System.Windows.Controls.UserControl
     private void OnAddClick(object sender, RoutedEventArgs e) => _shell.AddRecipient();
 
     private void OnViewAllClick(object sender, RoutedEventArgs e) => _shell.Navigate("activity");
+}
+
+/// <summary>One agent on the Dashboard's "Agents that need a look" list.</summary>
+public sealed record ProblemAgentVm(string Id, string Name, string Provider, string Tag, string Reason)
+{
+    public string Signature => $"{Id}|{Tag}|{Reason}";
 }
 
 /// <summary>One row of the Dashboard's "Needs you" list.</summary>

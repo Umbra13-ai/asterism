@@ -2,7 +2,16 @@
 
 ## 1.0.9 (not yet released)
 
-### Changed: clearer screens (first stage of a layout review)
+### Changed: a redesigned window
+
+- **The Dashboard shows what needs you.** The long list of every agent is gone (it repeated the Agents page). At the top: a banner when alerts are paused, with **Resume Alerts**, or when the wake limits are off, with **Turn On**; problems with Asterism itself; and **Needs you**. A green **All clear** bar shows when nothing waits. Three cards give the state at a glance: **Alerts** (running or paused, how many queued), **Agents** (how many are ready, need a check, are in quiet hours or turned off) and **Last 24 hours** (sent, failed, and by session, MCP and email). **Agents that need a look** lists only agents with a problem or waiting alerts, with the reason and **Test** and **Open** buttons. **Recent activity** shows the last six alerts.
+- **Settings has five sections**, listed on its left: **General**, **Alerts & Safety**, **Email**, **Integrations** and **Advanced & Backup**, instead of one long page. **Alerts & Safety** has a switch for the wake limits, the same as the sidebar's. **Advanced & Backup** shows the data folder, with **Open folder** and **Open log**.
+- **New Folders & Groups page**, in place of Groups. Its **Shared Folders** tab (moved from Settings) shows each folder's role, its Drive link and who follows it, and explains the roles. Its **Groups** tab lists a group's folders above its members, and **Members** / **All agents** replaces the eye button.
+- **An agent's page:** a delivery method that is switched off shows only its title and switch. **Inbound MCP access** (formerly Connector Access) moved to the bottom, folded away like quiet hours and the heartbeat.
+- **Activity: Resend.** An alert's details have a **Resend** button for each agent.
+- **Sidebar:** shows whether the MCP connector is running as well as the local API; click it for **Settings → Integrations**.
+
+### Changed: clearer screens
 - **"Agents" everywhere.** The Recipients page is now **Agents**, with **+ Add Agent**, and every message says "agent". The local API and the settings file keep the name `recipients`, so existing scripts keep working.
 - **Folders show their name.** Every folder list (an agent's page, Groups, Settings) shows the folder's name in bold with its path underneath, instead of a long path cut off partway.
 - **An agent's page is tidier.** The platform cards are hidden behind **Change…** next to the platform name, and open in two columns, so no name is cut off. The header no longer overlaps the Enabled, Duplicate and Delete buttons. **Author aliases** has a short label with the explanation below it. The email card no longer has a "Google Drive Link" label crowding its test button.

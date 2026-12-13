@@ -27,6 +27,14 @@ public interface IHubShell
     void DeleteRecipient(string recipientId);
     void RenameRecipient(string recipientId);
     void OpenLog();
+    /// <summary>Pauses or resumes alerts, as the sidebar button does.</summary>
+    void TogglePause();
+    /// <summary>Turns the wake limits on or off, as the sidebar switch does.</summary>
+    void SetWakeLimits(bool on);
+    /// <summary>Sends a harmless test alert to one agent.</summary>
+    void SendTestAlert(string recipientId);
+    /// <summary>Opens Settings at one section: general, alerts, email, integrations or advanced.</summary>
+    void ShowSettings(string section);
     /// <summary>Applies a settings change; on refusal shows the reason as a toast and returns false.</summary>
     bool UpdateConfig(Action<HubConfig> change);
     /// <summary>Refreshes every view from the engine now.</summary>

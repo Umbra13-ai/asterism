@@ -32,7 +32,13 @@ public sealed class AgentRowVm
 }
 
 /// <summary>One recipient's result inside an activity record.</summary>
-public sealed record ActivityRecipientVm(string Name, string Outcome, string StatusKind, string Detail);
+public sealed record ActivityRecipientVm(string Name, string Outcome, string StatusKind, string Detail)
+{
+    /// <summary>The alert this outcome belongs to, for Resend.</summary>
+    public string AlertId { get; init; } = "";
+    /// <summary>False for an alert the secret check blocked: it can never be resent.</summary>
+    public bool CanResend { get; init; } = true;
+}
 
 /// <summary>One alert in the activity list (and the dashboard's recent feed).</summary>
 public sealed class ActivityRowVm : INotifyPropertyChanged
@@ -218,7 +224,7 @@ public static class Rows
             Held = status is "HELD" or "SKIPPED",
             Title = r.Title,
             Note = r.Note,
-            Recipients = outcomes.Select(o => new ActivityRecipientVm(o.Key, OutcomeWord(o.Value).ToUpperInvariant(), OutcomeKind(o.Value), o.Value.Detail)).ToList()
+            Recipients = outcomes.Select(o => new ActivityRecipientVm(o.Key, OutcomeWord(o.Value).ToUpperInvariant(), OutcomeKind(o.Value), o.Value.Detail) { AlertId = r.Id, CanResend = !r.Blocked }).ToList()
         };
     }
 }

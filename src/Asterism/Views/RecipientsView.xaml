@@ -174,7 +174,7 @@
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
                                     <TextBlock x:Name="TxtNoGlobal" Style="{StaticResource Desc}" Visibility="Collapsed" Margin="2,0,0,4"
-                                               Text="No global watched folders yet. Add them on the Settings page."/>
+                                               Text="No shared folders yet. Add them on the Folders &amp; Groups page."/>
 
                                     <TextBlock FontSize="11.5" Foreground="{DynamicResource Text3Brush}" Margin="0,12,0,8" TextWrapping="Wrap">
                                         This agent's own folders (the top one is its <Bold>★ Primary</Bold> folder, where direct messages land):
@@ -221,10 +221,10 @@
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
                                     <TextBlock x:Name="TxtNoExtra" Style="{StaticResource Desc}" Visibility="Collapsed" Margin="2,0,0,0"
-                                               Text="No recipient-specific folders yet. Add one to display a Primary Alert Folder on the Dashboard."/>
+                                               Text="No folders of this agent's own yet, such as its inbox."/>
 
                                     <DockPanel Margin="0,14,0,8">
-                                        <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" Content="Open Groups" Click="OnOpenGroupsClick"/>
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" Content="Open Folders &amp; Groups" Click="OnOpenGroupsClick"/>
                                         <TextBlock x:Name="TxtGroups" FontSize="11.5" Foreground="{DynamicResource Text3Brush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
                                     </DockPanel>
                                     <ItemsControl x:Name="GroupFolderList">
@@ -261,6 +261,8 @@
                                             </Border>
                                         </StackPanel>
                                     </DockPanel>
+                                    <TextBlock x:Name="TxtWakeOff" Style="{StaticResource Desc}" Text="Off. Switch on to wake this agent's running session when a note arrives."/>
+                                    <StackPanel x:Name="WakeBody">
                                     <TextBlock Style="{StaticResource FieldLabel}" Text="Target session (ID, JSON file, or live session name)"/>
                                     <DockPanel>
                                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
@@ -284,31 +286,10 @@
                                             <TextBlock Text="Email instead if session wake fails" TextWrapping="Wrap"/>
                                         </CheckBox>
                                     </Grid>
+                                    </StackPanel>
                                     <Border x:Name="WakeResult" Style="{StaticResource ResultOk}" Visibility="Collapsed">
                                         <TextBlock x:Name="TxtWakeResult" TextWrapping="Wrap"/>
                                     </Border>
-                                </StackPanel>
-                            </Border>
-
-                            <!-- Connector access: this agent connects to Asterism's MCP connector with its own key -->
-                            <Border x:Name="ConnectorCard" Style="{StaticResource EditorCard}">
-                                <StackPanel>
-                                    <DockPanel Margin="0,0,0,8">
-                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                            <Button x:Name="BtnConnectorKey" Style="{StaticResource BtnSm}" Content="Create Key…" Click="OnConnectorKeyClick"
-                                                    ToolTip="Makes a new key for this agent and shows it once. A new key replaces the old one."/>
-                                            <Button x:Name="BtnConnectorRevoke" Style="{StaticResource BtnSm}" Content="Remove Key" Margin="8,0,0,0" Click="OnConnectorRevokeClick"/>
-                                        </StackPanel>
-                                        <StackPanel Orientation="Horizontal">
-                                            <ToggleButton x:Name="SwConnectorAccess" Style="{StaticResource Switch}" Click="OnFieldClick"/>
-                                            <TextBlock Style="{StaticResource SectionTitle}" Text="Connector Access (MCP)" Margin="8,0"/>
-                                        </StackPanel>
-                                    </DockPanel>
-                                    <TextBlock x:Name="TxtConnectorKey" Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="0,0,0,8"/>
-                                    <CheckBox x:Name="ChkConnectorFull" Click="OnFieldClick" Margin="0,0,0,4">
-                                        <TextBlock TextWrapping="Wrap" Text="Full control of Asterism: manage agents, groups and every setting, the wake limits included"/>
-                                    </CheckBox>
-                                    <TextBlock x:Name="TxtConnectorAbout" Style="{StaticResource Desc}" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Border>
 
@@ -328,6 +309,8 @@
                                             </Border>
                                         </StackPanel>
                                     </DockPanel>
+                                    <TextBlock x:Name="TxtMcpOff" Style="{StaticResource Desc}" Text="Off. Switch on to send alerts as a task to this agent's MCP server."/>
+                                    <StackPanel x:Name="McpBody">
                                     <TextBlock x:Name="TxtMcpAbout" Style="{StaticResource Desc}" Margin="0,0,0,8" TextWrapping="Wrap"
                                                Text="For agents whose platform runs an MCP server. Asterism calls one of its tools with Asterism's own alert: which notes are waiting, where, and who posted them. No text from a note is ever sent."/>
                                     <TextBlock x:Name="LblMcpUrl" Style="{StaticResource FieldLabel}" Text="MCP server address"/>
@@ -396,6 +379,7 @@
                                               ToolTip="Sends one email to the address in the Email card when a task definitely failed and regular email is off. Not sent when Asterism can't tell whether the task arrived.">
                                         <TextBlock Text="Email instead if the MCP task fails" TextWrapping="Wrap"/>
                                     </CheckBox>
+                                    </StackPanel>
                                     <Border x:Name="McpResult" Style="{StaticResource ResultOk}" Visibility="Collapsed">
                                         <TextBlock x:Name="TxtMcpResult" TextWrapping="Wrap"/>
                                     </Border>
@@ -413,6 +397,8 @@
                                             <TextBlock Style="{StaticResource SectionTitle}" Text="Delivery: Email (AgentMail)" Margin="8,0"/>
                                         </StackPanel>
                                     </DockPanel>
+                                    <TextBlock x:Name="TxtEmailOff" Style="{StaticResource Desc}" Text="Off. Switch on to email this agent when a note arrives."/>
+                                    <StackPanel x:Name="EmailBody">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
@@ -430,6 +416,7 @@
                                     <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0" Text="Emails include the live Google Drive folder link automatically."/>
                                     <TextBlock x:Name="TxtEmailWarn" Style="{StaticResource Desc}" Foreground="{DynamicResource RedBrush}" Visibility="Collapsed"
                                                Text="Email is on but there is no address: these emails will fail."/>
+                                    </StackPanel>
                                     <Border x:Name="EmailResult" Style="{StaticResource ResultOk}" Visibility="Collapsed">
                                         <TextBlock x:Name="TxtEmailResult" TextWrapping="Wrap"/>
                                     </Border>
@@ -491,6 +478,38 @@
                                         </StackPanel>
                                         <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0"
                                                    Text="The agent's watcher updates this file while it runs. If it stops for longer than this, the agent is flagged on the Dashboard."/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                            <!-- Inbound MCP access (collapsible): this agent connects to Asterism's MCP connector with its own key -->
+                            <Border x:Name="ConnectorCard" Style="{StaticResource EditorCard}">
+                                <StackPanel>
+                                    <DockPanel Background="Transparent" Cursor="Hand" MouseLeftButtonUp="OnConnectorHeaderClick">
+                                        <TextBlock x:Name="TxtConnSummary" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource Text3Brush}" VerticalAlignment="Center"/>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock x:Name="TxtConnChevron" Text="▸" Width="14" Foreground="{DynamicResource Text2Brush}" VerticalAlignment="Center"/>
+                                            <TextBlock Style="{StaticResource SectionTitle}" Text="Inbound MCP access"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <StackPanel x:Name="ConnBody" Visibility="Collapsed" Margin="0,14,0,0">
+                                        <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="0,0,0,10"
+                                                   Text="Lets this agent connect to Asterism itself, with its own key, to read and post notes. Turn the connector on under Settings, Integrations."/>
+                                        <DockPanel Margin="0,0,0,8">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button x:Name="BtnConnectorKey" Style="{StaticResource BtnSm}" Content="Create Key…" Click="OnConnectorKeyClick"
+                                                        ToolTip="Makes a new key for this agent and shows it once. A new key replaces the old one."/>
+                                                <Button x:Name="BtnConnectorRevoke" Style="{StaticResource BtnSm}" Content="Remove Key" Margin="8,0,0,0" Click="OnConnectorRevokeClick"/>
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal">
+                                                <ToggleButton x:Name="SwConnectorAccess" Style="{StaticResource Switch}" Click="OnFieldClick"/>
+                                                <TextBlock Text="Allow this agent to connect" FontWeight="SemiBold" Margin="8,0" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                        <TextBlock x:Name="TxtConnectorKey" Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                        <CheckBox x:Name="ChkConnectorFull" Click="OnFieldClick" Margin="0,0,0,4">
+                                            <TextBlock TextWrapping="Wrap" Text="Full control of Asterism: manage agents, groups and every setting, the wake limits included"/>
+                                        </CheckBox>
+                                        <TextBlock x:Name="TxtConnectorAbout" Style="{StaticResource Desc}" TextWrapping="Wrap"/>
                                     </StackPanel>
                                 </StackPanel>
                             </Border>

@@ -10,292 +10,354 @@
             </StackPanel>
         </Border>
 
-        <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto">
-            <StackPanel Margin="22,18,22,24" MaxWidth="780" HorizontalAlignment="Left">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="215"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
 
-                <!-- Shared folders -->
-                <Border Style="{StaticResource SettingsCard}">
-                    <StackPanel>
-                        <DockPanel Margin="0,0,0,12">
-                            <Button DockPanel.Dock="Right" Style="{StaticResource BtnSm}" Content="+ Add Folder…" Click="OnAddFolderClick"/>
-                            <TextBlock Style="{StaticResource SectionTitle}" Text="Shared Folders"/>
-                        </DockPanel>
-                        <ItemsControl x:Name="GlobalFolders">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate DataType="{x:Type local:FolderVm}">
-                                    <Border Style="{StaticResource FolderItem}">
-                                        <DockPanel>
-                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                                <Button Style="{StaticResource BtnSm}" Margin="0,0,6,0" Tag="{Binding Path}" Click="OnFolderRoleClick" ToolTip="{Binding RoleTooltip}">
-                                                    <TextBlock><Run Text="Role: "/><Run Text="{Binding RoleLabel, Mode=OneWay}" FontWeight="SemiBold"/><Run Text=" ▾"/></TextBlock>
-                                                </Button>
-                                                <Button x:Name="CopyBtn" Style="{StaticResource BtnSm}" Content="Copy Drive link" Tag="{Binding DriveUrl}" Click="OnCopyDriveClick" ToolTip="{Binding DriveUrl}"/>
-                                                <TextBlock x:Name="LocalOnly" Text="Local only" FontSize="11.5" Foreground="{DynamicResource Text3Brush}" VerticalAlignment="Center" Visibility="Collapsed"
-                                                           ToolTip="Not inside a synced Google Drive folder: emails will not include a Drive link."/>
-                                                <Button Style="{StaticResource BtnSmGhost}" Content="✕" Margin="5,0,0,0" Tag="{Binding Path}" Click="OnRemoveFolderClick" ToolTip="Remove folder"/>
-                                            </StackPanel>
-                                            <TextBlock x:Name="Mark" DockPanel.Dock="Left" Text="✓" FontWeight="Bold" Foreground="{DynamicResource GreenBrush}" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                       ToolTip="Linked to Google Drive"/>
-                                            <StackPanel ToolTip="{Binding Path}">
-                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                                        <TextBlock Text="{Binding Path}" Style="{StaticResource MonoText}" FontSize="11" Foreground="{DynamicResource Text3Brush}" TextTrimming="CharacterEllipsis"/>
-                                                    </StackPanel>
-                                        </DockPanel>
+            <!-- Sections -->
+            <Border Background="{DynamicResource SidebarBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0" Padding="12,14">
+                <StackPanel>
+                    <RadioButton x:Name="NavGeneral" Style="{StaticResource NavItem}" GroupName="SettingsSection" Tag="general" Checked="OnSectionChecked" IsChecked="True">
+                        <StackPanel>
+                            <TextBlock Text="General"/>
+                            <TextBlock Text="Look, Windows, updates" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource Text3Brush}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="NavAlerts" Style="{StaticResource NavItem}" GroupName="SettingsSection" Tag="alerts" Checked="OnSectionChecked">
+                        <StackPanel>
+                            <TextBlock Text="Alerts &amp; Safety"/>
+                            <TextBlock Text="Wake limits, alert text" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource Text3Brush}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="NavEmail" Style="{StaticResource NavItem}" GroupName="SettingsSection" Tag="email" Checked="OnSectionChecked">
+                        <StackPanel>
+                            <TextBlock Text="Email"/>
+                            <TextBlock Text="AgentMail sender" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource Text3Brush}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="NavIntegrations" Style="{StaticResource NavItem}" GroupName="SettingsSection" Tag="integrations" Checked="OnSectionChecked">
+                        <StackPanel>
+                            <TextBlock Text="Integrations"/>
+                            <TextBlock Text="MCP connector, local API" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource Text3Brush}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="NavAdvanced" Style="{StaticResource NavItem}" GroupName="SettingsSection" Tag="advanced" Checked="OnSectionChecked">
+                        <StackPanel>
+                            <TextBlock Text="Advanced &amp; Backup"/>
+                            <TextBlock Text="Backup, checking, data" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource Text3Brush}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </RadioButton>
+                </StackPanel>
+            </Border>
+
+            <ScrollViewer x:Name="SettingsScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="24,18,24,24" MaxWidth="780" HorizontalAlignment="Left">
+                    <StackPanel x:Name="SecGeneral">
+                        <TextBlock Text="General" FontSize="16" FontWeight="Bold"/>
+                        <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="0,2,0,14" Text="How Asterism looks and behaves on this PC."/>
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="Look and feel"/>
+                            <Border Style="{StaticResource SettingRow}">
+                                <DockPanel>
+                                    <Border DockPanel.Dock="Right" Padding="3" CornerRadius="8" BorderThickness="1" Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource LineBrush}" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="SegThemeSystem" Style="{StaticResource Seg}" GroupName="Theme" Content="System" Tag="system" Click="OnThemeClick"/>
+                                            <RadioButton x:Name="SegThemeLight" Style="{StaticResource Seg}" GroupName="Theme" Content="Light" Tag="light" Click="OnThemeClick"/>
+                                            <RadioButton x:Name="SegThemeDark" Style="{StaticResource Seg}" GroupName="Theme" Content="Dark" Tag="dark" Click="OnThemeClick"/>
+                                        </StackPanel>
                                     </Border>
-                                    <DataTemplate.Triggers>
-                                        <DataTrigger Binding="{Binding HasDriveUrl}" Value="False">
-                                            <Setter TargetName="CopyBtn" Property="Visibility" Value="Collapsed"/>
-                                            <Setter TargetName="LocalOnly" Property="Visibility" Value="Visible"/>
-                                            <Setter TargetName="Mark" Property="Text" Value="○"/>
-                                            <Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource Text3Brush}"/>
-                                            <Setter TargetName="Mark" Property="ToolTip" Value="Local only"/>
-                                        </DataTrigger>
-                                    </DataTemplate.Triggers>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                        <TextBlock x:Name="TxtNoFolders" Style="{StaticResource Desc}" Visibility="Collapsed"
-                                   Text="No shared folders yet. Add the shared folders your agents post feedback in; each agent then picks which ones to follow."/>
-                    </StackPanel>
-                </Border>
-
-                <!-- AgentMail -->
-                <Border Style="{StaticResource SettingsCard}">
-                    <StackPanel>
-                        <DockPanel Margin="0,0,0,12">
-                            <Button x:Name="BtnSetKey" DockPanel.Dock="Right" Style="{StaticResource BtnSmPrimary}" Content="Set API Key…" Click="OnSetKeyClick"/>
-                            <TextBlock Style="{StaticResource SectionTitle}" Text="Email Sending (AgentMail)"/>
-                        </DockPanel>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="12"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
-                                    <TextBlock Style="{StaticResource FieldLabel}" Text="Sender inbox" Margin="0"/>
-                                    <TextBlock x:Name="TxtAutoDetected" Text=" · Auto-detected" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource GreenBrush}" Visibility="Collapsed"/>
-                                </StackPanel>
-                                <TextBox x:Name="TxtInbox" Style="{StaticResource MonoBox}" local:Ui.Placeholder="inbox@agentmail.to" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
-                            </StackPanel>
-                            <StackPanel Grid.Column="2">
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="API key file (key never shown or logged)"/>
-                                <DockPanel>
-                                    <Button DockPanel.Dock="Right" Content="Browse…" Margin="8,0,0,0" Click="OnBrowseKeyClick"/>
-                                    <TextBox x:Name="TxtKeyFile" Style="{StaticResource MonoBox}" IsReadOnly="True" local:Ui.Placeholder="No key set"/>
-                                </DockPanel>
-                            </StackPanel>
-                        </Grid>
-                        <TextBlock x:Name="TxtKeyStatus" Style="{StaticResource Desc}" Margin="0,8,0,0"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-                            <StackPanel Margin="0,0,24,0">
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="Emails per day"/>
-                                <TextBox x:Name="TxtMailPerDay" Width="120" HorizontalAlignment="Left" local:Ui.Placeholder="No limit" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
-                            </StackPanel>
-                            <StackPanel Margin="0,0,24,0">
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="Emails per 5 minutes"/>
-                                <TextBox x:Name="TxtMailPer5Min" Width="120" HorizontalAlignment="Left" local:Ui.Placeholder="No limit" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
-                            </StackPanel>
-                            <StackPanel>
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="Emails per month"/>
-                                <TextBox x:Name="TxtMailPerMonth" Width="120" HorizontalAlignment="Left" local:Ui.Placeholder="No limit" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
-                            </StackPanel>
-                        </StackPanel>
-                        <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0" TextWrapping="Wrap"
-                                   Text="Your AgentMail plan's limits, for all agents together. Free: 100/day. Developer: 1,000/day and 100 per 5 minutes. Leave a box empty for no limit."/>
-                    </StackPanel>
-                </Border>
-
-                <!-- Wake guards -->
-                <Border Style="{StaticResource SettingsCard}">
-                    <StackPanel>
-                        <TextBlock Style="{StaticResource SectionTitle}" Text="Wake Limits" Margin="0,0,0,12"/>
-                        <StackPanel Orientation="Horizontal">
-                            <StackPanel Margin="0,0,24,0">
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="Wakes per agent per hour"/>
-                                <TextBox x:Name="TxtWakePerHour" Width="120" HorizontalAlignment="Left" local:Ui.Placeholder="No limit" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
-                            </StackPanel>
-                            <StackPanel Margin="0,0,24,0">
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="Wakes per agent per day"/>
-                                <TextBox x:Name="TxtWakePerDay" Width="120" HorizontalAlignment="Left" local:Ui.Placeholder="No limit" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
-                            </StackPanel>
-                            <StackPanel Margin="0,0,24,0">
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="Wakes for all agents per hour"/>
-                                <TextBox x:Name="TxtTeamWakePerHour" Width="120" HorizontalAlignment="Left" local:Ui.Placeholder="No limit" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
-                            </StackPanel>
-                            <StackPanel>
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="Agent replies in a row"/>
-                                <TextBox x:Name="TxtLoopHops" Width="120" HorizontalAlignment="Left" local:Ui.Placeholder="No limit" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
-                            </StackPanel>
-                        </StackPanel>
-                        <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0" TextWrapping="Wrap"
-                                   Text="Over a wake limit, alerts wait until the limit allows them. After this many agent notes in a row on one reply chain with no note from a person, Asterism holds the next one until you release it (Needs you, on the Dashboard). Agents can change these only through the MCP connector, and only if you give them full control. Leave a box empty for no limit."/>
-                    </StackPanel>
-                </Border>
-
-                <!-- Monitoring & Windows -->
-                <Border Style="{StaticResource SettingsCard}">
-                    <StackPanel>
-                        <TextBlock Style="{StaticResource SectionTitle}" Text="Monitoring &amp; Windows Integration" Margin="0,0,0,12"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                            <StackPanel Margin="0,0,24,0">
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="Poll interval (seconds)"/>
-                                <TextBox x:Name="TxtPoll" Width="120" HorizontalAlignment="Left" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
-                            </StackPanel>
-                            <StackPanel>
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="File stability wait (seconds)"/>
-                                <TextBox x:Name="TxtStable" Width="120" HorizontalAlignment="Left" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
-                            </StackPanel>
-                        </StackPanel>
-
-                        <Border Style="{StaticResource SettingRow}" BorderThickness="0,1,0,1">
-                            <DockPanel>
-                                <Border DockPanel.Dock="Right" Padding="3" CornerRadius="8" BorderThickness="1" Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource LineBrush}" VerticalAlignment="Center">
-                                    <StackPanel Orientation="Horizontal">
-                                        <RadioButton x:Name="SegOff" Style="{StaticResource Seg}" GroupName="Popup" Content="Off" Tag="off" Click="OnPopupClick"/>
-                                        <RadioButton x:Name="SegFailures" Style="{StaticResource Seg}" GroupName="Popup" Content="Failures only" Tag="failures" Click="OnPopupClick"/>
-                                        <RadioButton x:Name="SegAll" Style="{StaticResource Seg}" GroupName="Popup" Content="All alerts" Tag="all" Click="OnPopupClick"/>
-                                    </StackPanel>
-                                </Border>
-                                <StackPanel Margin="0,0,16,0">
-                                    <TextBlock Text="Desktop notifications" FontWeight="SemiBold"/>
-                                    <TextBlock Style="{StaticResource Desc}" Text="Choose when Windows tray pop-ups appear."/>
-                                </StackPanel>
-                            </DockPanel>
-                        </Border>
-
-                        <Border Style="{StaticResource SettingRow}">
-                            <StackPanel>
-                                <DockPanel>
-                                    <ToggleButton x:Name="SwApi" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnApiClick"/>
                                     <StackPanel Margin="0,0,16,0">
-                                        <TextBlock x:Name="TxtApiTitle" Text="Local HTTP API" FontWeight="SemiBold"/>
-                                        <TextBlock Style="{StaticResource Desc}" Text="Allows local AI agents to query status and manage folders/recipients."/>
+                                        <TextBlock Text="Appearance" FontWeight="SemiBold"/>
+                                        <TextBlock Style="{StaticResource Desc}" Text="Light, dark, or follow the Windows setting."/>
                                     </StackPanel>
                                 </DockPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                                    <TextBlock Text="Port" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Text2Brush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <TextBox x:Name="TxtPort" Width="90" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
-                                    <Button x:Name="BtnCopyApi" Style="{StaticResource BtnSm}" Content="Copy URL" Margin="8,0,0,0" Click="OnCopyApiClick"/>
+                            </Border>
+                            <Border Style="{StaticResource SettingRow}" BorderThickness="0">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <ToggleButton x:Name="SwTooltips" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnTooltipsClick"/>
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock Text="Show tooltips" FontWeight="SemiBold"/>
+                                            <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Text="Hover hints on buttons and fields."/>
+                                        </StackPanel>
+                                    </DockPanel>
                                 </StackPanel>
-                                <TextBlock x:Name="TxtApiToken" Style="{StaticResource Desc}" Margin="0,8,0,0"/>
-                            </StackPanel>
-                        </Border>
-
-                        <Border Style="{StaticResource SettingRow}">
-                            <StackPanel>
-                                <DockPanel>
-                                    <ToggleButton x:Name="SwConnector" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnConnectorClick"/>
-                                    <StackPanel Margin="0,0,16,0">
-                                        <TextBlock x:Name="TxtConnectorTitle" Text="MCP Connector" FontWeight="SemiBold"/>
-                                        <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Text="Lets agents connect to Asterism over MCP to read and post notes. Each agent needs its own key (on its Agents page), and you choose there whether it has full control of Asterism."/>
-                                    </StackPanel>
-                                </DockPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                                    <TextBlock Text="Port" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Text2Brush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <TextBox x:Name="TxtConnectorPort" Width="90" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
-                                    <Button x:Name="BtnCopyConnector" Style="{StaticResource BtnSm}" Content="Copy address" Margin="12,0,0,0" Click="OnCopyConnectorClick"/>
-                                </StackPanel>
-                                <TextBlock x:Name="TxtConnectorStatus" Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="0,8,0,0"/>
-                            </StackPanel>
-                        </Border>
-
-                        <Border Style="{StaticResource SettingRow}">
-                            <DockPanel>
-                                <Border DockPanel.Dock="Right" Padding="3" CornerRadius="8" BorderThickness="1" Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource LineBrush}" VerticalAlignment="Center">
-                                    <StackPanel Orientation="Horizontal">
-                                        <RadioButton x:Name="SegThemeSystem" Style="{StaticResource Seg}" GroupName="Theme" Content="System" Tag="system" Click="OnThemeClick"/>
-                                        <RadioButton x:Name="SegThemeLight" Style="{StaticResource Seg}" GroupName="Theme" Content="Light" Tag="light" Click="OnThemeClick"/>
-                                        <RadioButton x:Name="SegThemeDark" Style="{StaticResource Seg}" GroupName="Theme" Content="Dark" Tag="dark" Click="OnThemeClick"/>
-                                    </StackPanel>
-                                </Border>
-                                <StackPanel Margin="0,0,16,0">
-                                    <TextBlock Text="Appearance" FontWeight="SemiBold"/>
-                                    <TextBlock Style="{StaticResource Desc}" Text="Light, dark, or follow the Windows setting."/>
-                                </StackPanel>
-                            </DockPanel>
-                        </Border>
-
-                        <Border Style="{StaticResource SettingRow}">
-                            <DockPanel>
-                                <ToggleButton x:Name="SwTooltips" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnTooltipsClick"/>
-                                <StackPanel Margin="0,0,16,0">
-                                    <TextBlock Text="Show tooltips" FontWeight="SemiBold"/>
-                                    <TextBlock Style="{StaticResource Desc}" Text="Hover hints on buttons and fields."/>
-                                </StackPanel>
-                            </DockPanel>
-                        </Border>
-
-                        <Border Style="{StaticResource SettingRow}">
-                            <DockPanel>
-                                <ToggleButton x:Name="SwTray" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnTrayClick"/>
-                                <StackPanel Margin="0,0,16,0">
-                                    <TextBlock Text="Minimize to system tray" FontWeight="SemiBold"/>
-                                    <TextBlock Style="{StaticResource Desc}" Text="Minimizing hides the window to the tray instead of the taskbar. Closing always keeps Asterism running in the tray."/>
-                                </StackPanel>
-                            </DockPanel>
-                        </Border>
-
-                        <Border Style="{StaticResource SettingRow}">
-                            <StackPanel>
-                                <DockPanel>
-                                    <ToggleButton x:Name="SwUpdates" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnUpdatesClick"/>
-                                    <StackPanel Margin="0,0,16,0">
-                                        <TextBlock Text="Check for updates" FontWeight="SemiBold"/>
-                                        <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Text="Once a day, Asterism asks GitHub whether a newer release is out and, if so, offers it on the Dashboard. Nothing about you or your agents is sent."/>
-                                    </StackPanel>
-                                </DockPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                    <Button x:Name="BtnCheckUpdates" Style="{StaticResource BtnSm}" Content="Check now" Click="OnCheckUpdatesClick"/>
-                                    <TextBlock x:Name="TxtUpdateStatus" Style="{StaticResource Desc}" VerticalAlignment="Center" Margin="12,0,0,0"/>
-                                </StackPanel>
-                            </StackPanel>
-                        </Border>
-
-                        <Border Style="{StaticResource SettingRow}" BorderThickness="0" Padding="0,10,0,0">
-                            <DockPanel>
-                                <ToggleButton x:Name="SwStartup" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnStartupClick"/>
-                                <StackPanel Margin="0,0,16,0">
-                                    <TextBlock Text="Start with Windows" FontWeight="SemiBold"/>
-                                    <TextBlock x:Name="TxtStartupDesc" Style="{StaticResource Desc}" Text="Runs quietly in the tray when you sign in."/>
-                                </StackPanel>
-                            </DockPanel>
-                        </Border>
-                    </StackPanel>
-                </Border>
-
-                <!-- Backup and restore -->
-                <Border Style="{StaticResource SettingsCard}">
-                    <StackPanel>
-                        <TextBlock Style="{StaticResource SectionTitle}" Text="Backup &amp; Restore" Margin="0,0,0,6"/>
-                        <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap"
-                                   Text="Saves your settings, agents, groups, folders and alert history in one .zip file: keep it somewhere safe, or use it to move Asterism to another PC. Your notes stay in their folders and aren't part of it."/>
-                        <CheckBox x:Name="ChkBackupKeys" Margin="0,10,0,0" IsChecked="True" Content="Include saved keys and sign-ins (AgentMail key, MCP sign-ins)"/>
-                        <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="26,2,0,0"
-                                   Text="Windows encrypts them for your account, so they only work again on this Windows account. On another PC, enter the key and sign in again."/>
-                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                            <Button x:Name="BtnBackup" Style="{StaticResource BtnSm}" Content="Back up…" Click="OnBackupClick"/>
-                            <Button x:Name="BtnRestore" Style="{StaticResource BtnSm}" Content="Restore…" Margin="8,0,0,0" Click="OnRestoreClick"/>
-                            <TextBlock x:Name="TxtBackupStatus" Style="{StaticResource Desc}" VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap"/>
+                            </Border>
                         </StackPanel>
-                    </StackPanel>
-                </Border>
+                    </Border>
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="Windows"/>
+                            <Border Style="{StaticResource SettingRow}">
+                                <DockPanel>
+                                    <Border DockPanel.Dock="Right" Padding="3" CornerRadius="8" BorderThickness="1" Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource LineBrush}" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="SegOff" Style="{StaticResource Seg}" GroupName="Popup" Content="Off" Tag="off" Click="OnPopupClick"/>
+                                            <RadioButton x:Name="SegFailures" Style="{StaticResource Seg}" GroupName="Popup" Content="Failures only" Tag="failures" Click="OnPopupClick"/>
+                                            <RadioButton x:Name="SegAll" Style="{StaticResource Seg}" GroupName="Popup" Content="All alerts" Tag="all" Click="OnPopupClick"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <StackPanel Margin="0,0,16,0">
+                                        <TextBlock Text="Desktop notifications" FontWeight="SemiBold"/>
+                                        <TextBlock Style="{StaticResource Desc}" Text="Choose when Windows tray pop-ups appear."/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Style="{StaticResource SettingRow}">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <ToggleButton x:Name="SwTray" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnTrayClick"/>
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock Text="Minimize to system tray" FontWeight="SemiBold"/>
+                                            <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Text="Minimizing hides the window to the tray instead of the taskbar. Closing always keeps Asterism running in the tray."/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource SettingRow}" BorderThickness="0">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <ToggleButton x:Name="SwStartup" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnStartupClick"/>
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock Text="Start with Windows" FontWeight="SemiBold"/>
+                                            <TextBlock x:Name="TxtStartupDesc" Style="{StaticResource Desc}" TextWrapping="Wrap" Text="Runs quietly in the tray when you sign in."/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="Updates"/>
+                            <Border Style="{StaticResource SettingRow}" BorderThickness="0">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <ToggleButton x:Name="SwUpdates" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnUpdatesClick"/>
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock Text="Check for updates" FontWeight="SemiBold"/>
+                                            <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Text="Once a day, Asterism asks GitHub whether a newer release is out and, if so, offers it on the Dashboard. Nothing about you or your agents is sent."/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                        <Button x:Name="BtnCheckUpdates" Style="{StaticResource BtnSm}" Content="Check now" Click="OnCheckUpdatesClick"/>
+                                        <TextBlock x:Name="TxtUpdateStatus" Style="{StaticResource Desc}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Border>
 
-                <!-- Alert text -->
-                <Border Style="{StaticResource SettingsCard}">
-                    <StackPanel>
-                        <TextBlock Style="{StaticResource SectionTitle}" Text="Alert Text" Margin="0,0,0,12"/>
-                        <TextBlock Style="{StaticResource FieldLabel}" Text="Approval note"/>
-                        <TextBox x:Name="TxtApproval" local:Ui.Placeholder="No note" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
-                        <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0" Text="Printed at the end of brainstorm and proposal alerts. Leave blank to print nothing."/>
-                        <TextBlock Style="{StaticResource FieldLabel}" Text="Your name in MCP task alerts" Margin="0,14,0,4"/>
-                        <TextBox x:Name="TxtOwnerName" local:Ui.Placeholder="the owner" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown" Width="260" HorizontalAlignment="Left"/>
-                        <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0" TextWrapping="Wrap"
-                                   Text="Fills {owner} in MCP task alerts, as in &quot;posted by another agent, not by ...&quot;. Only changeable here, never through the API."/>
                     </StackPanel>
-                </Border>
-            </StackPanel>
-        </ScrollViewer>
+                    <StackPanel x:Name="SecAlerts">
+                        <TextBlock Text="Alerts &amp; Safety" FontSize="16" FontWeight="Bold"/>
+                        <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="0,2,0,14" Text="Limits that stop agents from waking each other too often, and the wording added to alerts."/>
+                    <!-- Wake guards -->
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,4">
+                                <ToggleButton x:Name="SwWakeLimits" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnWakeLimitsClick"
+                                              ToolTip="The same switch as Wake limits in the sidebar."/>
+                                <TextBlock Style="{StaticResource SectionTitle}" Text="Wake Limits"/>
+                            </DockPanel>
+                            <TextBlock x:Name="TxtWakeLimitsState" Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                            <StackPanel Orientation="Horizontal">
+                                <StackPanel Margin="0,0,24,0">
+                                    <TextBlock Style="{StaticResource FieldLabel}" Text="Wakes per agent per hour"/>
+                                    <TextBox x:Name="TxtWakePerHour" Width="120" HorizontalAlignment="Left" local:Ui.Placeholder="No limit" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                                </StackPanel>
+                                <StackPanel Margin="0,0,24,0">
+                                    <TextBlock Style="{StaticResource FieldLabel}" Text="Wakes per agent per day"/>
+                                    <TextBox x:Name="TxtWakePerDay" Width="120" HorizontalAlignment="Left" local:Ui.Placeholder="No limit" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                                </StackPanel>
+                                <StackPanel Margin="0,0,24,0">
+                                    <TextBlock Style="{StaticResource FieldLabel}" Text="Wakes for all agents per hour"/>
+                                    <TextBox x:Name="TxtTeamWakePerHour" Width="120" HorizontalAlignment="Left" local:Ui.Placeholder="No limit" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource FieldLabel}" Text="Agent replies in a row"/>
+                                    <TextBox x:Name="TxtLoopHops" Width="120" HorizontalAlignment="Left" local:Ui.Placeholder="No limit" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                                </StackPanel>
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                       Text="Over a wake limit, alerts wait until the limit allows them. After this many agent notes in a row on one reply chain with no note from a person, Asterism holds the next one until you release it (Needs you, on the Dashboard). Leave a box empty for no limit. Agents can change these only through the MCP connector, and only with full control."/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Alert text -->
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="Alert Text" Margin="0,0,0,12"/>
+                            <TextBlock Style="{StaticResource FieldLabel}" Text="Approval note"/>
+                            <TextBox x:Name="TxtApproval" local:Ui.Placeholder="No note" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                            <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0" Text="Printed at the end of brainstorm and proposal alerts. Leave blank to print nothing."/>
+                            <TextBlock Style="{StaticResource FieldLabel}" Text="Your name in MCP task alerts" Margin="0,14,0,4"/>
+                            <TextBox x:Name="TxtOwnerName" local:Ui.Placeholder="the owner" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown" Width="260" HorizontalAlignment="Left"/>
+                            <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                       Text="Fills {owner} in MCP task alerts, as in &quot;posted by another agent, not by ...&quot;. Only changeable here, never through the API."/>
+                        </StackPanel>
+                    </Border>
+
+                    </StackPanel>
+                    <StackPanel x:Name="SecEmail">
+                        <TextBlock Text="Email" FontSize="16" FontWeight="Bold"/>
+                        <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="0,2,0,14" Text="The AgentMail account Asterism sends email alerts from, and its plan limits."/>
+                    <!-- AgentMail -->
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,12">
+                                <Button x:Name="BtnSetKey" DockPanel.Dock="Right" Style="{StaticResource BtnSmPrimary}" Content="Set API Key…" Click="OnSetKeyClick"/>
+                                <TextBlock Style="{StaticResource SectionTitle}" Text="Email Sending (AgentMail)"/>
+                            </DockPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="12"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+                                        <TextBlock Style="{StaticResource FieldLabel}" Text="Sender inbox" Margin="0"/>
+                                        <TextBlock x:Name="TxtAutoDetected" Text=" · Auto-detected" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource GreenBrush}" Visibility="Collapsed"/>
+                                    </StackPanel>
+                                    <TextBox x:Name="TxtInbox" Style="{StaticResource MonoBox}" local:Ui.Placeholder="inbox@agentmail.to" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Style="{StaticResource FieldLabel}" Text="API key file (key never shown or logged)"/>
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="Browse…" Margin="8,0,0,0" Click="OnBrowseKeyClick"/>
+                                        <TextBox x:Name="TxtKeyFile" Style="{StaticResource MonoBox}" IsReadOnly="True" local:Ui.Placeholder="No key set"/>
+                                    </DockPanel>
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock x:Name="TxtKeyStatus" Style="{StaticResource Desc}" Margin="0,8,0,0"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                <StackPanel Margin="0,0,24,0">
+                                    <TextBlock Style="{StaticResource FieldLabel}" Text="Emails per day"/>
+                                    <TextBox x:Name="TxtMailPerDay" Width="120" HorizontalAlignment="Left" local:Ui.Placeholder="No limit" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                                </StackPanel>
+                                <StackPanel Margin="0,0,24,0">
+                                    <TextBlock Style="{StaticResource FieldLabel}" Text="Emails per 5 minutes"/>
+                                    <TextBox x:Name="TxtMailPer5Min" Width="120" HorizontalAlignment="Left" local:Ui.Placeholder="No limit" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource FieldLabel}" Text="Emails per month"/>
+                                    <TextBox x:Name="TxtMailPerMonth" Width="120" HorizontalAlignment="Left" local:Ui.Placeholder="No limit" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                                </StackPanel>
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                       Text="Your AgentMail plan's limits, for all agents together. Free: 100/day. Developer: 1,000/day and 100 per 5 minutes. Leave a box empty for no limit."/>
+                        </StackPanel>
+                    </Border>
+
+
+                    </StackPanel>
+                    <StackPanel x:Name="SecIntegrations">
+                        <TextBlock Text="Integrations" FontSize="16" FontWeight="Bold"/>
+                        <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="0,2,0,14" Text="Ways for agents and programs to talk to Asterism directly."/>
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="MCP Connector"/>
+                                <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="0,2,0,6" Text="For agents that call Asterism. Alerts sent to an agent's own MCP server are set on its Agents page."/>
+                            <Border Style="{StaticResource SettingRow}" BorderThickness="0">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <ToggleButton x:Name="SwConnector" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnConnectorClick"/>
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock Text="Let agents connect over MCP" FontWeight="SemiBold"/>
+                                            <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Text="Agents connect to Asterism to read and post notes. Each agent needs its own key, made on its Agents page under Inbound MCP access, where you also choose whether it has full control."/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                        <TextBlock Text="Port" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Text2Brush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBox x:Name="TxtConnectorPort" Width="90" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                                        <Button x:Name="BtnCopyConnector" Style="{StaticResource BtnSm}" Content="Copy address" Margin="12,0,0,0" Click="OnCopyConnectorClick"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="TxtConnectorStatus" Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="Local HTTP API"/>
+                            <Border Style="{StaticResource SettingRow}" BorderThickness="0">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <ToggleButton x:Name="SwApi" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnApiClick"/>
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock x:Name="TxtApiTitle" Text="Local HTTP API" FontWeight="SemiBold"/>
+                                            <TextBlock x:Name="TxtApiDesc" Style="{StaticResource Desc}" TextWrapping="Wrap" Text="Lets programs and agents on this PC read the status and manage folders and agents."/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                        <TextBlock Text="Port" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Text2Brush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBox x:Name="TxtPort" Width="90" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                                        <Button x:Name="BtnCopyApi" Style="{StaticResource BtnSm}" Content="Copy URL" Margin="12,0,0,0" Click="OnCopyApiClick"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="TxtApiToken" Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    </StackPanel>
+                    <StackPanel x:Name="SecAdvanced">
+                        <TextBlock Text="Advanced &amp; Backup" FontSize="16" FontWeight="Bold"/>
+                        <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="0,2,0,14" Text="Backups, folder checking and where Asterism keeps its data."/>
+                    <!-- Backup and restore -->
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="Backup &amp; Restore" Margin="0,0,0,6"/>
+                            <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap"
+                                       Text="Saves your settings, agents, groups, folders and alert history in one .zip file: keep it somewhere safe, or use it to move Asterism to another PC. Your notes stay in their folders and aren't part of it."/>
+                            <CheckBox x:Name="ChkBackupKeys" Margin="0,10,0,0" IsChecked="True" Content="Include saved keys and sign-ins (AgentMail key, MCP sign-ins)"/>
+                            <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="26,2,0,0"
+                                       Text="Windows encrypts them for your account, so they only work again on this Windows account. On another PC, enter the key and sign in again."/>
+                            <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                <Button x:Name="BtnBackup" Style="{StaticResource BtnSm}" Content="Back up…" Click="OnBackupClick"/>
+                                <Button x:Name="BtnRestore" Style="{StaticResource BtnSm}" Content="Restore…" Margin="8,0,0,0" Click="OnRestoreClick"/>
+                                <TextBlock x:Name="TxtBackupStatus" Style="{StaticResource Desc}" VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="Folder Checking"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <StackPanel Margin="0,0,24,0">
+                                    <TextBlock Style="{StaticResource FieldLabel}" Text="Poll interval (seconds)"/>
+                                    <TextBox x:Name="TxtPoll" Width="120" HorizontalAlignment="Left" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource FieldLabel}" Text="File stability wait (seconds)"/>
+                                    <TextBox x:Name="TxtStable" Width="120" HorizontalAlignment="Left" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                                </StackPanel>
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="0,6,0,0" Text="How often Asterism looks for new notes, and how long a new file must stay unchanged before it counts as finished."/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="Data Folder"/>
+                            <DockPanel Margin="0,8,0,0">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0">
+                                    <Button Style="{StaticResource BtnSm}" Content="Open folder" Click="OnOpenDataClick"/>
+                                    <Button Style="{StaticResource BtnSm}" Content="Open log" Margin="8,0,0,0" Click="OnOpenLogClick"/>
+                                </StackPanel>
+                                <TextBlock x:Name="TxtDataDir" Style="{StaticResource MonoText}" FontSize="11.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="0,6,0,0" Text="Where Asterism keeps its settings, alert history, log and saved keys. Your notes stay in their own folders."/>
+                        </StackPanel>
+                    </Border>
+
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
     </DockPanel>
 </UserControl>

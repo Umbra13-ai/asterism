@@ -17,7 +17,7 @@
         </Border>
 
         <ScrollViewer VerticalScrollBarVisibility="Auto">
-            <StackPanel Margin="22,18,22,24">
+            <StackPanel Margin="22,18,22,24" MaxWidth="1100" HorizontalAlignment="Stretch">
                 <!-- A newer Asterism release on GitHub -->
                 <Border x:Name="UpdateBanner" Visibility="Collapsed" Margin="0,0,0,14" Padding="14,12" CornerRadius="10" BorderThickness="1"
                         Background="{DynamicResource AccentBgBrush}" BorderBrush="{DynamicResource AccentLineBrush}">
@@ -50,13 +50,35 @@
                     </DockPanel>
                 </Border>
 
+                <!-- Alerts paused, or wake limits off: shown first so they are never missed -->
+                <Border x:Name="PausedBanner" Visibility="Collapsed" Margin="0,0,0,14" Padding="14,12" CornerRadius="10" BorderThickness="1"
+                        Background="{DynamicResource AmberBgBrush}" BorderBrush="{DynamicResource AmberLineBrush}">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource BtnAmber}" Padding="12,5" Content="▶ Resume Alerts" Click="OnResumeClick" VerticalAlignment="Center"/>
+                        <StackPanel Margin="0,0,12,0">
+                            <TextBlock x:Name="PausedBannerTitle" Text="Alerts are paused" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+                            <TextBlock x:Name="PausedBannerSub" Text="Folders are still watched; new notes wait in the queue until you resume." Margin="0,2,0,0" FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource Text2Brush}"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+                <Border x:Name="LimitsBanner" Visibility="Collapsed" Margin="0,0,0,14" Padding="14,12" CornerRadius="10" BorderThickness="1"
+                        Background="{DynamicResource AmberBgBrush}" BorderBrush="{DynamicResource AmberLineBrush}">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource BtnSm}" Padding="12,5" Content="Turn On" Click="OnLimitsOnClick" VerticalAlignment="Center"/>
+                        <StackPanel Margin="0,0,12,0">
+                            <TextBlock x:Name="LimitsBannerTitle" Text="Wake limits are off" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+                            <TextBlock x:Name="LimitsBannerSub" Text="Every alert goes out, with no wake limits and no holds for agent reply loops. Turn them back on when the busy brainstorm is over." Margin="0,2,0,0" FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource Text2Brush}"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
                 <!-- Needs you: alerts held by a wake guard, and alerts that were not delivered -->
                 <Border x:Name="NeedsYouCard" Visibility="Collapsed" Margin="0,0,0,14" Padding="14,12" CornerRadius="10" BorderThickness="1"
                         Background="{DynamicResource AmberBgBrush}" BorderBrush="{DynamicResource AmberLineBrush}">
                     <StackPanel>
                         <TextBlock x:Name="TxtNeedsYou" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
                         <TextBlock Margin="0,2,0,6" FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource Text2Brush}"
-                                   Text="Held alerts wait for you (a loop) or for the wake budget. Undelivered alerts failed; send them again or dismiss them."/>
+                                   Text="Alerts held for a reply loop or a wake limit, and alerts that could not be delivered. Send them, or drop them."/>
                         <ItemsControl x:Name="NeedsYouList">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="{x:Type local:NeedsYouVm}">
@@ -86,7 +108,16 @@
                     </StackPanel>
                 </Border>
 
-                <!-- KPI strip -->
+                <!-- All clear: nothing waits for you -->
+                <Border x:Name="AllClear" Visibility="Collapsed" Margin="0,0,0,14" Padding="14,10" CornerRadius="10" BorderThickness="1"
+                        Background="{DynamicResource GreenBgBrush}" BorderBrush="{DynamicResource GreenLineBrush}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="✓" FontWeight="Bold" Foreground="{DynamicResource GreenBrush}" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="TxtAllClear" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- At a glance -->
                 <Grid Margin="0,0,0,18">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
@@ -95,8 +126,7 @@
                         <ColumnDefinition Width="12"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-
-                    <Border Style="{StaticResource Card}" Padding="15,13">
+                    <Border Grid.Column="0" Style="{StaticResource Card}" Padding="15,13">
                         <StackPanel>
                             <DockPanel>
                                 <Border x:Name="KpiPill" DockPanel.Dock="Right" Style="{StaticResource StatusPill}">
@@ -105,179 +135,83 @@
                                         <TextBlock x:Name="TxtKpiWord" Text="RUNNING" Margin="6,0,0,0"/>
                                     </StackPanel>
                                 </Border>
-                                <TextBlock Text="Hub Status" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource Text2Brush}" VerticalAlignment="Center"/>
+                                <TextBlock Text="Alerts" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource Text2Brush}" VerticalAlignment="Center"/>
                             </DockPanel>
-                            <TextBlock x:Name="TxtUptime" Margin="0,6,0,0" FontSize="18" FontWeight="Bold"/>
-                            <TextBlock x:Name="TxtHubMeta" Margin="0,6,0,0" FontSize="11.5" Foreground="{DynamicResource Text3Brush}" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="TxtAlertsBig" Margin="0,6,0,0" FontSize="20" FontWeight="Bold"/>
+                            <TextBlock x:Name="TxtAlertsMeta" Margin="0,4,0,0" FontSize="11.5" Foreground="{DynamicResource Text3Brush}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
-
-                    <Border Grid.Column="2" Style="{StaticResource Card}" Padding="15,13">
+                    <Border Grid.Column="2" Style="{StaticResource Card}" Padding="15,13" Cursor="Hand" MouseLeftButtonUp="OnAgentsCardClick">
                         <StackPanel>
                             <DockPanel>
-                                <TextBlock x:Name="TxtDisabledNote" DockPanel.Dock="Right" FontSize="11.5" FontWeight="SemiBold"/>
-                                <TextBlock Text="Active Agents" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource Text2Brush}"/>
+                                <TextBlock Text="Agents" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource Text2Brush}" VerticalAlignment="Center"/>
                             </DockPanel>
-                            <TextBlock x:Name="TxtActive" Margin="0,6,0,0" FontSize="18" FontWeight="Bold"/>
-                            <ItemsControl x:Name="PlatformBreakdown" Margin="0,6,0,0">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <WrapPanel/>
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Orientation="Horizontal" Margin="0,0,8,0">
-                                            <Ellipse Width="7" Height="7" Fill="{Binding Dot}" VerticalAlignment="Center"/>
-                                            <TextBlock Text="{Binding Text}" Margin="4,0,0,0" FontSize="11.5" Foreground="{DynamicResource Text3Brush}"/>
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
+                            <TextBlock x:Name="TxtAgentsBig" Margin="0,6,0,0" FontSize="20" FontWeight="Bold"/>
+                            <TextBlock x:Name="TxtAgentsMeta" Margin="0,4,0,0" FontSize="11.5" Foreground="{DynamicResource Text3Brush}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
-
-                    <Border Grid.Column="4" Style="{StaticResource Card}" Padding="15,13">
+                    <Border Grid.Column="4" Style="{StaticResource Card}" Padding="15,13" Cursor="Hand" MouseLeftButtonUp="OnDayCardClick">
                         <StackPanel>
                             <DockPanel>
                                 <TextBlock x:Name="TxtHealth" DockPanel.Dock="Right" FontSize="11.5" FontWeight="SemiBold"/>
-                                <TextBlock Text="Deliveries (24h)" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource Text2Brush}"/>
+                                <TextBlock Text="Last 24 hours" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource Text2Brush}" VerticalAlignment="Center"/>
                             </DockPanel>
-                            <TextBlock x:Name="TxtDeliveries" Margin="0,6,0,0" FontSize="18" FontWeight="Bold"/>
-                            <TextBlock Margin="0,6,0,0" FontSize="11.5" Foreground="{DynamicResource Text3Brush}" TextWrapping="Wrap"
-                                       Text="Sessions use local paths · Emails use Drive links"/>
+                            <TextBlock x:Name="TxtDayBig" Margin="0,6,0,0" FontSize="20" FontWeight="Bold"/>
+                            <TextBlock x:Name="TxtDayMeta" Margin="0,4,0,0" FontSize="11.5" Foreground="{DynamicResource Text3Brush}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
                 </Grid>
 
-                <!-- Recipient rows -->
+                <!-- Agents that need a look: only the ones with something to see -->
                 <DockPanel Margin="0,0,0,10">
-                    <Grid DockPanel.Dock="Right">
-                        <TextBox x:Name="TxtSearch" Style="{StaticResource SearchBox}" local:Ui.Placeholder="Filter by name or platform…" TextChanged="OnSearchChanged"/>
-                        <Path Data="M19,11 A8,8 0 1 1 3,11 A8,8 0 1 1 19,11 Z M21,21 L16.65,16.65" Stroke="{DynamicResource Text3Brush}" StrokeThickness="2"
-                              Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Left" Margin="9,0,0,0" IsHitTestVisible="False"
-                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                    </Grid>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Style="{StaticResource SectionTitle}" Text="Agents"/>
-                        <TextBlock Margin="8,0,0,0" FontSize="11.5" Foreground="{DynamicResource Text3Brush}" VerticalAlignment="Center"
-                                   Text="Click to edit inline · Right-click for quick actions"/>
-                    </StackPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" Content="All agents →" Click="OnAllAgentsClick"/>
+                    <TextBlock Style="{StaticResource SectionTitle}" Text="Agents that need a look"/>
                 </DockPanel>
-
-                <ItemsControl x:Name="AgentList" Margin="0,0,0,12">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate DataType="{x:Type local:AgentRowVm}">
-                            <Border x:Name="Row" Margin="0,0,0,8" CornerRadius="10" BorderThickness="1" Cursor="Hand"
-                                    Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}"
-                                    MouseLeftButtonUp="OnRowClick" MouseRightButtonUp="OnRowRightClick">
-                                <Grid>
-                                    <Border x:Name="Bar" Width="3.5" HorizontalAlignment="Left" CornerRadius="9,0,0,9" Background="{DynamicResource GreenBrush}" Opacity="0.75"/>
-                                    <Grid Margin="16,11,14,11">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="220"/>
-                                            <ColumnDefinition Width="142"/>
-                                            <ColumnDefinition Width="145"/>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-
-                                        <StackPanel Orientation="Horizontal" Margin="0,0,14,0">
-                                            <local:PlatformAvatar Provider="{Binding Provider}" Size="34"/>
+                <Border Style="{StaticResource Card}" Padding="8,6" Margin="0,0,0,18">
+                    <StackPanel>
+                        <ItemsControl x:Name="ProblemList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type local:ProblemAgentVm}">
+                                    <Border x:Name="Item" Padding="10,9" CornerRadius="8" Background="Transparent">
+                                        <DockPanel>
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                                                <Button Style="{StaticResource BtnSm}" Content="Test" Click="OnProblemTestClick"
+                                                        ToolTip="Send a harmless test alert to this agent" AutomationProperties.Name="{Binding Name, StringFormat=Test {0}}"/>
+                                                <Button Style="{StaticResource BtnSm}" Content="Open" Margin="6,0,0,0" Click="OnProblemOpenClick"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat=Open {0}}"/>
+                                            </StackPanel>
+                                            <local:PlatformAvatar Provider="{Binding Provider}" Size="30" VerticalAlignment="Center"/>
                                             <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
                                                 <StackPanel Orientation="Horizontal">
-                                                    <TextBlock x:Name="NameText" Text="{Binding Name}" FontSize="13.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="110"/>
-                                                    <Border x:Name="DisabledBadge" Style="{StaticResource Badge}" Visibility="Collapsed">
-                                                        <TextBlock Text="DISABLED"/>
-                                                    </Border>
-                                                    <Border x:Name="AttentionBadge" Style="{StaticResource BadgeAmber}" Visibility="Collapsed" ToolTip="{Binding AttentionReason}">
-                                                        <TextBlock Text="CHECK"/>
+                                                    <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold"/>
+                                                    <Border Style="{StaticResource BadgeAmber}" Margin="8,0,0,0">
+                                                        <TextBlock Text="{Binding Tag}"/>
                                                     </Border>
                                                 </StackPanel>
-                                                <local:PlatformTag Provider="{Binding Provider}"/>
+                                                <TextBlock Text="{Binding Reason}" Margin="0,2,0,0" FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource Text2Brush}"/>
                                             </StackPanel>
-                                        </StackPanel>
-
-                                        <ItemsControl Grid.Column="1" ItemsSource="{Binding Methods}" VerticalAlignment="Center" Margin="0,0,14,0">
-                                            <ItemsControl.ItemsPanel>
-                                                <ItemsPanelTemplate>
-                                                    <WrapPanel/>
-                                                </ItemsPanelTemplate>
-                                            </ItemsControl.ItemsPanel>
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate DataType="{x:Type local:PillVm}">
-                                                    <Border Style="{StaticResource Pill}" Margin="0,1,5,1" ToolTip="{Binding Tooltip}">
-                                                        <TextBlock Text="{Binding Text}"/>
-                                                    </Border>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-
-                                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,14,0">
-                                            <TextBlock Text="{Binding LastTime}" FontSize="12"/>
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="{Binding LastAgo}" FontSize="11" Foreground="{DynamicResource Text3Brush}"/>
-                                                <Border x:Name="QueuedBadge" Style="{StaticResource BadgeAccent}" Visibility="Collapsed"
-                                                        ToolTip="Alerts waiting for quiet hours, batching, a pause or a retry">
-                                                    <TextBlock Text="{Binding PendingText}"/>
-                                                </Border>
-                                            </StackPanel>
-                                        </StackPanel>
-
-                                        <Border Grid.Column="3" Padding="8,4" CornerRadius="6" BorderThickness="1" VerticalAlignment="Center" Margin="0,0,14,0"
-                                                Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource LineBrush}" ToolTip="{Binding PrimaryFolder}">
-                                            <TextBlock Text="{Binding PrimaryFolder}" FontFamily="{StaticResource MonoFont}" FontSize="11.5"
-                                                       Foreground="{DynamicResource Text2Brush}" TextTrimming="CharacterEllipsis"/>
-                                        </Border>
-
-                                        <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <ToggleButton Style="{StaticResource Switch}" IsChecked="{Binding Enabled, Mode=OneWay}" ToolTip="{Binding SwitchTooltip}" Click="OnToggleClick"/>
-                                            <Button Style="{StaticResource BtnSmGhost}" Content="⋯" Margin="8,0,0,0" ToolTip="More actions" Click="OnMoreClick"/>
-                                        </StackPanel>
-                                    </Grid>
-                                </Grid>
-                            </Border>
-                            <DataTemplate.Triggers>
-                                <Trigger SourceName="Row" Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource SurfaceHoverBrush}"/>
-                                    <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource LineStrongBrush}"/>
-                                </Trigger>
-                                <DataTrigger Binding="{Binding NeedsAttention}" Value="True">
-                                    <Setter TargetName="Bar" Property="Background" Value="{DynamicResource AmberBrush}"/>
-                                    <Setter TargetName="Bar" Property="Opacity" Value="1"/>
-                                    <Setter TargetName="AttentionBadge" Property="Visibility" Value="Visible"/>
-                                    <Setter TargetName="Row" Property="ToolTip" Value="{Binding RowTooltip}"/>
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding HasPending}" Value="True">
-                                    <Setter TargetName="QueuedBadge" Property="Visibility" Value="Visible"/>
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding Enabled}" Value="False">
-                                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource DisabledBgBrush}"/>
-                                    <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource DisabledLineBrush}"/>
-                                    <Setter TargetName="Bar" Property="Background" Value="{DynamicResource RedBrush}"/>
-                                    <Setter TargetName="Bar" Property="Opacity" Value="1"/>
-                                    <Setter TargetName="Bar" Property="Width" Value="4"/>
-                                    <Setter TargetName="NameText" Property="Foreground" Value="{DynamicResource RedSoftBrush}"/>
-                                    <Setter TargetName="DisabledBadge" Property="Visibility" Value="Visible"/>
-                                    <Setter TargetName="AttentionBadge" Property="Visibility" Value="Collapsed"/>
-                                </DataTrigger>
-                                <MultiDataTrigger>
-                                    <MultiDataTrigger.Conditions>
-                                        <Condition Binding="{Binding Enabled}" Value="False"/>
-                                        <Condition Binding="{Binding IsMouseOver, ElementName=Row}" Value="True"/>
-                                    </MultiDataTrigger.Conditions>
-                                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource DisabledHoverBrush}"/>
-                                </MultiDataTrigger>
-                            </DataTemplate.Triggers>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <TextBlock x:Name="TxtNoAgents" Visibility="Collapsed" Margin="2,0,0,20" Foreground="{DynamicResource Text3Brush}"/>
+                                        </DockPanel>
+                                    </Border>
+                                    <DataTemplate.Triggers>
+                                        <Trigger SourceName="Item" Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Item" Property="Background" Value="{DynamicResource SurfaceHoverBrush}"/>
+                                        </Trigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <StackPanel x:Name="NoProblems" Orientation="Horizontal" Margin="10,9" Visibility="Collapsed">
+                            <TextBlock Text="✓" FontWeight="Bold" Foreground="{DynamicResource GreenBrush}" Margin="0,0,8,0"/>
+                            <TextBlock x:Name="TxtNoProblems" Foreground="{DynamicResource Text2Brush}"/>
+                        </StackPanel>
+                        <TextBlock x:Name="TxtTurnedOff" Margin="10,2,10,8" FontSize="11.5" Foreground="{DynamicResource Text3Brush}" TextWrapping="Wrap" Visibility="Collapsed"/>
+                    </StackPanel>
+                </Border>
 
                 <!-- Recent deliveries -->
                 <DockPanel Margin="0,8,0,10">
                     <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" Content="View all activity →" Click="OnViewAllClick"/>
-                    <TextBlock Style="{StaticResource SectionTitle}" Text="Recent Deliveries"/>
+                    <TextBlock Style="{StaticResource SectionTitle}" Text="Recent activity"/>
                 </DockPanel>
                 <Border Style="{StaticResource Card}" Padding="8,6">
                     <StackPanel>

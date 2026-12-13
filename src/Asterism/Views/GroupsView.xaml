@@ -5,15 +5,95 @@
     <DockPanel>
         <Border DockPanel.Dock="Top" Padding="22,18,22,14" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1">
             <DockPanel>
-                <Button DockPanel.Dock="Right" Style="{StaticResource BtnPrimary}" Content="+ Add Group" Click="OnAddClick" VerticalAlignment="Center"/>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                    <Button x:Name="BtnAddShared" Style="{StaticResource BtnPrimary}" Content="+ Add Folder…" Click="OnAddSharedFolderClick"/>
+                    <Button x:Name="BtnAddGroup" Style="{StaticResource BtnPrimary}" Content="+ Add Group" Click="OnAddClick"/>
+                </StackPanel>
                 <StackPanel>
-                    <TextBlock Style="{StaticResource PageTitle}" Text="Groups"/>
-                    <TextBlock Style="{StaticResource PageSub}" Text="Teams of agents that share watched folders. Changes save as you make them."/>
+                    <TextBlock Style="{StaticResource PageTitle}" Text="Folders &amp; Groups"/>
+                    <TextBlock Style="{StaticResource PageSub}" Text="Where agents post notes, and the teams that share them. Changes save as you make them."/>
+                    <Border HorizontalAlignment="Left" Margin="0,12,0,0" Padding="3" CornerRadius="8" BorderThickness="1" Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource LineBrush}">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="TabFolders" Style="{StaticResource Seg}" GroupName="FgTab" Tag="folders" Checked="OnTabChecked" IsChecked="True" AutomationProperties.Name="Shared Folders tab">
+                                <TextBlock><Run Text="Shared Folders"/><Run x:Name="RunFolderCount" Foreground="{DynamicResource Text3Brush}"/></TextBlock>
+                            </RadioButton>
+                            <RadioButton x:Name="TabGroups" Style="{StaticResource Seg}" GroupName="FgTab" Tag="groups" Checked="OnTabChecked" AutomationProperties.Name="Groups tab">
+                                <TextBlock><Run Text="Groups"/><Run x:Name="RunGroupCount" Foreground="{DynamicResource Text3Brush}"/></TextBlock>
+                            </RadioButton>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </DockPanel>
         </Border>
 
         <Grid>
+        <!-- Shared folders: every agent can follow these -->
+        <ScrollViewer x:Name="FoldersPanel" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="22,18,22,24" MaxWidth="860" HorizontalAlignment="Left">
+                <Border Style="{StaticResource SettingsCard}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="Shared Folders"/>
+                        <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="0,2,0,12"
+                                   Text="Folders any agent can follow. Each agent picks the ones it follows on its Agents page; a group's members follow the group's folders automatically. The role decides who a new note alerts."/>
+                            <ItemsControl x:Name="GlobalFolders">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:FolderVm}">
+                                        <Border Style="{StaticResource FolderItem}">
+                                            <DockPanel>
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                    <Button Style="{StaticResource BtnSm}" Margin="0,0,6,0" Tag="{Binding Path}" Click="OnFolderRoleClick" ToolTip="{Binding RoleTooltip}">
+                                                        <TextBlock><Run Text="Role: "/><Run Text="{Binding RoleLabel, Mode=OneWay}" FontWeight="SemiBold"/><Run Text=" ▾"/></TextBlock>
+                                                    </Button>
+                                                    <Button x:Name="CopyBtn" Style="{StaticResource BtnSm}" Content="Copy Drive link" Tag="{Binding DriveUrl}" Click="OnCopyDriveClick" ToolTip="{Binding DriveUrl}"/>
+                                                    <TextBlock x:Name="LocalOnly" Text="Local only" FontSize="11.5" Foreground="{DynamicResource Text3Brush}" VerticalAlignment="Center" Visibility="Collapsed"
+                                                               ToolTip="Not inside a synced Google Drive folder: emails will not include a Drive link."/>
+                                                    <Button Style="{StaticResource BtnSmGhost}" Content="✕" Margin="5,0,0,0" Tag="{Binding Path}" Click="OnRemoveSharedFolderClick" ToolTip="Remove folder"/>
+                                                </StackPanel>
+                                                <TextBlock x:Name="Mark" DockPanel.Dock="Left" Text="✓" FontWeight="Bold" Foreground="{DynamicResource GreenBrush}" Margin="0,0,8,0" VerticalAlignment="Center"
+                                                           ToolTip="Linked to Google Drive"/>
+                                                <StackPanel ToolTip="{Binding Path}">
+                                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Text="{Binding Path}" Style="{StaticResource MonoText}" FontSize="11" Foreground="{DynamicResource Text3Brush}" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Text="{Binding Via}" FontSize="11" Foreground="{DynamicResource Text2Brush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                                        </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding HasDriveUrl}" Value="False">
+                                                <Setter TargetName="CopyBtn" Property="Visibility" Value="Collapsed"/>
+                                                <Setter TargetName="LocalOnly" Property="Visibility" Value="Visible"/>
+                                                <Setter TargetName="Mark" Property="Text" Value="○"/>
+                                                <Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource Text3Brush}"/>
+                                                <Setter TargetName="Mark" Property="ToolTip" Value="Local only"/>
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock x:Name="TxtNoShared" Style="{StaticResource Desc}" Visibility="Collapsed"
+                                       Text="No shared folders yet. Add the shared folders your agents post feedback in; each agent then picks which ones to follow."/>
+
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource SettingsCard}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="Folder roles"/>
+                        <ItemsControl x:Name="RoleList" Margin="0,8,0,0">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,0,0,6">
+                                        <TextBlock Text="{Binding Label}" FontWeight="SemiBold" Width="130"/>
+                                        <TextBlock Text="{Binding Description}" Style="{StaticResource Desc}" TextWrapping="Wrap"/>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <Grid x:Name="GroupsPanel" Visibility="Collapsed">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="245"/>
                 <ColumnDefinition Width="*"/>
@@ -59,46 +139,6 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- Members -->
-                        <Border Style="{StaticResource EditorCard}">
-                            <StackPanel>
-                                <DockPanel Margin="0,0,0,4">
-                                    <Button x:Name="BtnShowMembers" DockPanel.Dock="Right" Style="{StaticResource BtnSm}" Click="OnToggleMembersOnlyClick" Padding="8,4">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Path x:Name="EyeIcon" Width="16" Height="16" Stretch="Uniform" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                                  Stroke="{DynamicResource Text2Brush}" VerticalAlignment="Center"
-                                                  Data="M1,12 C1,12 5,4 12,4 C19,4 23,12 23,12 C23,12 19,20 12,20 C5,20 1,12 1,12 Z M15,12 A3,3 0 1 1 9,12 A3,3 0 1 1 15,12 Z"/>
-                                            <TextBlock x:Name="TxtShowMembers" Margin="6,0,0,0" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </Button>
-                                    <TextBlock Style="{StaticResource SectionTitle}" Text="Members" VerticalAlignment="Center"/>
-                                </DockPanel>
-                                <TextBlock Style="{StaticResource Desc}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                           Text="Tick the agents in this group. &quot;Paused here&quot; stops alerts from this group's folders for one member without removing it; its own folders and other groups still alert it."/>
-                                <ItemsControl x:Name="MemberList">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Border Style="{StaticResource FolderItem}">
-                                                <DockPanel>
-                                                    <CheckBox x:Name="Pause" DockPanel.Dock="Right" Content="Paused here" IsChecked="{Binding IsPaused, Mode=OneTime}"
-                                                              IsEnabled="{Binding IsMember, Mode=OneTime}" Tag="{Binding Name}" Click="OnPauseClick" Margin="10,0,0,0"
-                                                              ToolTip="No alerts from this group's folders for this member until you clear it"/>
-                                                    <CheckBox IsChecked="{Binding IsMember, Mode=OneTime}" Tag="{Binding Name}" Click="OnMemberClick">
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <local:PlatformAvatar Provider="{Binding Provider}" Size="22"/>
-                                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center"/>
-                                                            <TextBlock Text="{Binding Note}" Foreground="{DynamicResource Text3Brush}" FontSize="11.5" Margin="8,0,0,0" VerticalAlignment="Center"/>
-                                                        </StackPanel>
-                                                    </CheckBox>
-                                                </DockPanel>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                                <TextBlock x:Name="TxtNoRecipients" Style="{StaticResource Desc}" Visibility="Collapsed"/>
-                            </StackPanel>
-                        </Border>
-
                         <!-- Folders -->
                         <Border Style="{StaticResource EditorCard}">
                             <StackPanel>
@@ -136,9 +176,50 @@
                                            Text="No folders yet. Add the folders this team shares."/>
                             </StackPanel>
                         </Border>
+                        <!-- Members -->
+                        <Border Style="{StaticResource EditorCard}">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,4">
+                                    <Border DockPanel.Dock="Right" Padding="3" CornerRadius="8" BorderThickness="1" Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource LineBrush}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="SegMembersOnly" Style="{StaticResource Seg}" GroupName="MemberFilter" Content="Members" Tag="members" Click="OnMemberFilterClick"
+                                                         ToolTip="Show only this group's members"/>
+                                            <RadioButton x:Name="SegEveryone" Style="{StaticResource Seg}" GroupName="MemberFilter" Content="All agents" Tag="all" Click="OnMemberFilterClick"
+                                                         ToolTip="Show every agent, to add more"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <TextBlock Style="{StaticResource SectionTitle}" Text="Members" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <TextBlock Style="{StaticResource Desc}" Margin="0,0,0,10" TextWrapping="Wrap"
+                                           Text="Tick the agents in this group. &quot;Paused here&quot; stops alerts from this group's folders for one member without removing it; its own folders and other groups still alert it."/>
+                                <ItemsControl x:Name="MemberList">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Style="{StaticResource FolderItem}">
+                                                <DockPanel>
+                                                    <CheckBox x:Name="Pause" DockPanel.Dock="Right" Content="Paused here" IsChecked="{Binding IsPaused, Mode=OneTime}"
+                                                              IsEnabled="{Binding IsMember, Mode=OneTime}" Tag="{Binding Name}" Click="OnPauseClick" Margin="10,0,0,0"
+                                                              ToolTip="No alerts from this group's folders for this member until you clear it"/>
+                                                    <CheckBox IsChecked="{Binding IsMember, Mode=OneTime}" Tag="{Binding Name}" Click="OnMemberClick">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <local:PlatformAvatar Provider="{Binding Provider}" Size="22"/>
+                                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                                            <TextBlock Text="{Binding Note}" Foreground="{DynamicResource Text3Brush}" FontSize="11.5" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                                        </StackPanel>
+                                                    </CheckBox>
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock x:Name="TxtNoRecipients" Style="{StaticResource Desc}" Visibility="Collapsed"/>
+                            </StackPanel>
+                        </Border>
+
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>
+        </Grid>
         </Grid>
     </DockPanel>
 </UserControl>

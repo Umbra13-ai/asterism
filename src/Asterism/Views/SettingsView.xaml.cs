@@ -8,20 +8,54 @@ using Asterism.Core;
 
 namespace Asterism;
 
-/// <summary>General settings. Every change is saved as soon as it is made (text fields when they lose focus or on Enter).</summary>
+/// <summary>Settings, in five sections. Every change is saved as soon as it is made (text fields when they lose focus or on Enter).</summary>
 public partial class SettingsView : System.Windows.Controls.UserControl
 {
     private IHubShell _shell = null!;
     private int _shownRevision = -1;
     private bool _loading;
     private bool _inboxAutoDetected;
+    /// <summary>The section shown, kept while the app runs.</summary>
+    private static string _section = "general";
 
     public SettingsView()
     {
         InitializeComponent();
+        ApplySection(_section);
     }
 
     public void Init(IHubShell shell) => _shell = shell;
+
+    /// <summary>Shows one section: general, alerts, email, integrations or advanced.</summary>
+    public void ShowSection(string section)
+    {
+        var nav = section switch
+        {
+            "alerts" => NavAlerts,
+            "email" => NavEmail,
+            "integrations" => NavIntegrations,
+            "advanced" => NavAdvanced,
+            _ => NavGeneral
+        };
+        if (nav.IsChecked == true) ApplySection(section);
+        else nav.IsChecked = true;
+    }
+
+    private void OnSectionChecked(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.RadioButton { Tag: string tag } && SecGeneral is not null) ApplySection(tag);
+    }
+
+    private void ApplySection(string section)
+    {
+        _section = section;
+        SecGeneral.Visibility = section == "general" ? Visibility.Visible : Visibility.Collapsed;
+        SecAlerts.Visibility = section == "alerts" ? Visibility.Visible : Visibility.Collapsed;
+        SecEmail.Visibility = section == "email" ? Visibility.Visible : Visibility.Collapsed;
+        SecIntegrations.Visibility = section == "integrations" ? Visibility.Visible : Visibility.Collapsed;
+        SecAdvanced.Visibility = section == "advanced" ? Visibility.Visible : Visibility.Collapsed;
+        SettingsScroll.ScrollToTop();
+    }
 
     private ConfigStore Config => _shell.Engine.Config;
 
@@ -49,20 +83,6 @@ public partial class SettingsView : System.Windows.Controls.UserControl
                 : $"subscribers.json has a problem and cannot be changed here until it is fixed: {Config.LoadError}";
             TxtSub.SetResourceReference(TextBlock.ForegroundProperty, Config.LoadError is null ? "Text2Brush" : "RedBrush");
 
-            var folders = s.WatchFolders.Select(w =>
-            {
-                var role = FolderRoles.Resolve(Config.Data, w.Path, w.Name);
-                return new FolderVm
-                {
-                    Path = w.Path,
-                    DriveUrl = w.DriveUrl,
-                    RoleLabel = FolderRoles.Label(role),
-                    RoleTooltip = FolderRoles.Description(role) + (w.Role.Length == 0 ? " (Taken from the folder's name; click to choose.)" : "")
-                };
-            }).ToList();
-            GlobalFolders.ItemsSource = folders;
-            TxtNoFolders.Visibility = folders.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-
             TxtInbox.Text = s.AgentMailInbox;
             TxtAutoDetected.Visibility = _inboxAutoDetected ? Visibility.Visible : Visibility.Collapsed;
             TxtKeyFile.Text = s.AgentMailKeyFile;
@@ -89,7 +109,7 @@ public partial class SettingsView : System.Windows.Controls.UserControl
             SegAll.IsChecked = s.PopupMode == "all";
 
             SwApi.IsChecked = s.ApiEnabled;
-            TxtApiTitle.Text = $"Local HTTP API (127.0.0.1:{s.ApiPort})";
+            TxtApiTitle.Text = $"Let programs on this PC connect (127.0.0.1:{s.ApiPort})";
             TxtPort.Text = s.ApiPort.ToString(CultureInfo.InvariantCulture);
             BtnCopyApi.IsEnabled = s.ApiEnabled;
             SwConnector.IsChecked = s.ConnectorEnabled;
@@ -114,6 +134,14 @@ public partial class SettingsView : System.Windows.Controls.UserControl
             SwStartup.IsChecked = startup == true;
             SwStartup.IsEnabled = startup is not null;
             TxtStartupDesc.Text = startup is null ? "The Windows startup list could not be read." : "Runs quietly in the tray when you sign in.";
+
+            SwWakeLimits.IsChecked = s.WakeGuardsEnabled;
+            TxtWakeLimitsState.Text = s.WakeGuardsEnabled
+                ? "On. Alerts over a limit wait, and long agent-to-agent reply chains are held for you. The sidebar has the same switch."
+                : "Off: every alert goes out, with no limits and no loop holds. Turn it back on when the busy brainstorm is over.";
+            TxtWakeLimitsState.SetResourceReference(TextBlock.ForegroundProperty, s.WakeGuardsEnabled ? "Text2Brush" : "AmberBrush");
+            TxtDataDir.Text = _shell.Engine.DataDir;
+            TxtDataDir.ToolTip = _shell.Engine.DataDir;
 
             TxtApproval.Text = s.ApprovalNote;
             TxtOwnerName.Text = s.OwnerName;
@@ -283,6 +311,20 @@ public partial class SettingsView : System.Windows.Controls.UserControl
         Load();
     }
 
+    private void OnWakeLimitsClick(object sender, RoutedEventArgs e)
+    {
+        _shell.SetWakeLimits(SwWakeLimits.IsChecked == true);
+        Load();
+    }
+
+    private void OnOpenDataClick(object sender, RoutedEventArgs e)
+    {
+        var dir = _shell.Engine.DataDir;
+        if (Directory.Exists(dir)) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
+    }
+
+    private void OnOpenLogClick(object sender, RoutedEventArgs e) => _shell.OpenLog();
+
     private void OnCopyApiClick(object sender, RoutedEventArgs e) =>
         _shell.CopyToClipboard($"http://127.0.0.1:{Config.Data.Settings.ApiPort}/api/docs", "Copied local API URL");
 
@@ -372,76 +414,6 @@ public partial class SettingsView : System.Windows.Controls.UserControl
     private static int ParseLimit(string text) =>
         text.Length == 0 ? 0
         : int.TryParse(text.Replace(",", "").Replace(" ", ""), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : -1;
-
-    // ----- Folders ----------------------------------------------------------------------------
-
-    private void OnAddFolderClick(object sender, RoutedEventArgs e)
-    {
-        var picked = InputDialogs.BrowseFolder("Choose a folder to add to the global watched list");
-        if (string.IsNullOrEmpty(picked)) return;
-        var s = Config.Data.Settings;
-        var norm = ConfigStore.NormalizeFolderPath(picked, s.FeedbackRoot);
-        if (s.WatchFolders.Any(w => w.Path.Equals(norm, StringComparison.OrdinalIgnoreCase)))
-        {
-            _shell.ShowToast("That folder is already in the list.");
-            return;
-        }
-        Save(x => x.WatchFolders.Add(new WatchFolderConfig
-        {
-            Name = Path.GetFileName(norm) is { Length: > 0 } n ? n : norm,
-            Path = norm,
-            DriveUrl = GoogleDriveResolver.ResolveFolderUrl(norm) ?? ""
-        }), "Folder added. Choose which agents follow it on the Agents page.");
-    }
-
-    /// <summary>Opens the role menu for one global folder: each role with what it is for.</summary>
-    private void OnFolderRoleClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement { Tag: string path } button) return;
-        var cfg = Config.Data;
-        var current = FolderRoles.Resolve(cfg, path);
-        var menu = new System.Windows.Controls.ContextMenu { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-        foreach (var role in FolderRoles.All)
-        {
-            var item = new System.Windows.Controls.MenuItem
-            {
-                Header = FolderRoles.Label(role) + (role == current ? "  ✓" : ""),
-                ToolTip = FolderRoles.Description(role)
-            };
-            item.Click += (_, _) => Save(x =>
-            {
-                var wf = x.WatchFolders.FirstOrDefault(w => w.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
-                if (wf is not null) wf.Role = role;
-            }, $"Role set to {FolderRoles.Label(role)}");
-            menu.Items.Add(item);
-        }
-        menu.IsOpen = true;
-    }
-
-    private void OnRemoveFolderClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement { Tag: string path }) return;
-        var followers = Config.Data.Recipients.Where(r => r.Folders.Any(f => f.Equals(path, StringComparison.OrdinalIgnoreCase))).Select(r => r.Name).ToList();
-        var question = $"Remove '{path}' from the global watched folders?"
-            + (followers.Count > 0 ? $"\n\n{string.Join(", ", followers)} will stop getting alerts from it." : "");
-        if (System.Windows.MessageBox.Show(_shell.Window, question, "Remove Folder", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-        if (_shell.UpdateConfig(c =>
-        {
-            c.Settings.WatchFolders.RemoveAll(w => w.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
-            foreach (var r in c.Recipients) r.Folders.RemoveAll(f => f.Equals(path, StringComparison.OrdinalIgnoreCase));
-        }))
-        {
-            _shell.Engine.LogLine("INFO", $"Global watched folder removed: {path}");
-            _shell.ShowToast("Folder removed");
-            _shell.RefreshNow();
-        }
-        Load();
-    }
-
-    private void OnCopyDriveClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement { Tag: string url } && url.Length > 0) _shell.CopyToClipboard(url, "Copied Google Drive link");
-    }
 
     // ----- AgentMail key ------------------------------------------------------------------------
 

@@ -34,8 +34,8 @@ public partial class GroupsView : System.Windows.Controls.UserControl
     /// <summary>Show only the group's members instead of every recipient. Kept while the app runs, for every group.</summary>
     private static bool _membersOnly;
 
-    private const string EyeOpen = "M1,12 C1,12 5,4 12,4 C19,4 23,12 23,12 C23,12 19,20 12,20 C5,20 1,12 1,12 Z M15,12 A3,3 0 1 1 9,12 A3,3 0 1 1 15,12 Z";
-    private const string EyeClosed = EyeOpen + " M3,3 L21,21";
+    /// <summary>The tab shown (folders or groups), kept while the app runs.</summary>
+    private static string _tab = "folders";
 
     public GroupsView() => InitializeComponent();
 
@@ -49,6 +49,8 @@ public partial class GroupsView : System.Windows.Controls.UserControl
     {
         if (_shell is null || Config.Revision == _shownRevision) return;
         _shownRevision = Config.Revision;
+        ApplyTab();
+        FillShared();
         var groups = Config.Data.Groups;
         if (Selected is null) _selectedId = groups.FirstOrDefault()?.Id;
 
@@ -62,9 +64,67 @@ public partial class GroupsView : System.Windows.Controls.UserControl
         Fill();
     }
 
+    /// <summary>Shows the Shared Folders tab or the Groups tab.</summary>
+    public void ShowTab(string tab)
+    {
+        _tab = tab == "groups" ? "groups" : "folders";
+        _shownRevision = -1;
+        Refresh();
+    }
+
+    private void OnTabChecked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.RadioButton { Tag: string tag } || FoldersPanel is null) return;
+        _tab = tag;
+        ApplyTab();
+    }
+
+    private void ApplyTab()
+    {
+        bool folders = _tab != "groups";
+        _loading = true;
+        TabFolders.IsChecked = folders;
+        TabGroups.IsChecked = !folders;
+        _loading = false;
+        FoldersPanel.Visibility = folders ? Visibility.Visible : Visibility.Collapsed;
+        GroupsPanel.Visibility = folders ? Visibility.Collapsed : Visibility.Visible;
+        BtnAddShared.Visibility = folders ? Visibility.Visible : Visibility.Collapsed;
+        BtnAddGroup.Visibility = folders ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>The Shared Folders tab: each folder with its role, Drive link and who follows it.</summary>
+    private void FillShared()
+    {
+        var cfg = Config.Data;
+        var s = cfg.Settings;
+        RunFolderCount.Text = $"  {s.WatchFolders.Count}";
+        RunGroupCount.Text = $"  {cfg.Groups.Count}";
+        var folders = s.WatchFolders.Select(w =>
+        {
+            var role = FolderRoles.Resolve(cfg, w.Path, w.Name);
+            var followers = cfg.Recipients.Where(r => r.Folders.Any(f => f.Equals(w.Path, StringComparison.OrdinalIgnoreCase))).Select(r => r.Name).ToList();
+            var groups = cfg.Groups.Where(g => g.Folders.Any(f => f.Equals(w.Path, StringComparison.OrdinalIgnoreCase))).Select(g => g.Name).ToList();
+            var who = new List<string>();
+            if (followers.Count > 0) who.Add($"Followed by {string.Join(", ", followers)}");
+            if (groups.Count > 0) who.Add($"{(followers.Count > 0 ? "and" : "Used by")} group{(groups.Count == 1 ? "" : "s")} {string.Join(", ", groups)}");
+            return new FolderVm
+            {
+                Path = w.Path,
+                DriveUrl = w.DriveUrl,
+                RoleLabel = FolderRoles.Label(role),
+                RoleTooltip = FolderRoles.Description(role) + (w.Role.Length == 0 ? " (Taken from the folder's name; click to choose.)" : ""),
+                Via = who.Count == 0 ? "No agent follows this folder yet" : string.Join(" ", who)
+            };
+        }).ToList();
+        GlobalFolders.ItemsSource = folders;
+        TxtNoShared.Visibility = folders.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        RoleList.ItemsSource = FolderRoles.All.Select(r => new { Label = FolderRoles.Label(r), Description = FolderRoles.Description(r) }).ToList();
+    }
+
     /// <summary>Selects a group by name (after it was created) and shows it.</summary>
     public void Select(string groupId)
     {
+        _tab = "groups";
         _selectedId = groupId;
         _shownRevision = -1;
         Refresh();
@@ -93,12 +153,8 @@ public partial class GroupsView : System.Windows.Controls.UserControl
 
             var all = Config.Data.Recipients;
             var recipients = _membersOnly ? all.Where(r => g.HasMember(r.Name)).ToList() : all;
-            EyeIcon.Data = System.Windows.Media.Geometry.Parse(_membersOnly ? EyeClosed : EyeOpen);
-            TxtShowMembers.Text = _membersOnly ? "Members only" : "Everyone";
-            System.Windows.Automation.AutomationProperties.SetName(BtnShowMembers, _membersOnly ? "Show every agent" : "Show members only");
-            BtnShowMembers.ToolTip = _membersOnly
-                ? "Showing only this group's members. Click to show every agent, to add more."
-                : "Showing every agent. Click to show only this group's members.";
+            SegMembersOnly.IsChecked = _membersOnly;
+            SegEveryone.IsChecked = !_membersOnly;
             MemberList.ItemsSource = recipients.Select(r => new MemberVm
             {
                 Name = r.Name,
@@ -109,7 +165,7 @@ public partial class GroupsView : System.Windows.Controls.UserControl
             }).ToList();
             TxtNoRecipients.Text = all.Count == 0
                 ? "No agents yet. Add them on the Agents page."
-                : "No members yet. Click the eye to show every agent and tick the ones to add.";
+                : "No members yet. Choose All agents and tick the ones to add.";
             TxtNoRecipients.Visibility = recipients.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
             FolderList.ItemsSource = g.Folders.Select(f => new FolderVm
@@ -138,9 +194,9 @@ public partial class GroupsView : System.Windows.Controls.UserControl
         return ok;
     }
 
-    private void OnToggleMembersOnlyClick(object sender, RoutedEventArgs e)
+    private void OnMemberFilterClick(object sender, RoutedEventArgs e)
     {
-        _membersOnly = !_membersOnly;
+        _membersOnly = (sender as FrameworkElement)?.Tag as string == "members";
         Fill();
     }
 
@@ -241,6 +297,84 @@ public partial class GroupsView : System.Windows.Controls.UserControl
     {
         if (sender is not FrameworkElement { Tag: string path }) return;
         Change(g => g.Folders.RemoveAll(f => f.Equals(path, StringComparison.OrdinalIgnoreCase)), "Removed folder from the group");
+    }
+
+    // ----- Shared folders (moved here from Settings) ---------------------------------------------
+
+    private void OnAddSharedFolderClick(object sender, RoutedEventArgs e)
+    {
+        var picked = InputDialogs.BrowseFolder("Choose a folder to share with your agents");
+        if (string.IsNullOrEmpty(picked)) return;
+        var s = Config.Data.Settings;
+        var norm = ConfigStore.NormalizeFolderPath(picked, s.FeedbackRoot);
+        if (s.WatchFolders.Any(w => w.Path.Equals(norm, StringComparison.OrdinalIgnoreCase)))
+        {
+            _shell.ShowToast("That folder is already in the list.");
+            return;
+        }
+        if (_shell.UpdateConfig(c => c.Settings.WatchFolders.Add(new WatchFolderConfig
+            {
+                Name = System.IO.Path.GetFileName(norm) is { Length: > 0 } n ? n : norm,
+                Path = norm,
+                DriveUrl = GoogleDriveResolver.ResolveFolderUrl(norm) ?? ""
+            })))
+        {
+            _shell.ShowToast("Folder added. Choose which agents follow it on the Agents page.");
+            _shell.RefreshNow();
+        }
+        _shownRevision = -1;
+        Refresh();
+    }
+
+    /// <summary>Opens the role menu for one shared folder: each role with what it is for.</summary>
+    private void OnFolderRoleClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string path } button) return;
+        var current = FolderRoles.Resolve(Config.Data, path);
+        var menu = new System.Windows.Controls.ContextMenu { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var role in FolderRoles.All)
+        {
+            var item = new System.Windows.Controls.MenuItem
+            {
+                Header = FolderRoles.Label(role) + (role == current ? "  ✓" : ""),
+                ToolTip = FolderRoles.Description(role)
+            };
+            item.Click += (_, _) =>
+            {
+                if (_shell.UpdateConfig(c =>
+                    {
+                        var wf = c.Settings.WatchFolders.FirstOrDefault(w => w.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
+                        if (wf is not null) wf.Role = role;
+                    }))
+                    _shell.ShowToast($"Role set to {FolderRoles.Label(role)}");
+                _shownRevision = -1;
+                Refresh();
+            };
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
+    }
+
+    private void OnRemoveSharedFolderClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string path }) return;
+        var followers = Config.Data.Recipients.Where(r => r.Folders.Any(f => f.Equals(path, StringComparison.OrdinalIgnoreCase))).Select(r => r.Name).ToList();
+        var question = $"Remove '{path}' from the shared folders?"
+            + (followers.Count > 0 ? $"\n\n{string.Join(", ", followers)} will stop getting alerts from it." : "")
+            + "\n\nThe folder and its notes are not deleted.";
+        if (System.Windows.MessageBox.Show(_shell.Window, question, "Remove Folder", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (_shell.UpdateConfig(c =>
+        {
+            c.Settings.WatchFolders.RemoveAll(w => w.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
+            foreach (var r in c.Recipients) r.Folders.RemoveAll(f => f.Equals(path, StringComparison.OrdinalIgnoreCase));
+        }))
+        {
+            _shell.Engine.LogLine("INFO", $"Shared folder removed: {path}");
+            _shell.ShowToast("Folder removed");
+            _shell.RefreshNow();
+        }
+        _shownRevision = -1;
+        Refresh();
     }
 
     private void OnCopyDriveClick(object sender, RoutedEventArgs e)

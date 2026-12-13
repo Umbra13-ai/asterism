@@ -92,6 +92,9 @@
                                                         <ItemsControl.ItemTemplate>
                                                             <DataTemplate DataType="{x:Type local:ActivityRecipientVm}">
                                                                 <DockPanel Margin="0,4,0,0">
+                                                                    <Button x:Name="Resend" DockPanel.Dock="Right" Style="{StaticResource BtnSm}" Content="Resend" Margin="10,0,0,0" VerticalAlignment="Top"
+                                                                            Click="OnResendClick" ToolTip="Send this alert to this agent again now, past quiet hours and batching"
+                                                                            AutomationProperties.Name="{Binding Name, StringFormat=Resend to {0}}"/>
                                                                     <TextBlock Text="{Binding Name}" Width="90" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Top"/>
                                                                     <Border Style="{StaticResource StatusPill}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,0,10,0">
                                                                         <TextBlock Text="{Binding Outcome}"/>
@@ -99,6 +102,11 @@
                                                                     <TextBlock Text="{Binding Detail}" FontSize="11.5" FontFamily="{StaticResource MonoFont}" Foreground="{DynamicResource Text2Brush}"
                                                                                TextWrapping="Wrap" VerticalAlignment="Center"/>
                                                                 </DockPanel>
+                                                                <DataTemplate.Triggers>
+                                                                    <DataTrigger Binding="{Binding CanResend}" Value="False">
+                                                                        <Setter TargetName="Resend" Property="Visibility" Value="Collapsed"/>
+                                                                    </DataTrigger>
+                                                                </DataTemplate.Triggers>
                                                             </DataTemplate>
                                                         </ItemsControl.ItemTemplate>
                                                     </ItemsControl>

@@ -97,6 +97,17 @@ public partial class ActivityView : System.Windows.Controls.UserControl
 
     private void OnOpenLogClick(object sender, RoutedEventArgs e) => _shell.OpenLog();
 
+    private async void OnResendClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not ActivityRecipientVm vm || vm.AlertId.Length == 0) return;
+        if (sender is System.Windows.Controls.Button b) b.IsEnabled = false;
+        _shell.ShowToast($"Resending to {vm.Name}…");
+        var engine = _shell.Engine;
+        var (ok, detail) = await Task.Run(() => engine.ResendAlert(vm.AlertId, vm.Name));
+        _shell.ShowToast(ok ? $"Resent to {vm.Name}. {detail}" : $"Not resent to {vm.Name}: {detail}");
+        _shell.RefreshNow();
+    }
+
     private void OnClearLogClick(object sender, RoutedEventArgs e)
     {
         var answer = System.Windows.MessageBox.Show(_shell.Window,
