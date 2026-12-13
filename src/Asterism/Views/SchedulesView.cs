@@ -18,11 +18,14 @@ public sealed class SchedulesView : UserControl
     private string _search = "";
     private string _signature = "";
     private readonly StackPanel _list = new();
-    private readonly Canvas _timeline = new() { Height = 58, ClipToBounds = true };
+    private readonly Canvas _timeline = new() { Height = 40, ClipToBounds = true };
     private readonly TextBlock _timelineSub = Kit.Text("", 11.5, "Text3Brush");
     private readonly TextBlock _nowText = Kit.Text("", 11.5, "Text3Brush");
     private readonly WrapPanel _chips = new();
-    private List<(double Time, string Label, bool Group)> _timelineRuns = [];
+    /// <summary>One timeline row: a platform (or all group wakes) with a wake in the next 24 hours, and its runs (schedule, time).</summary>
+    private sealed record TimelineRow(string Name, bool Group, string Provider, List<(ScheduleConfig Schedule, double Time)> Runs);
+    private List<TimelineRow> _timelineRows = [];
+    private int _timelineWakes;
 
     public void Init(IHubShell shell)
     {
@@ -83,12 +86,18 @@ public sealed class SchedulesView : UserControl
         }
 
         // Timeline
-        _timelineRuns = all.Where(s => s.State == "active")
-            .SelectMany(s => ScheduleClock.NextRuns(s.Timing, now, 48).Where(t => t <= now + 86400)
-                .Select(t => (t, $"{Kit.When(t)} · {s.Name} → {(s.TargetIsGroup ? "group " : "")}{ScheduleTargets.Name(cfg, s)}", s.TargetIsGroup)))
+        // Enough runs to cover 24 hours at the shortest allowed spacing (at least one a minute).
+        var maxRuns = 24 * 60 / Math.Max(1, cfg.Settings.ScheduleMinMinutes) + 2;
+        _timelineRows = all.Where(s => s.State == "active")
+            .SelectMany(s => ScheduleClock.NextRuns(s.Timing, now, maxRuns).Where(t => t <= now + 86400).Select(t => (Schedule: s, Time: t)))
+            .GroupBy(r => r.Schedule.TargetIsGroup ? "" : Platforms.ForDisplay(ScheduleTargets.Agent(cfg, r.Schedule)?.Provider).Name)
+            .Select(g => new TimelineRow(g.Key.Length == 0 ? "Groups" : g.Key, g.Key.Length == 0, g.Key,
+                g.OrderBy(r => r.Time).ToList()))
+            .OrderBy(r => r.Runs[0].Time)
             .ToList();
+        _timelineWakes = _timelineRows.Sum(r => r.Runs.Count);
         var targets = all.Where(s => s.State == "active").Select(s => (s.TargetIsGroup, s.Target)).Distinct().ToList();
-        _timelineSub.Text = $"· {_timelineRuns.Count} upcoming wake{(_timelineRuns.Count == 1 ? "" : "s")}" +
+        _timelineSub.Text = $"· {_timelineWakes} upcoming wake{(_timelineWakes == 1 ? "" : "s")}" +
                             (targets.Count > 0 ? " (" + Plural(targets.Count(t => t.TargetIsGroup), "group") + ", " + Plural(targets.Count(t => !t.TargetIsGroup), "agent") + ")" : "");
         _nowText.Text = "Now: " + TimeHelper.FromUnixSecondsEastern(now).ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture) + " Eastern";
         DrawTimeline();
@@ -241,45 +250,116 @@ public sealed class SchedulesView : UserControl
         Act(_shell.Engine.DeleteSchedule(ScheduleCaller.Window, s.Id), reject ? "Rejected." : "Deleted.");
     }
 
-    /// <summary>A strip from now to 24 hours ahead, with a tick every 3 hours and a mark for each run.</summary>
+    private const double RowHeight = 20, LabelWidth = 124, AxisHeight = 16;
+
+    /// <summary>
+    /// The next 24 hours, one compact row per platform with a wake coming up, in the platform's colour, and one row
+    /// for group wakes (green). A single wake is a tick; wakes 30 minutes or less apart join into a bar. Hover for details,
+    /// click to edit the schedule.
+    /// </summary>
     private void DrawTimeline()
     {
         _timeline.Children.Clear();
+        _timeline.Height = Math.Max(1, _timelineRows.Count) * RowHeight + AxisHeight;
         double w = _timeline.ActualWidth;
-        if (w < 50) return;
+        if (w < LabelWidth + 50) return;
+        double plot = w - LabelWidth - 4;
         var now = TimeHelper.UnixNow();
         var start = TimeHelper.FromUnixSecondsEastern(now);
-        var axis = new Rectangle { Width = w, Height = 1 }.Brush(Shape.FillProperty, "LineBrush");
-        Canvas.SetTop(axis, 30);
-        _timeline.Children.Add(axis);
+        double X(double t) => LabelWidth + Math.Clamp((t - now) / 86400, 0, 1) * plot;
+        double rowsBottom = Math.Max(1, _timelineRows.Count) * RowHeight;
+
+        // Hour grid: faint lines through every row, labels once at the bottom.
         var firstTick = start.Date.AddHours(Math.Ceiling(start.TimeOfDay.TotalHours / 3) * 3);
         for (var t = firstTick; t < start.AddHours(24); t = t.AddHours(3))
         {
-            double x = (TimeHelper.EasternToUnix(t) - now) / 86400 * w;
-            var tick = new Rectangle { Width = 1, Height = 8 }.Brush(Shape.FillProperty, "LineStrongBrush");
-            Canvas.SetLeft(tick, x);
-            Canvas.SetTop(tick, 26);
-            _timeline.Children.Add(tick);
+            double x = X(TimeHelper.EasternToUnix(t));
+            var line = new Rectangle { Width = 1, Height = rowsBottom }.Brush(Shape.FillProperty, "LineBrush");
+            Canvas.SetLeft(line, x);
+            _timeline.Children.Add(line);
             var label = Kit.Text(t.ToString("h tt", System.Globalization.CultureInfo.InvariantCulture), 10, "Text3Brush");
-            Canvas.SetLeft(label, Math.Min(Math.Max(0, x - 12), w - 34));
-            Canvas.SetTop(label, 38);
+            Canvas.SetLeft(label, Math.Min(Math.Max(LabelWidth, x - 12), w - 34));
+            Canvas.SetTop(label, rowsBottom + 1);
             _timeline.Children.Add(label);
         }
-        foreach (var (run, label, group) in _timelineRuns)
-        {
-            double x = (run - now) / 86400 * w;
-            var dot = new Ellipse { Width = 9, Height = 9, ToolTip = label }.Brush(Shape.FillProperty, group ? "GreenBrush" : "AccentBrush");
-            Canvas.SetLeft(dot, x - 4.5);
-            Canvas.SetTop(dot, 26);
-            _timeline.Children.Add(dot);
-        }
-        if (_timelineRuns.Count == 0)
+
+        if (_timelineRows.Count == 0)
         {
             var none = Kit.Text("No wakes in the next 24 hours.", 11.5, "Text3Brush");
-            Canvas.SetLeft(none, 0);
-            Canvas.SetTop(none, 6);
+            Canvas.SetTop(none, 2);
             _timeline.Children.Add(none);
+            return;
+        }
+
+        for (int i = 0; i < _timelineRows.Count; i++)
+        {
+            var row = _timelineRows[i];
+            double top = i * RowHeight;
+            Brush color = row.Group
+                ? (Brush)(TryFindResource("GreenBrush") ?? Brushes.SeaGreen)
+                : Platforms.DotBrush(Platforms.ForDisplay(row.Provider));
+
+            // Row label: a small platform icon (or group mark) and the name.
+            FrameworkElement mark = row.Group
+                ? Kit.Text("👥", 10.5, "GreenBrush")
+                : new PlatformAvatar { Provider = row.Provider, Size = 16 };
+            var name = Kit.Text(row.Name, 11.5, "Text2Brush");
+            name.TextTrimming = TextTrimming.CharacterEllipsis;
+            name.MaxWidth = LabelWidth - 28;
+            name.ToolTip = string.Join(", ", row.Runs.Select(r => (r.Schedule.TargetIsGroup ? "group " : "") + r.Schedule.Target).Distinct(StringComparer.OrdinalIgnoreCase));
+            var labelRow = Kit.Row(mark, name.Margin(6, 0, 0, 0));
+            Canvas.SetLeft(labelRow, 0);
+            Canvas.SetTop(labelRow, top + 2);
+            _timeline.Children.Add(labelRow);
+
+            // Lane.
+            var lane = new Rectangle { Width = plot, Height = 1 }.Brush(Shape.FillProperty, "LineBrush");
+            Canvas.SetLeft(lane, LabelWidth);
+            Canvas.SetTop(lane, top + RowHeight / 2);
+            _timeline.Children.Add(lane);
+
+            // Each schedule's runs: ticks, or bars where they come 30 minutes or less apart.
+            foreach (var bySchedule in row.Runs.GroupBy(r => r.Schedule.Id))
+            {
+                var s = bySchedule.First().Schedule;
+                var times = bySchedule.Select(r => r.Time).ToList();
+                int j = 0;
+                while (j < times.Count)
+                {
+                    int k = j;
+                    while (k + 1 < times.Count && times[k + 1] - times[k] <= 30 * 60) k++;
+                    double x1 = X(times[j]), x2 = X(times[k]);
+                    string tip;
+                    FrameworkElement mk;
+                    if (k > j)
+                    {
+                        var every = Math.Round((times[k] - times[j]) / (k - j) / 60);
+                        tip = $"{Who(s)} · {s.Name}\nEvery {every} min, {Clock(times[j])}–{Clock(times[k])} ({k - j + 1} wakes)";
+                        mk = new Border { Width = Math.Max(4, x2 - x1 + 3), Height = 8, CornerRadius = new CornerRadius(4), Background = color };
+                        Canvas.SetLeft(mk, x1 - 1.5);
+                        Canvas.SetTop(mk, top + RowHeight / 2 - 4);
+                    }
+                    else
+                    {
+                        tip = $"{Who(s)} · {s.Name}\n{Kit.When(times[j])}";
+                        mk = new Border { Width = 3, Height = 12, CornerRadius = new CornerRadius(1.5), Background = color };
+                        Canvas.SetLeft(mk, x1 - 1.5);
+                        Canvas.SetTop(mk, top + RowHeight / 2 - 6);
+                    }
+                    mk.ToolTip = tip + "\nClick to edit.";
+                    mk.Cursor = System.Windows.Input.Cursors.Hand;
+                    mk.MouseLeftButtonUp += (_, e) => { _shell.EditSchedule(s); e.Handled = true; };
+                    _timeline.Children.Add(mk);
+                    j = k + 1;
+                }
+            }
         }
     }
+
+    private static string Who(ScheduleConfig s) => s.TargetIsGroup ? $"Group {s.Target}" : s.Target;
+
+    private static string Clock(double unix) =>
+        TimeHelper.FromUnixSecondsEastern(unix).ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
+
     private static string Plural(int n, string word) => n == 1 ? $"1 {word}" : $"{n} {word}s";
 }

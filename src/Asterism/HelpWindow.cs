@@ -262,7 +262,7 @@ public sealed class HelpWindow : Window
             "Write the prompt. The preview shows who will be woken (paused members are skipped), the exact text that will be sent, and the next three runs.",
             "Choose what happens if the PC was asleep (**Skip missed runs** or **Run once when back**) and, if you like, when it ends. Click **Save & Activate**.");
         Bullets(
-            "**Schedules** lists every scheduled wake with a timeline of the next 24 hours, the exact text each sends, and **Run now**, **Pause**, **Edit**, **Duplicate** and **Delete**.",
+            "**Schedules** lists every scheduled wake with a timeline of the next 24 hours (a row per platform in its colour, plus a row for group wakes; hover a mark for details, click it to edit), the exact text each sends, and **Run now**, **Pause**, **Edit**, **Duplicate** and **Delete**.",
             "A scheduled wake follows the agent's quiet hours and the wake limits; **Run now** skips both. Every run appears in **Activity** under **Scheduled**.",
             "Agents with a key can make their own. At first, the ones agents with limited access make or change wait for your OK, on **Schedules** and in **Needs you**, with **Approve**, **Edit** and **Reject**, and the ones agents with full control make start at once. Change either in **Settings → Safety & Schedules**, or per agent with **Needs OK** on **Permissions**.");
     }
