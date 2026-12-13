@@ -144,4 +144,37 @@ public class TimelineAndAgentTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void DenseTimeline_KeepsEveryScheduledTime()
+    {
+        var start = TimeHelper.EasternToUnix(new DateTime(2026, 12, 14, 6, 0, 0));
+        var schedules = Enumerable.Range(0, 5).Select(i => Every($"Task {i}", "Ada", 1)).ToList();
+        foreach (var schedule in schedules)
+        {
+            schedule.State = "active";
+            schedule.NextRun = start + 60;
+        }
+        var row = Assert.Single(ScheduleTimeline.Rows(Team(), schedules, start, start + 86400, _ => "Other"));
+        Assert.Equal(5 * 1439, row.Runs.Count);
+        foreach (var schedule in schedules)
+            Assert.Equal(Enumerable.Range(1, 1439).Select(i => start + i * 60),
+                row.Runs.Where(r => r.Schedule.Id == schedule.Id).Select(r => r.Time));
+    }
+
+    [Theory]
+    [InlineData(3, 13)] // clocks go forward on the 14th
+    [InlineData(11, 6)] // clocks go back on the 7th
+    public void RunsWorkedOutTogether_AgreeWithRunsWorkedOutOneAtATime_AcrossClockChanges(int month, int day)
+    {
+        var timing = new ScheduleTiming { Kind = "daily", Times = ["01:59", "02:30", "03:01", "23:55"] };
+        double from = TimeHelper.EasternToUnix(new DateTime(2027, month, day, 12, 0, 0));
+        var runs = ScheduleClock.NextRuns(timing, from, 16, 15);
+        Assert.Equal(16, runs.Count);
+        foreach (double run in runs)
+        {
+            Assert.Equal(ScheduleClock.NextAfter(timing, from, 15), run);
+            from = run;
+        }
+    }
 }

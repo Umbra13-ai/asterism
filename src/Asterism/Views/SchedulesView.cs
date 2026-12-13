@@ -89,15 +89,15 @@ public sealed class SchedulesView : UserControl
         // Timeline: worked out again only when what it shows changes, not on each key typed in the search box.
         if (timelineSig != _timelineSignature)
         {
-            _timelineSignature = timelineSig;
             _timelineRows = ScheduleTimeline.Rows(cfg, all, now, now + 86400, p => Platforms.ForDisplay(p).Name);
+            _timelineWakes = _timelineRows.Sum(r => r.Runs.Count);
+            var targets = all.Where(s => s.State == "active").Select(s => (s.TargetIsGroup, s.Target)).Distinct().ToList();
+            _timelineSub.Text = $"· {_timelineWakes} upcoming wake{(_timelineWakes == 1 ? "" : "s")}" +
+                                (targets.Count > 0 ? " (" + Plural(targets.Count(t => t.TargetIsGroup), "group") + ", " + Plural(targets.Count(t => !t.TargetIsGroup), "agent") + ")" : "");
+            _nowText.Text = "Now: " + TimeHelper.FromUnixSecondsEastern(now).ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture) + " Eastern";
+            DrawTimeline();
+            _timelineSignature = timelineSig;
         }
-        _timelineWakes = _timelineRows.Sum(r => r.Runs.Count);
-        var targets = all.Where(s => s.State == "active").Select(s => (s.TargetIsGroup, s.Target)).Distinct().ToList();
-        _timelineSub.Text = $"· {_timelineWakes} upcoming wake{(_timelineWakes == 1 ? "" : "s")}" +
-                            (targets.Count > 0 ? " (" + Plural(targets.Count(t => t.TargetIsGroup), "group") + ", " + Plural(targets.Count(t => !t.TargetIsGroup), "agent") + ")" : "");
-        _nowText.Text = "Now: " + TimeHelper.FromUnixSecondsEastern(now).ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture) + " Eastern";
-        DrawTimeline();
 
         // Cards, grouped by who they wake
         _list.Children.Clear();
