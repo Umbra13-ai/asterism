@@ -126,18 +126,28 @@ public static class ScheduleClock
 {
     public static readonly string[] Kinds = ["once", "every", "daily", "weekdays"];
 
-    /// <summary>The first run strictly after <paramref name="after"/>, or null when there is none (a past one-time run).</summary>
-    public static double? NextAfter(ScheduleTiming t, double after)
+    /// <summary>
+    /// The first run strictly after <paramref name="after"/>, or null when there is none (a past one-time run).
+    /// Runs are kept at least <paramref name="minGapMinutes"/> apart in real time: when clocks go forward, two times
+    /// that are far enough apart on the clock can be closer in fact (01:59 and 03:01 are 2 minutes apart that night),
+    /// and the later one then runs that minimum after the earlier one instead.
+    /// </summary>
+    public static double? NextAfter(ScheduleTiming t, double after, int minGapMinutes = 0)
     {
         if (t.Kind == "once") return t.At > after ? t.At : null;
-        var startDay = TimeHelper.FromUnixSecondsEastern(after).Date;
-        for (int d = 0; d < 9; d++)
+        double gap = Math.Max(0, minGapMinutes) * 60.0;
+        // From the day before, so the run before the first one of the day is known.
+        var startDay = TimeHelper.FromUnixSecondsEastern(after).Date.AddDays(-1);
+        double? previous = null;
+        for (int d = 0; d < 10; d++)
         {
             var day = startDay.AddDays(d);
-            foreach (var clock in TimesOn(t, day))
+            foreach (var unix in TimesOn(t, day).Select(clock => TimeHelper.EasternToUnix(day + clock)).Distinct().Order())
             {
-                var unix = TimeHelper.EasternToUnix(day + clock);
-                if (unix > after) return unix;
+                if (previous is { } p && unix <= p) continue; // a time that doesn't exist, moved onto one that does
+                var run = previous is { } q ? Math.Max(unix, q + gap) : unix;
+                if (run > after) return run;
+                previous = run;
             }
         }
         return null;
@@ -147,18 +157,18 @@ public static class ScheduleClock
     /// The schedule's next run strictly after <paramref name="after"/> that it may still make: none once its run limit
     /// is reached, and none after its end time. The one rule for when a schedule runs next.
     /// </summary>
-    public static double? NextEligible(ScheduleConfig s, double after)
+    public static double? NextEligible(ScheduleConfig s, double after, int minGapMinutes)
     {
         if (s.MaxRuns > 0 && s.RunCount >= s.MaxRuns) return null;
-        var next = NextAfter(s.Timing, after);
+        var next = NextAfter(s.Timing, after, minGapMinutes);
         return next is { } n && (s.EndAt <= 0 || n <= s.EndAt) ? n : null;
     }
 
     /// <summary>Up to <paramref name="count"/> of the schedule's next runs, within its run limit and end time.</summary>
-    public static List<double> UpcomingRuns(ScheduleConfig s, double after, int count)
+    public static List<double> UpcomingRuns(ScheduleConfig s, double after, int count, int minGapMinutes)
     {
         int left = s.MaxRuns > 0 ? Math.Max(0, s.MaxRuns - s.RunCount) : int.MaxValue;
-        return NextRuns(s.Timing, after, Math.Min(count, left)).Where(t => s.EndAt <= 0 || t <= s.EndAt).ToList();
+        return NextRuns(s.Timing, after, Math.Min(count, left), minGapMinutes).Where(t => s.EndAt <= 0 || t <= s.EndAt).ToList();
     }
 
     /// <summary>
@@ -179,11 +189,11 @@ public static class ScheduleClock
     }
 
     /// <summary>The next <paramref name="count"/> runs after <paramref name="after"/>, for previews.</summary>
-    public static List<double> NextRuns(ScheduleTiming t, double after, int count)
+    public static List<double> NextRuns(ScheduleTiming t, double after, int count, int minGapMinutes = 0)
     {
         var list = new List<double>();
         var from = after;
-        while (list.Count < count && NextAfter(t, from) is { } next)
+        while (list.Count < count && NextAfter(t, from, minGapMinutes) is { } next)
         {
             list.Add(next);
             from = next;
@@ -392,6 +402,16 @@ public sealed class ScheduleStore
     /// What is wrong with a schedule, or null. The one place the schedule rules live: the window, the local API and the
     /// MCP connector all save through it. <paramref name="others"/> are the other schedules, for the per-target limit.
     /// </summary>
+    /// <summary>The shortest real time between two runs of one schedule, from the settings.</summary>
+    public static int MinGapMinutes(HubConfig cfg) => Math.Max(1, cfg.Settings.ScheduleMinMinutes);
+
+    /// <summary>
+    /// How many schedules in <paramref name="all"/> that haven't ended wake the same agent or group as
+    /// <paramref name="s"/> (itself included when it is in the list): the count the per-target limit is about.
+    /// </summary>
+    public static int CountFor(HubConfig cfg, IEnumerable<ScheduleConfig> all, ScheduleConfig s) =>
+        all.Count(o => o.State != "ended" && ScheduleTargets.Same(cfg, o, s));
+
     public static string? Problem(ScheduleConfig s, IEnumerable<ScheduleConfig> others, HubConfig cfg, double now)
     {
         if (string.IsNullOrWhiteSpace(s.Target) && string.IsNullOrWhiteSpace(s.TargetId)) return "Choose an agent or group to wake.";
@@ -443,8 +463,7 @@ public sealed class ScheduleStore
         if (s.MaxRuns < 0) return "Ends after N runs must be 0 (never) or more.";
         if (st.ScheduleMaxPerTarget > 0 && s.State != "ended")
         {
-            int count = others.Count(o => o.State != "ended" && o.TargetIsGroup == s.TargetIsGroup
-                && o.Target.Equals(s.Target, StringComparison.OrdinalIgnoreCase)) + 1;
+            int count = CountFor(cfg, others, s) + 1;
             if (count > st.ScheduleMaxPerTarget)
                 return $"{s.Target} already has {count - 1} schedules; the limit is {st.ScheduleMaxPerTarget} (Settings, Safety & Schedules).";
         }
@@ -531,7 +550,13 @@ public sealed class ScheduleRequest
         if (Target is not null) s.Target = Target.Trim();
         if (TargetIsGroup is { } g) s.TargetIsGroup = g;
         if (TargetId is not null) s.TargetId = TargetId.Trim();
-        if (Timing is not null) s.Timing = Timing;
+        if (Timing is not null)
+        {
+            // Fields a newer version added to the timing are kept: this version can't know what they mean, so it
+            // never drops them (the window always sends the whole timing it shows).
+            if (Timing.Unknown is null && s.Timing.Unknown is { Count: > 0 } kept) Timing.Unknown = new(kept);
+            s.Timing = Timing;
+        }
         if (Prompt is not null) s.Prompt = ScheduleText.CleanPrompt(Prompt);
         if (IfMissed is not null) s.IfMissed = IfMissed.Trim().ToLowerInvariant() == "once" ? "once" : "skip";
         if (MaxRuns is { } m) s.MaxRuns = m;
@@ -552,6 +577,22 @@ public static class ScheduleTargets
 
     public static GroupConfig? Group(HubConfig cfg, ScheduleConfig s) => !s.TargetIsGroup ? null :
         s.TargetId.Length > 0 ? cfg.Groups.FirstOrDefault(g => g.Id == s.TargetId) : GroupRouting.Find(cfg, s.Target);
+
+    /// <summary>
+    /// Whether two schedules wake the same agent or group: compared by the one each finds (so a rename doesn't split
+    /// them, and a removed one's schedules don't count for a new one with its name); by name only when neither is found.
+    /// </summary>
+    public static bool Same(HubConfig cfg, ScheduleConfig a, ScheduleConfig b)
+    {
+        if (a.TargetIsGroup != b.TargetIsGroup) return false;
+        var idA = Id(cfg, a);
+        var idB = Id(cfg, b);
+        if (idA is not null || idB is not null) return idA == idB;
+        return a.TargetId.Length == 0 && b.TargetId.Length == 0 && a.Target.Equals(b.Target, StringComparison.OrdinalIgnoreCase)
+               || a.TargetId.Length > 0 && a.TargetId == b.TargetId;
+    }
+
+    private static string? Id(HubConfig cfg, ScheduleConfig s) => s.TargetIsGroup ? Group(cfg, s)?.Id : Agent(cfg, s)?.Id;
 
     /// <summary>The target's current name (it may have been renamed since the schedule was saved).</summary>
     public static string Name(HubConfig cfg, ScheduleConfig s) =>

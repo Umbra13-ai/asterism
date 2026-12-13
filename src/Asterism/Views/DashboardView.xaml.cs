@@ -308,7 +308,7 @@ public partial class DashboardView : System.Windows.Controls.UserControl
         }
 
         var upcoming = all.Where(s => s.State == "active" && s.NextRun > 0)
-            .SelectMany(s => ScheduleClock.UpcomingRuns(s, now, 3).Where(t => t <= now + 86400).Select(t => (Time: t, S: s)))
+            .SelectMany(s => ScheduleClock.UpcomingRuns(s, now, 3, ScheduleStore.MinGapMinutes(cfg)).Where(t => t <= now + 86400).Select(t => (Time: t, S: s)))
             .OrderBy(x => x.Time).Take(5).ToList();
         var body = new StackPanel();
         foreach (var (t, s) in upcoming)

@@ -218,11 +218,11 @@ public sealed class ScheduleSafetyTests : IDisposable
         var s = SaveOk(ScheduleCaller.Window, """{"name":"Hourly","target":"Ada","when":{"kind":"every","every_minutes":60},"prompt":"p","max_runs":3}""");
         _engine.Schedules.Change(s.Id, (c, _) => { c.RunCount = 1; return null; });
         var limited = _engine.Schedules.Get(s.Id)!;
-        Assert.Equal(2, ScheduleClock.UpcomingRuns(limited, _clock.Now, 10).Count);
+        Assert.Equal(2, ScheduleClock.UpcomingRuns(limited, _clock.Now, 10, 15).Count);
 
         var end = TimeHelper.EasternToUnix(new DateTime(2026, 12, 14, 9, 30, 0));
         var timed = SaveOk(ScheduleCaller.Window, $$"""{"name":"Until","target":"Bram","when":{"kind":"every","every_minutes":60},"prompt":"p","end_at":{{end}}}""");
-        Assert.Equal(3, ScheduleClock.UpcomingRuns(timed, _clock.Now, 10).Count); // 07:00, 08:00, 09:00
+        Assert.Equal(3, ScheduleClock.UpcomingRuns(timed, _clock.Now, 10, 15).Count); // 07:00, 08:00, 09:00
 
         var rows = ScheduleTimeline.Rows(_engine.Config.Data, _engine.Schedules.All(), _clock.Now, _clock.Now + 86400, p => p ?? "");
         Assert.Equal(5, rows.Sum(r => r.Runs.Count));
@@ -357,5 +357,153 @@ public sealed class ScheduleSafetyTests : IDisposable
         Assert.Equal("g", saved["groups"]![0]!["future_group"]!.ToString());
         Assert.Equal(8, saved["groups"]![0]!["alert_rules"]!["future_rule"]!.GetValue<int>());
         Assert.False(agent["enabled"]!.GetValue<bool>());
+    }
+
+    // ----- Second review: end time, group limit, clocks going forward, editor preview, editor timing ---------
+
+    [Theory]
+    [InlineData(-30, true)]  // claimed before the end time: sent
+    [InlineData(0, true)]    // exactly at the end time: sent
+    [InlineData(30, false)]  // after the end time, even only 2 minutes after it was due: not sent
+    public void Claim_HonoursTheEndTime_HoweverLateTheRunIs(int claimSecondsAfterEnd, bool sent)
+    {
+        var due = TimeHelper.EasternToUnix(new DateTime(2026, 12, 14, 8, 0, 0));
+        var end = due + 90;
+        var s = SaveOk(ScheduleCaller.Window,
+            $$"""{"name":"Short","target":"Ada","when":{"kind":"every","every_minutes":60},"prompt":"p","end_at":{{end}}}""");
+        Assert.True(_engine.Schedules.Change(s.Id, (c, _) => { c.NextRun = due; return null; }).Ok);
+        var claim = _engine.ClaimScheduledRun(_engine.Schedules.Get(s.Id)!, end + claimSecondsAfterEnd);
+        Assert.NotNull(claim.Run);
+        Assert.Equal(sent, claim.NotSent is null);
+        Assert.Equal(sent ? 1 : 0, _engine.Schedules.Get(s.Id)!.RunCount);
+    }
+
+    [Fact]
+    public void Run_DelayedBehindAnotherDelivery_UsesTheTimeItIsClaimed()
+    {
+        var due = TimeHelper.EasternToUnix(new DateTime(2026, 12, 14, 8, 0, 0));
+        var end = due + 60;
+        var s = SaveOk(ScheduleCaller.Window,
+            $$"""{"name":"Late","target":"Ada","when":{"kind":"every","every_minutes":60},"prompt":"p","end_at":{{end}}}""");
+        Assert.True(_engine.Schedules.Change(s.Id, (c, _) => { c.NextRun = due; return null; }).Ok);
+        // The poll starts before the end time, but the clock has passed it when this schedule's turn comes.
+        int reads = 0;
+        _clock.OnRead = () => { if (++reads > 1) _clock.Now = end + 30; };
+        _clock.Now = due + 5;
+        _engine.PollOnce();
+        _clock.OnRead = null;
+        Assert.Equal(0, SentCount("Late"));
+    }
+
+    [Fact]
+    public void GroupScheduleLimit_StillCounts_AfterTheGroupIsRenamed()
+    {
+        Assert.True(_engine.Config.Update(c =>
+        {
+            c.Settings.ScheduleMaxPerTarget = 1;
+            c.Groups.Add(new GroupConfig { Id = "g1", Name = "Team", Members = ["Ada", "Bram"], Folders = [_folder] });
+        }).Ok);
+        SaveOk(ScheduleCaller.Window, """{"name":"One","target":"Team","target_is_group":true,"when":{"kind":"daily","times":["08:00"]},"prompt":"p"}""");
+        Assert.True(_engine.Config.Update(c => c.Groups[0].Name = "Crew").Ok);
+
+        var (ok, error, _) = _engine.SaveSchedule(ScheduleCaller.Window, null,
+            Req("""{"name":"Two","target":"Crew","target_is_group":true,"when":{"kind":"daily","times":["09:00"]},"prompt":"p"}"""));
+        Assert.False(ok);
+        Assert.Contains("the limit is 1", error);
+        var all = _engine.Schedules.All();
+        Assert.Equal(1, ScheduleStore.CountFor(_engine.Config.Data, all, all[0]));
+    }
+
+    [Fact]
+    public void GroupScheduleLimit_DoesNotCountAScheduleForARemovedGroupWithTheSameName()
+    {
+        Assert.True(_engine.Config.Update(c =>
+        {
+            c.Settings.ScheduleMaxPerTarget = 1;
+            c.Groups.Add(new GroupConfig { Id = "g1", Name = "Team", Members = ["Ada"], Folders = [_folder] });
+        }).Ok);
+        SaveOk(ScheduleCaller.Window, """{"name":"Old","target":"Team","target_is_group":true,"when":{"kind":"daily","times":["08:00"]},"prompt":"p"}""");
+        Assert.True(_engine.Config.Update(c =>
+        {
+            c.Groups.Clear();
+            c.Groups.Add(new GroupConfig { Id = "g2", Name = "Team", Members = ["Bram"], Folders = [_folder] });
+        }).Ok);
+        var made = SaveOk(ScheduleCaller.Window, """{"name":"New","target":"Team","target_is_group":true,"when":{"kind":"daily","times":["09:00"]},"prompt":"p"}""");
+        Assert.Equal("g2", made.TargetId);
+    }
+
+    [Fact]
+    public void ClocksGoingForward_KeepWakesTheMinimumApart()
+    {
+        // 14 March 2027: clocks go from 2:00 to 3:00 AM. 01:59 and 03:01 look 62 minutes apart but are really 2.
+        var t = new ScheduleTiming { Kind = "daily", Times = ["01:59", "03:01"] };
+        var from = TimeHelper.EasternToUnix(new DateTime(2027, 3, 14, 0, 0, 0));
+        var runs = ScheduleClock.NextRuns(t, from, 3, minGapMinutes: 15);
+        Assert.Equal(15 * 60, runs[1] - runs[0]); // moved to 15 minutes after 01:59, not 2 minutes
+        Assert.True(runs[2] - runs[1] >= 15 * 60);
+        Assert.Equal(new DateTime(2027, 3, 14, 3, 14, 0), TimeHelper.FromUnixSecondsEastern(runs[1]));
+        // Every other day the times are as written.
+        var normal = ScheduleClock.NextRuns(t, TimeHelper.EasternToUnix(new DateTime(2027, 3, 16, 0, 0, 0)), 2, minGapMinutes: 15)
+            .Select(TimeHelper.FromUnixSecondsEastern).ToList();
+        Assert.Equal([new DateTime(2027, 3, 16, 1, 59, 0), new DateTime(2027, 3, 16, 3, 1, 0)], normal);
+    }
+
+    [Fact]
+    public void ClocksGoingForward_ATimeThatDoesNotExist_RunsOnce_AnHourLater()
+    {
+        var t = new ScheduleTiming { Kind = "daily", Times = ["02:30"] };
+        var runs = ScheduleClock.NextRuns(t, TimeHelper.EasternToUnix(new DateTime(2027, 3, 13, 12, 0, 0)), 3, minGapMinutes: 15)
+            .Select(TimeHelper.FromUnixSecondsEastern).ToList();
+        Assert.Equal([new DateTime(2027, 3, 14, 3, 30, 0), new DateTime(2027, 3, 15, 2, 30, 0), new DateTime(2027, 3, 16, 2, 30, 0)], runs);
+    }
+
+    [Fact]
+    public void ClaimedRuns_UseTheSameSpacingAsThePreview_WhenClocksGoForward()
+    {
+        Assert.True(_engine.Config.Update(c => c.Settings.ScheduleMinMinutes = 15).Ok);
+        _clock.Now = TimeHelper.EasternToUnix(new DateTime(2027, 3, 13, 12, 0, 0));
+        var s = SaveOk(ScheduleCaller.Window, """{"name":"Night","target":"Ada","when":{"kind":"daily","times":["01:59","03:01"]},"prompt":"p"}""");
+        var preview = ScheduleClock.UpcomingRuns(s, _clock.Now, 2, minGapMinutes: 15);
+        _clock.Now = s.NextRun + 1;
+        _engine.PollOnce();
+        Assert.Equal(preview[1], _engine.Schedules.Get(s.Id)!.NextRun);
+        Assert.True(preview[1] - preview[0] >= 15 * 60);
+    }
+
+    [Fact]
+    public void Preview_OfAnEdit_NamesTheMakerAndTheEditor_AsTheSavedTextWill()
+    {
+        var bram = new ScheduleCaller("Bram", true, "api");
+        Assert.True(_engine.Config.Update(c => c.Settings.ScheduleFullControlNeedOk = false).Ok);
+        var made = SaveOk(bram, """{"name":"Bram's","target":"Bram","when":{"kind":"daily","times":["08:00"]},"prompt":"Check in."}""");
+        var req = Req("""{"prompt":"Check in twice."}""");
+
+        var preview = _engine.PreviewSchedule(ScheduleCaller.Window, made.Id, req);
+        var saved = SaveOk(ScheduleCaller.Window, """{"prompt":"Check in twice."}""", made.Id);
+        Assert.Equal(ScheduleText.Build(saved, "Dov"), ScheduleText.Build(preview, "Dov"));
+        Assert.Contains("set up by Bram, changed by Dov", ScheduleText.Build(preview, "Dov"));
+
+        // A copy is a new schedule: set up by whoever makes it.
+        var copy = _engine.PreviewSchedule(ScheduleCaller.Window, null, Req("""{"name":"Copy","target":"Bram","when":{"kind":"daily","times":["08:00"]},"prompt":"p"}"""));
+        Assert.Contains("set up by Dov.", ScheduleText.Build(copy, "Dov"));
+    }
+
+    [Fact]
+    public void EditorSave_KeepsTimingFieldsThisVersionDoesNotKnow()
+    {
+        var s = SaveOk(ScheduleCaller.Window, """{"name":"M","target":"Ada","when":{"kind":"daily","times":["08:00"]},"prompt":"p"}""");
+        var file = Path.Combine(_dataDir, ScheduleStore.FileName);
+        var list = JsonNode.Parse(File.ReadAllText(file))!.AsArray();
+        list[0]!["timing"]!["future_timing"] = 7;
+        File.WriteAllText(file, list.ToJsonString());
+        var engine2Store = new ScheduleStore(_dataDir);
+        Assert.Null(engine2Store.LoadError);
+
+        // What the editor sends: the whole timing, as the form shows it, and a new name.
+        var req = new ScheduleRequest { Name = "Renamed", Timing = new ScheduleTiming { Kind = "daily", Times = ["08:00"] } };
+        Assert.True(engine2Store.Change(s.Id, (c, _) => { req.ApplyTo(c); return null; }).Ok);
+        var saved = JsonNode.Parse(File.ReadAllText(file))!.AsArray()[0]!;
+        Assert.Equal("Renamed", saved["name"]!.ToString());
+        Assert.Equal(7, saved["timing"]!["future_timing"]!.GetValue<int>());
     }
 }

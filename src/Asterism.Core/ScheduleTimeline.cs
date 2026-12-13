@@ -26,7 +26,7 @@ public static class ScheduleTimeline
         return schedules.Where(s => s.State == "active")
             // From the schedule's recorded next run: a run due now that hasn't been made yet is shown, and a time
             // its timing allows but that it already moved past is not.
-            .SelectMany(s => ScheduleClock.UpcomingRuns(s, Math.Max(from, s.NextRun) - 1, maxRuns)
+            .SelectMany(s => ScheduleClock.UpcomingRuns(s, Math.Max(from, s.NextRun) - 1, maxRuns, ScheduleStore.MinGapMinutes(cfg))
                 .Where(t => t >= from && t < to && (s.Created <= 0 || t >= s.Created))
                 .Select(t => (Schedule: s, Time: t)))
             .GroupBy(r => r.Schedule.TargetIsGroup ? "" : platformName(ScheduleTargets.Agent(cfg, r.Schedule)?.Provider))

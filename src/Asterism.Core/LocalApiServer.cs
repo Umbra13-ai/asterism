@@ -663,7 +663,7 @@ public sealed class LocalApiServer : IDisposable
         node["target"] = ScheduleTargets.Name(cfg, s);
         node["exact_text"] = ScheduleText.Build(s, cfg.Settings.OwnerName);
         node["when_text"] = ScheduleClock.Describe(s.Timing);
-        node["next_runs_et"] = new JsonArray(ScheduleClock.UpcomingRuns(s, _engine.Now(), s.State == "active" ? 3 : 0)
+        node["next_runs_et"] = new JsonArray(ScheduleClock.UpcomingRuns(s, _engine.Now(), s.State == "active" ? 3 : 0, ScheduleStore.MinGapMinutes(_engine.Config.Data))
             .Select(t => (JsonNode)JsonValue.Create(TimeHelper.FormatDateTime(t))!).ToArray());
         return node;
     }

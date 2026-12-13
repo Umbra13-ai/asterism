@@ -120,9 +120,11 @@ public sealed class BackupTests : IDisposable
         WriteSchedule(source, "From the backup", 1);
         var withSchedules = Path.Combine(_root, "with.zip");
         Backup.Create(source, withSchedules, includeKeys: false, "1.1.0", Now);
-        var older = DataDir("older", ["Ada"], "{}", "k"); // made by a version without scheduled wakes
+        var older = DataDir("older", ["Ada"], "{}", "k");
         var withoutSchedules = Path.Combine(_root, "without.zip");
         Backup.Create(older, withoutSchedules, includeKeys: false, "1.0.9", Now);
+        using (var z = ZipFile.Open(withoutSchedules, ZipArchiveMode.Update))
+            z.GetEntry(ScheduleStore.FileName)?.Delete(); // as a version without scheduled wakes made it
 
         var target = DataDir("pc", ["Ada"], "{}", "k");
         WriteSchedule(target, "This PC's own", 1);
@@ -133,6 +135,27 @@ public sealed class BackupTests : IDisposable
         Backup.StageRestore(withSchedules, target);
         Backup.ApplyPendingRestore(target, "1.1.0", Now);
         Assert.Equal("From the backup", new ScheduleStore(target).All().Single().Name);
+    }
+
+    [Fact]
+    public void UndoingARestore_OnAPcThatHadNoScheduledWakes_TakesTheRestoredOnesAwayAgain()
+    {
+        var source = DataDir("old", ["Ada"], "{}", "k");
+        WriteSchedule(source, "From the backup", 1);
+        var zip = Path.Combine(_root, "b.zip");
+        Backup.Create(source, zip, includeKeys: false, "1.1.0", Now);
+
+        var target = DataDir("pc", ["Ada"], "{}", "k");
+        Assert.False(File.Exists(Path.Combine(target, ScheduleStore.FileName)));
+        Backup.StageRestore(zip, target);
+        Backup.ApplyPendingRestore(target, "1.1.0", Now);
+        Assert.Single(new ScheduleStore(target).All());
+
+        var undo = Directory.GetFiles(Path.Combine(target, Backup.BackupsFolder), "before-restore-*.zip").Single();
+        Assert.Equal(0, Backup.Inspect(undo).Schedules);
+        Backup.StageRestore(undo, target);
+        Backup.ApplyPendingRestore(target, "1.1.0", Now.AddMinutes(1));
+        Assert.Empty(new ScheduleStore(target).All());
     }
 
     [Fact]

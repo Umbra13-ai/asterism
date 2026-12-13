@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Asterism.Core;
 
 /// <summary>Who is asking for a schedule change: the owner (the window or the owner's API token) or an agent.</summary>
@@ -95,6 +97,37 @@ public sealed partial class AsterismEngine
     // ----- Changes -----------------------------------------------------------------------------------------
 
     /// <summary>
+    /// The schedule a save of <paramref name="req"/> by <paramref name="caller"/> would make, without saving it: the
+    /// existing one changed (<paramref name="id"/> given) or a new one, with the same maker and editor a save records,
+    /// so a preview of its text matches what is sent.
+    /// </summary>
+    public ScheduleConfig PreviewSchedule(ScheduleCaller caller, string? id, ScheduleRequest req)
+    {
+        var existing = id is null ? null : Schedules.Get(id);
+        var s = existing is null ? new ScheduleConfig() : Copy(existing);
+        Stamp(s, caller, existing is null, _clock());
+        req.ApplyTo(s);
+        if (s.State == "ended" && existing is not null) s.RunCount = 0;
+        return s;
+
+        static ScheduleConfig Copy(ScheduleConfig s) =>
+            JsonSerializer.Deserialize<ScheduleConfig>(JsonSerializer.Serialize(s))!;
+    }
+
+    /// <summary>Records who made a new schedule, or who changed an existing one: the one rule for both.</summary>
+    private static void Stamp(ScheduleConfig s, ScheduleCaller caller, bool isNew, double now)
+    {
+        if (isNew)
+        {
+            s.Created = now;
+            s.MadeBy = caller.Agent;
+            s.MadeVia = caller.Via;
+            s.State = "active";
+        }
+        else s.ChangedBy = caller.Agent;
+    }
+
+    /// <summary>
     /// Makes a schedule (<paramref name="id"/> null) or changes one. A change from an agent whose schedules need the
     /// owner's OK makes the schedule wait for it, with the new text shown.
     /// </summary>
@@ -106,18 +139,10 @@ public sealed partial class AsterismEngine
             return (false, "Unknown agent.", null);
         var result = Schedules.Change(id, (s, others) =>
         {
-            if (id is null)
-            {
-                s.Created = now;
-                s.MadeBy = caller.Agent;
-                s.MadeVia = caller.Via;
-                s.State = "active";
-                if (req.Target is null && req.TargetId is null && !caller.IsOwner) s.Target = caller.Agent;
-            }
-            else if (!CanChange(caller, s, cfg))
+            if (id is not null && !CanChange(caller, s, cfg))
                 return "You can change only the schedules you made for yourself.";
-            else
-                s.ChangedBy = caller.Agent;
+            Stamp(s, caller, id is null, now);
+            if (id is null && req.Target is null && req.TargetId is null && !caller.IsOwner) s.Target = caller.Agent;
             var (oldTarget, oldIsGroup) = (s.Target, s.TargetIsGroup);
             req.ApplyTo(s);
             // Found by id from now on: a rename is followed, and a new agent that takes a removed one's name doesn't
@@ -136,7 +161,7 @@ public sealed partial class AsterismEngine
             }
             if (NeedsOwnerOk(caller, cfg)) s.State = "waiting";
             if (ScheduleStore.Problem(s, others, cfg, now) is { } problem) return problem;
-            s.NextRun = ScheduleClock.NextEligible(s, now) ?? 0;
+            s.NextRun = ScheduleClock.NextEligible(s, now, MinGapMinutes) ?? 0;
             if (s.NextRun == 0) return "With its times, end time and run limit, this schedule would never run. Change one of them.";
             return null;
         });
@@ -165,7 +190,7 @@ public sealed partial class AsterismEngine
             if (s.Revision != revision) return "This schedule was changed after you looked at it. Look at the new version, then approve it.";
             s.State = "active";
             if (ScheduleStore.Problem(s, others, cfg, now) is { } problem) return problem;
-            s.NextRun = ScheduleClock.NextEligible(s, now) ?? 0;
+            s.NextRun = ScheduleClock.NextEligible(s, now, MinGapMinutes) ?? 0;
             if (s.NextRun == 0) s.State = "ended";
             return null;
         });
@@ -184,7 +209,7 @@ public sealed partial class AsterismEngine
             if (s.State is "ended" && !paused) return "This schedule has ended. Edit it to set it up again.";
             if (!paused)
             {
-                if (ScheduleClock.NextEligible(s, now) is not { } next)
+                if (ScheduleClock.NextEligible(s, now, MinGapMinutes) is not { } next)
                     return "This schedule has no runs left (its end time or run limit was reached). Edit it to set it up again.";
                 s.NextRun = next;
             }
@@ -267,7 +292,7 @@ public sealed partial class AsterismEngine
                 var set = Schedules.Change(seen.Id, (c, _) =>
                 {
                     if (c.State != "active" || c.NextRun > 0) return NotClaimed;
-                    c.NextRun = ScheduleClock.NextEligible(c, now) ?? 0;
+                    c.NextRun = ScheduleClock.NextEligible(c, now, MinGapMinutes) ?? 0;
                     if (c.NextRun == 0) c.State = "ended";
                     return null;
                 });
@@ -277,6 +302,8 @@ public sealed partial class AsterismEngine
             }
             if (seen.State != "active" || seen.NextRun > now) continue;
 
+            // The time now, not when this pass began: an earlier delivery may have taken a while.
+            now = _clock();
             var claim = ClaimScheduledRun(seen, now);
             if (claim.SaveError is not null)
                 WarnScheduleSave($"A run of '{seen.Name}' was not sent, because it could not be marked as taken ({claim.SaveError}). It is sent once the file can be saved.");
@@ -304,6 +331,9 @@ public sealed partial class AsterismEngine
 
     private const string NotClaimed = "not claimed";
 
+    /// <summary>The shortest real time between two runs of a schedule (Settings, Safety &amp; Schedules).</summary>
+    internal int MinGapMinutes => ScheduleStore.MinGapMinutes(Config.Data);
+
     /// <summary>What claiming a due run found: the schedule as claimed (null when it was not claimed), why the run is
     /// not sent (null to send it), and a save failure (null when there was none).</summary>
     internal sealed record ScheduleClaim(ScheduleConfig? Run, string? NotSent, string? SaveError);
@@ -324,13 +354,13 @@ public sealed partial class AsterismEngine
             notSent = null;
             if (c.MaxRuns > 0 && c.RunCount >= c.MaxRuns)
                 notSent = "its run limit was already reached";
-            else if (c.EndAt > 0 && (due > c.EndAt || (late && now > c.EndAt)))
+            else if (c.EndAt > 0 && (due > c.EndAt || now > c.EndAt))
                 notSent = $"was due {TimeHelper.FormatShortTime(due)}, but its end time ({TimeHelper.FormatDateTime(c.EndAt)}) has passed";
             else if (late && c.IfMissed == "skip")
                 notSent = $"missed while Asterism wasn't running (was due {TimeHelper.FormatShortTime(due)}); this schedule skips missed runs";
             else
                 c.RunCount++;
-            c.NextRun = ScheduleClock.NextEligible(c, now) ?? 0;
+            c.NextRun = ScheduleClock.NextEligible(c, now, MinGapMinutes) ?? 0;
             if (c.NextRun == 0) c.State = "ended";
             return null;
         });

@@ -12,7 +12,13 @@ namespace Asterism.Tests;
 internal sealed class FakeClock
 {
     public double Now { get; set; } = TimeHelper.UnixNow();
-    public double Read() => Now;
+    /// <summary>Runs on every read, before the time is returned: lets a test move the clock while code is running.</summary>
+    public Action? OnRead { get; set; }
+    public double Read()
+    {
+        OnRead?.Invoke();
+        return Now;
+    }
     public void Advance(double seconds) => Now += seconds;
 }
 

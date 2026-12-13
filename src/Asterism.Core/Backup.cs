@@ -79,6 +79,11 @@ public static class Backup
                 JsonSerializer.Serialize(s, manifest, JsonOpts);
             foreach (var name in SettingsFiles.Concat(HistoryFiles).Concat(includeKeys ? KeyFiles : []))
                 AddFile(zip, Path.Combine(dataDir, name), name);
+            // No scheduled wakes on this PC is written as an empty list, so restoring this backup (such as undoing a
+            // restore) takes away any schedules added since. Only a backup made before schedules existed lacks the file.
+            if (!File.Exists(Path.Combine(dataDir, ScheduleStore.FileName)))
+                using (var w = new StreamWriter(zip.CreateEntry(ScheduleStore.FileName).Open()))
+                    w.Write("[]");
             if (includeKeys && Directory.Exists(Path.Combine(dataDir, KeyFolder)))
                 foreach (var f in Directory.GetFiles(Path.Combine(dataDir, KeyFolder)))
                     AddFile(zip, f, KeyFolder + "/" + Path.GetFileName(f));

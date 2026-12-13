@@ -132,7 +132,7 @@ public sealed class SchedulesView : UserControl
 
     private UIElement TargetHeader(HubConfig cfg, bool isGroup, string name, List<ScheduleConfig> all)
     {
-        int n = all.Count(s => s.State != "ended" && s.TargetIsGroup == isGroup && s.Target.Equals(name, StringComparison.OrdinalIgnoreCase));
+        int n = all.Count(s => s.State != "ended" && s.TargetIsGroup == isGroup && ScheduleTargets.Name(cfg, s).Equals(name, StringComparison.OrdinalIgnoreCase));
         string sub;
         if (isGroup && cfg.Groups.FirstOrDefault(g => g.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } g)
         {

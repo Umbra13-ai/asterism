@@ -276,8 +276,7 @@ public sealed class ScheduleEditorWindow : Window
             _preview.Children.Add(Kit.Text(readError, 12, "AmberBrush", wrap: true));
             return;
         }
-        var candidate = new ScheduleConfig { Id = _id ?? "", Name = "", Target = "", RunCount = _draft.RunCount };
-        req.ApplyTo(candidate);
+        var candidate = _engine.PreviewSchedule(ScheduleCaller.Window, _id, req);
         var others = _engine.Schedules.All().Where(s => s.Id != _id).ToList();
         var problem = ScheduleStore.Problem(candidate, others, cfg, now);
 
@@ -292,20 +291,19 @@ public sealed class ScheduleEditorWindow : Window
         }
         else who = $"Wakes {candidate.Target}";
         _preview.Children.Add(Kit.Text(who, 12.5, "TextBrush", bold: true, wrap: true));
-        int used = others.Count(s => s.State != "ended" && s.TargetIsGroup == candidate.TargetIsGroup
-                                     && s.Target.Equals(candidate.Target, StringComparison.OrdinalIgnoreCase));
+        int used = ScheduleStore.CountFor(cfg, others, candidate);
         var how = candidate.TargetIsGroup
             ? "Each member is woken its own way, and its own quiet hours and wake limits apply. "
             : "Woken its usual way; its quiet hours and wake limits apply. ";
         _preview.Children.Add(Kit.Text(how +
                                        $"Uses {used + 1} of {cfg.Settings.ScheduleMaxPerTarget} schedules for {candidate.Target}.", 11.5, "Text3Brush", wrap: true));
 
-        var shown = candidate.Name.Length > 0 ? candidate : new ScheduleConfig { Id = candidate.Id, Name = "(name)", Target = candidate.Target, Prompt = candidate.Prompt, MadeBy = candidate.MadeBy };
+        var shown = candidate.Name.Length > 0 ? candidate : new ScheduleConfig { Id = candidate.Id, Name = "(name)", Target = candidate.Target, Prompt = candidate.Prompt, MadeBy = candidate.MadeBy, ChangedBy = candidate.ChangedBy };
         var text = ScheduleText.Build(shown, cfg.Settings.OwnerName);
         var fixedPart = text[..(text.Length - candidate.Prompt.Length)].TrimEnd();
         _preview.Children.Add(Kit.ExactText(fixedPart, candidate.Prompt.Length > 0 ? candidate.Prompt : "(your prompt)"));
 
-        var runs = ScheduleClock.UpcomingRuns(candidate, now, 3);
+        var runs = ScheduleClock.UpcomingRuns(candidate, now, 3, ScheduleStore.MinGapMinutes(cfg));
         _preview.Children.Add(Kit.Text(runs.Count == 0 ? "No upcoming runs." : "Next runs: " + string.Join("  ·  ", runs.Select(Kit.When)) + " (Eastern)",
             12, "Text2Brush", wrap: true).Margin(0, 8, 0, 0));
         if (problem is not null) _preview.Children.Add(Kit.Text(problem, 12, "AmberBrush", wrap: true).Margin(0, 6, 0, 0));
