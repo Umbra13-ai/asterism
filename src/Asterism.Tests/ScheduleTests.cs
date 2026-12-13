@@ -170,6 +170,30 @@ public sealed class ScheduleTests : IDisposable
     }
 
     [Fact]
+    public void FullControlAgent_SchedulesStartAtOnce_ByDefault_AndWaitWhenTheOwnerAsks()
+    {
+        const string body = """{"name":"Sync","target":"Bram","when":{"kind":"daily","times":["08:00"]},"prompt":"p"}""";
+        Assert.True(_engine.Config.Data.Settings.ScheduleAgentsNeedOk);
+        Assert.Equal("active", SaveOk(AgentCaller("Ada", full: true), body).State);
+
+        Assert.True(_engine.Config.Update(c => c.Settings.ScheduleFullControlNeedOk = true).Ok);
+        Assert.Equal("waiting", SaveOk(AgentCaller("Ada", full: true), body.Replace("Sync", "Sync 2")).State);
+
+        // The agent's own setting wins over the app-wide one.
+        Assert.True(_engine.Config.Update(c => c.Recipients.First(r => r.Name == "Ada").Connector.SchedulesNeedOk = false).Ok);
+        Assert.Equal("active", SaveOk(AgentCaller("Ada", full: true), body.Replace("Sync", "Sync 3")).State);
+    }
+
+    [Fact]
+    public void NeedsScheduleOk_UsesTheDefaultForTheAccessLevel()
+    {
+        var s = new HubSettings();
+        Assert.True(new ConnectorAccess { FullControl = false }.NeedsScheduleOk(s));
+        Assert.False(new ConnectorAccess { FullControl = true }.NeedsScheduleOk(s));
+        Assert.True(new ConnectorAccess { FullControl = true, SchedulesNeedOk = true }.NeedsScheduleOk(s));
+    }
+
+    [Fact]
     public void FullControlAgent_CanScheduleAGroup_WhenOkIsNotNeeded()
     {
         Assert.True(_engine.Config.Update(c => c.Settings.ScheduleAgentsNeedOk = false).Ok);

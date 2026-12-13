@@ -105,6 +105,7 @@ public partial class SettingsView : System.Windows.Controls.UserControl
             TxtSchedMin.Text = s.ScheduleMinMinutes.ToString(CultureInfo.InvariantCulture);
             TxtSchedMax.Text = s.ScheduleMaxPerTarget.ToString(CultureInfo.InvariantCulture);
             ChkSchedOk.IsChecked = s.ScheduleAgentsNeedOk;
+            ChkSchedOkFull.IsChecked = s.ScheduleFullControlNeedOk;
             TxtPoll.Text = s.PollIntervalSec.ToString(CultureInfo.InvariantCulture);
             TxtStable.Text = s.StableSeconds.ToString(CultureInfo.InvariantCulture);
             SegOff.IsChecked = s.PopupMode == "off";
@@ -159,7 +160,13 @@ public partial class SettingsView : System.Windows.Controls.UserControl
     private void OnSchedOkClick(object sender, RoutedEventArgs e)
     {
         bool on = ChkSchedOk.IsChecked == true;
-        Save(x => x.ScheduleAgentsNeedOk = on, on ? "Agents' schedules wait for your OK" : "Agents' schedules start at once");
+        Save(x => x.ScheduleAgentsNeedOk = on, on ? "Limited agents' schedules wait for your OK" : "Limited agents' schedules start at once");
+    }
+
+    private void OnSchedOkFullClick(object sender, RoutedEventArgs e)
+    {
+        bool on = ChkSchedOkFull.IsChecked == true;
+        Save(x => x.ScheduleFullControlNeedOk = on, on ? "Full-control agents' schedules wait for your OK" : "Full-control agents' schedules start at once");
     }
 
     private void Save(Action<HubSettings> change, string? toast = null)

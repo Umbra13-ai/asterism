@@ -264,7 +264,7 @@ public sealed class HelpWindow : Window
         Bullets(
             "**Schedules** lists every scheduled wake with a timeline of the next 24 hours, the exact text each sends, and **Run now**, **Pause**, **Edit**, **Duplicate** and **Delete**.",
             "A scheduled wake follows the agent's quiet hours and the wake limits; **Run now** skips both. Every run appears in **Activity** under **Scheduled**.",
-            "Agents with a key can make their own. Unless you turn it off (in **Settings → Safety & Schedules**, or per agent on **Permissions**), the ones they make or change wait for your OK, on **Schedules** and in **Needs you**, with **Approve**, **Edit** and **Reject**.");
+            "Agents with a key can make their own. At first, the ones agents with limited access make or change wait for your OK, on **Schedules** and in **Needs you**, with **Approve**, **Edit** and **Reject**, and the ones agents with full control make start at once. Change either in **Settings → Safety & Schedules**, or per agent with **Needs OK** on **Permissions**.");
     }
 
     private void TopicFiles()

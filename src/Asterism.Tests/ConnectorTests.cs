@@ -219,7 +219,7 @@ public sealed class ConnectorTests : IDisposable
     public void ScheduleGuardRails_ChangeOnlyInTheWindow_EvenWithFullControl()
     {
         GiveKey("Bram", full: true);
-        foreach (var body in new[] { new JsonObject { ["schedule_agents_need_ok"] = false }, new JsonObject { ["schedule_min_minutes"] = 1 }, new JsonObject { ["schedule_max_per_target"] = 99 } })
+        foreach (var body in new[] { new JsonObject { ["schedule_agents_need_ok"] = false }, new JsonObject { ["schedule_full_control_need_ok"] = true }, new JsonObject { ["schedule_min_minutes"] = 1 }, new JsonObject { ["schedule_max_per_target"] = 99 } })
             Assert.True(Call("Bram", "asterism_api", new JsonObject { ["method"] = "PATCH", ["path"] = "/api/settings", ["body"] = body }).Error);
         Assert.Equal(403, _api.Execute("PATCH", "/api/settings", """{"schedule_agents_need_ok":false}""", fullControl: true).Status);
         var s = _engine.Config.Data.Settings;

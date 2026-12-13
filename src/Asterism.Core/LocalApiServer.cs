@@ -844,7 +844,7 @@ public sealed class LocalApiServer : IDisposable
     private static readonly string[] OwnerOnlySettingsKeys = ["wake_limit_per_hour", "wake_limit_per_day", "team_wake_limit_per_hour", "loop_hop_limit", "wake_guards_enabled", "owner_name"];
 
     /// <summary>The guard rails on agents' scheduled wakes: changed only in the window, never through the API, even with full control.</summary>
-    private static readonly string[] WindowOnlySettingsKeys = ["schedule_min_minutes", "schedule_max_per_target", "schedule_agents_need_ok"];
+    private static readonly string[] WindowOnlySettingsKeys = ["schedule_min_minutes", "schedule_max_per_target", "schedule_agents_need_ok", "schedule_full_control_need_ok"];
 
     private static void ApplySettingsPatch(HubSettings s, JsonElement root, bool fullControl = false)
     {

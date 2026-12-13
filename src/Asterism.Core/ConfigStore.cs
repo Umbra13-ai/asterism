@@ -49,8 +49,12 @@ public sealed class HubSettings
     [JsonPropertyName("schedule_min_minutes")] public int ScheduleMinMinutes { get; set; } = 15;
     /// <summary>Scheduled wakes: how many schedules one agent or group may have (0 = no limit).</summary>
     [JsonPropertyName("schedule_max_per_target")] public int ScheduleMaxPerTarget { get; set; } = 5;
-    /// <summary>Schedules agents make or change wait for the owner's OK, unless the agent's own setting says otherwise.</summary>
+    /// <summary>Schedules agents with limited access make or change wait for the owner's OK, unless the agent's own
+    /// setting says otherwise.</summary>
     [JsonPropertyName("schedule_agents_need_ok")] public bool ScheduleAgentsNeedOk { get; set; } = true;
+    /// <summary>Schedules agents with full control make or change wait for the owner's OK, unless the agent's own
+    /// setting says otherwise. Off by default: full control can already change anything the owner can.</summary>
+    [JsonPropertyName("schedule_full_control_need_ok")] public bool ScheduleFullControlNeedOk { get; set; } = false;
     /// <summary>Once a day, ask GitHub whether a newer Asterism release is out.</summary>
     [JsonPropertyName("check_for_updates")] public bool CheckForUpdates { get; set; } = true;
     [JsonPropertyName("approval_note")] public string ApprovalNote { get; set; } = "";
@@ -111,11 +115,17 @@ public sealed class ConnectorAccess
     [JsonPropertyName("use_mcp")] public bool UseMcp { get; set; } = true;
     /// <summary>The key also works on the local HTTP API, with the same access level.</summary>
     [JsonPropertyName("use_api")] public bool UseApi { get; set; } = false;
-    /// <summary>Whether schedules this agent makes or changes wait for the owner's OK. Null: the app-wide setting.</summary>
+    /// <summary>Whether schedules this agent makes or changes wait for the owner's OK. Null: the app-wide setting for
+    /// its access level.</summary>
     [JsonPropertyName("schedules_need_ok")] public bool? SchedulesNeedOk { get; set; }
 
-    /// <summary>Whether this agent's schedules wait for the owner's OK.</summary>
-    public bool NeedsScheduleOk(HubSettings s) => SchedulesNeedOk ?? s.ScheduleAgentsNeedOk;
+    /// <summary>Whether this agent's schedules wait for the owner's OK: its own setting, or the app-wide one for its
+    /// access level.</summary>
+    public bool NeedsScheduleOk(HubSettings s) => SchedulesNeedOk ?? DefaultNeedsScheduleOk(s, FullControl);
+
+    /// <summary>The app-wide setting for an access level.</summary>
+    public static bool DefaultNeedsScheduleOk(HubSettings s, bool fullControl) =>
+        fullControl ? s.ScheduleFullControlNeedOk : s.ScheduleAgentsNeedOk;
 }
 
 public sealed class DeliveryConfig

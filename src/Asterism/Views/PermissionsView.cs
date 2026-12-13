@@ -241,6 +241,8 @@ public sealed class GiveAccessWindow : Window
     private string _doors;
     private bool _full;
     private bool _needOk;
+    private bool _okTouched;
+    private CheckBox _okBox = null!;
     private readonly bool _keepKey;
     private string? _key;
     private readonly ContentControl _body = new();
@@ -288,14 +290,23 @@ public sealed class GiveAccessWindow : Window
             Kit.Seg("Both", "doors", _doors == "both", () => _doors = "both")));
         form.Children.Add(Kit.Desc("MCP suits agents whose app connects to MCP servers (Claude Code, Codex and others). The local API suits scripts and agents that make HTTP requests."));
         form.Children.Add(Kit.Label("Access").Margin(0, 14, 0, 5));
+        // Until the owner ticks or clears it, the approval box follows the Settings default for the chosen level.
+        var settings = _shell.Engine.Config.Data.Settings;
+        _okBox = new CheckBox { Content = "Schedules this agent makes or changes wait for my OK", IsChecked = _needOk, Margin = new Thickness(0, 12, 0, 0) };
+        _okBox.Click += (_, _) => { _needOk = _okBox.IsChecked == true; _okTouched = true; };
+        void Level(bool full)
+        {
+            _full = full;
+            if (_okTouched) return;
+            _needOk = ConnectorAccess.DefaultNeedsScheduleOk(settings, full);
+            _okBox.IsChecked = _needOk;
+        }
         form.Children.Add(Kit.Row(
-            Kit.Seg("Limited", "level", !_full, () => _full = false),
-            Kit.Seg("Full control", "level", _full, () => _full = true)));
+            Kit.Seg("Limited", "level", !_full, () => Level(false)),
+            Kit.Seg("Full control", "level", _full, () => Level(true))));
         form.Children.Add(Kit.Desc("Limited: read and post notes in its folders, post to any agent or group, change its own quiet hours, batching and on/off, and make scheduled wakes for itself. " +
                                    "Full control: everything the local API can do, including other agents, groups, settings and schedules for anyone. Neither can change keys or access."));
-        var ok = new CheckBox { Content = "Schedules this agent makes or changes wait for my OK", IsChecked = _needOk, Margin = new Thickness(0, 12, 0, 0) };
-        ok.Click += (_, _) => _needOk = ok.IsChecked == true;
-        form.Children.Add(ok);
+        form.Children.Add(_okBox);
 
         var go = Kit.Btn(_keepKey ? "Save" : "Make key", () => { if (_keepKey) SaveOnly(); else MakeKey(); }, "BtnPrimary");
         go.IsDefault = true;
@@ -311,7 +322,8 @@ public sealed class GiveAccessWindow : Window
         c.FullControl = _full;
         c.UseMcp = _doors is "mcp" or "both";
         c.UseApi = _doors is "api" or "both";
-        c.SchedulesNeedOk = _needOk;
+        // Matching the Settings default for its level, it stays unset, so changing that default changes this agent too.
+        c.SchedulesNeedOk = _needOk == ConnectorAccess.DefaultNeedsScheduleOk(_shell.Engine.Config.Data.Settings, _full) ? null : _needOk;
     }
 
     private void SaveOnly()

@@ -42,7 +42,8 @@ public sealed partial class AsterismEngine
     {
         if (caller.IsOwner) return false;
         var agent = cfg.Recipients.FirstOrDefault(r => r.Name.Equals(caller.Agent, StringComparison.OrdinalIgnoreCase));
-        return agent?.Connector.NeedsScheduleOk(cfg.Settings) ?? true;
+        // The agent's own setting, or the app-wide one for the access level this request was made with.
+        return agent?.Connector.SchedulesNeedOk ?? ConnectorAccess.DefaultNeedsScheduleOk(cfg.Settings, caller.FullControl);
     }
 
     // ----- Connections ----------------------------------------------------------------------------------------

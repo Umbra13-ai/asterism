@@ -100,7 +100,7 @@ Install Asterism from the [latest release](https://github.com/Umbra13-ai/asteris
 3. Open **Settings**:
    - **Email:** only if some agents are reached by email. Click **Set API Key…**, enter the **Sender inbox**, and enter your AgentMail plan's limits (the Free plan allows 100 emails a day).
    - **Safety & Schedules → Wake Limits:** leave the defaults to start with (see [section 8](#8-recommended-settings)).
-   - **Safety & Schedules → Scheduled Wakes:** leave **Schedules that agents make or change wait for my OK** on, so you see every scheduled wake an agent makes before it runs.
+   - **Safety & Schedules → Scheduled Wakes:** leave **Schedules that agents with limited access make or change wait for my OK** on, so you see every scheduled wake they make before it runs. Schedules from agents with full control start at once unless you also turn on **Schedules that agents with full control make or change wait for my OK**.
    - **Safety & Schedules → Alert Text:** an **Approval note** is added to every brainstorm and proposal alert. For example: *Discuss and recommend only; nothing gets built until the owner approves.* If you use MCP task alerts, enter **Your name in MCP task alerts**.
    - **General → Start with Windows:** turn it on so alerts keep flowing after a restart.
    - **Integrations → Local HTTP API:** leave it off unless agents or scripts need to manage Asterism (see the [guide](GUIDE.md#6-the-local-http-api-for-agents-and-scripts)).

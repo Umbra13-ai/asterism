@@ -202,8 +202,13 @@
                                 </StackPanel>
                             </StackPanel>
                             <CheckBox x:Name="ChkSchedOk" Margin="0,12,0,0" Click="OnSchedOkClick">
-                                <TextBlock TextWrapping="Wrap" Text="Schedules that agents make or change wait for my OK (each agent can differ, on the Permissions page)"/>
+                                <TextBlock TextWrapping="Wrap" Text="Schedules that agents with limited access make or change wait for my OK"/>
                             </CheckBox>
+                            <CheckBox x:Name="ChkSchedOkFull" Margin="0,8,0,0" Click="OnSchedOkFullClick">
+                                <TextBlock TextWrapping="Wrap" Text="Schedules that agents with full control make or change wait for my OK"/>
+                            </CheckBox>
+                            <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                       Text="These are the defaults. Each agent can differ: switch its Needs OK on the Permissions page."/>
                             <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0" TextWrapping="Wrap"
                                        Text="Scheduled wakes you make start at once. A scheduled wake still follows each agent's quiet hours and the wake limits, except when you press Run now. Only you can change these, never an agent."/>
                         </StackPanel>
