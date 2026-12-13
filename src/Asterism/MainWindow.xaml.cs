@@ -313,7 +313,7 @@ public partial class MainWindow : Window, IHubShell
         {
             TxtApiAddress.Text = $"127.0.0.1:{_apiServer.Port}";
             ApiDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "GreenBrush");
-            ApiChip.ToolTip = "The local API is running. Click for Settings, Integrations. Callers need the token shown there.";
+            ApiChip.ToolTip = CopyConnectionsTip;
         }
         else if (settings.ApiEnabled)
         {
@@ -343,6 +343,8 @@ public partial class MainWindow : Window, IHubShell
             TxtMcpAddress.Text = "Connector off";
             McpDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Text3Brush");
         }
+        if (ConnectionInfoText() is not null)
+            ApiChip.ToolTip = CopyConnectionsTip;
         ApiChip.ToolTip += " The MCP line shows the connector agents use to reach Asterism.";
 
         var recipients = _engine.Config.Data.Recipients;
@@ -455,7 +457,35 @@ public partial class MainWindow : Window, IHubShell
 
     private void OnApiChipClick(object sender, MouseButtonEventArgs e)
     {
+        var text = ConnectionInfoText();
+        if (text is null) ShowSettings("integrations");
+        else CopyToClipboard(text, "Copied the connection details for agents");
+    }
+
+    private const string CopyConnectionsTip =
+        "Click to copy the connection details for agents (every connection that is running). Right-click for Settings, Integrations.";
+
+    private void OnApiChipRightClick(object sender, MouseButtonEventArgs e)
+    {
         ShowSettings("integrations");
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// Connection details an agent needs, for every connection that is running, so the agent can pick one.
+    /// Holds no keys or tokens. Null when neither connection is running.
+    /// </summary>
+    private string? ConnectionInfoText()
+    {
+        var lines = new List<string>();
+        if (_apiServer?.IsRunning == true)
+            lines.Add($"- Local HTTP API: http://127.0.0.1:{_apiServer.Port} . How to use it: http://127.0.0.1:{_apiServer.Port}/api/docs . " +
+                      $"Send the token from the {ApiToken.FileName} file in Asterism's data folder in the {ApiToken.HeaderName} header.");
+        if (Connector?.IsRunning == true)
+            lines.Add($"- MCP connector: http://127.0.0.1:{Connector.Port}/mcp (streamable HTTP). " +
+                      "Send your connector key as 'Authorization: Bearer <key>'. Each agent has its own key; ask the owner for yours.");
+        if (lines.Count == 0) return null;
+        return "Asterism connections on this PC (use whichever suits you best):" + Environment.NewLine + string.Join(Environment.NewLine, lines);
     }
 
     // ----- Shared actions ---------------------------------------------------------------------

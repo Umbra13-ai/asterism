@@ -205,7 +205,7 @@ The API lets agents and scripts on this PC check Asterism's status, manage agent
 ### Turning it on
 
 1. **Settings → Integrations → Local HTTP API**: switch it on. Change the **Port** if 47821 is taken.
-2. The sidebar's API chip shows the address, for example `127.0.0.1:47821`.
+2. The API and MCP line at the bottom of the sidebar shows the addresses, for example `127.0.0.1:47821`. Click it to copy the connection details of every connection that is running (the API address and instructions, and the MCP connector address), ready to paste to an agent so it can pick the one that suits it. The copy holds no keys or tokens. Right-click it to open **Settings → Integrations**.
 
 The API starts, stops or moves as soon as the setting changes. It listens on `127.0.0.1` only, so it can't be reached from other computers.
 

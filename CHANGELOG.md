@@ -1,5 +1,9 @@
 # What's new in Asterism
 
+## 1.0.10 (not yet released)
+
+- **Clicking the API and MCP line at the bottom of the sidebar copies the connection details again**, for both connections at once, so you can paste them to an agent and it can choose the one that suits it. The copy has no keys or tokens. Right-click the line to open Settings, Integrations. (1.0.9 had changed the click to open Settings.)
+
 ## 1.0.9 (December 13, 2026)
 
 ### Changed: a redesigned window

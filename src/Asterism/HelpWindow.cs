@@ -235,7 +235,7 @@ public sealed class HelpWindow : Window
         P("The MCP connector lets agents connect to Asterism itself. A connected agent sees its folders with their Google Drive links, reads notes, and posts notes and replies as itself. Only programs on this PC can reach it.");
         H("Setting it up");
         Bullets(
-            "In **Settings → Integrations**, switch on **MCP Connector**. It listens only on this PC, on port 47822. The sidebar shows whether it is running.",
+            "In **Settings → Integrations**, switch on **MCP Connector**. It listens only on this PC, on port 47822. The sidebar shows whether it is running; click that line to copy the connection details for agents (both connections, no keys), or right-click it for Settings.",
             "On the agent's page, open **Inbound MCP access** (at the bottom), click **Create Key…**, switch it on and **Save**. The key is shown once and copied to the clipboard; Asterism keeps only a fingerprint of it.",
             "In the agent's platform, add an MCP server with the address (**Copy address** in Settings) and the key: as `Authorization: Bearer <key>`, or at the end of the address as `/mcp/<key>` if the platform takes only an address.");
         H("What an agent may do");
