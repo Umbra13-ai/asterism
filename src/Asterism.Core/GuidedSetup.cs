@@ -171,6 +171,20 @@ public static class GuidedSetup
         return null;
     }
 
+    /// <summary>
+    /// An agent name made from a session's name, for setup to suggest: characters a folder name can't hold become
+    /// spaces, runs of spaces become one, and it is cut to 64 characters. Empty when nothing usable is left.
+    /// </summary>
+    public static string NameFromSession(string? sessionName)
+    {
+        var bad = Path.GetInvalidFileNameChars();
+        var chars = (sessionName ?? "").Select(c => Array.IndexOf(bad, c) >= 0 ? ' ' : c).ToArray();
+        var name = string.Join(' ', new string(chars).Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        if (name.Length > 64) name = name[..64];
+        name = name.Trim().TrimEnd('.').Trim();
+        return ConfigStore.IsValidRecipientName(name, out _) ? name : "";
+    }
+
     /// <summary>Agents that can't read this PC's disk: they see notes only through a cloud drive (or email).</summary>
     public static bool IsRemote(string? provider) => !AsterismEngine.ProviderSupportsSession(provider)
         || (provider ?? "").Trim().Equals("Fo", StringComparison.OrdinalIgnoreCase);

@@ -120,4 +120,23 @@ public sealed class GuidedSetupTests : IDisposable
         Assert.True(GuidedSetup.IsRemote("Other"));
         Assert.False(GuidedSetup.IsRemote("Claude Code"));
     }
+
+    [Theory]
+    [InlineData("Ada", "Ada")]
+    [InlineData("  Fix the build: step 2/3  ", "Fix the build step 2 3")]
+    [InlineData("Notes...", "Notes")]
+    [InlineData("<>|", "")]
+    [InlineData("", "")]
+    public void NameFromSession_MakesAUsableAgentName(string session, string expected)
+    {
+        Assert.Equal(expected, GuidedSetup.NameFromSession(session));
+    }
+
+    [Fact]
+    public void NameFromSession_CutsLongNamesTo64Characters()
+    {
+        var name = GuidedSetup.NameFromSession(new string('a', 100));
+        Assert.Equal(64, name.Length);
+        Assert.True(ConfigStore.IsValidRecipientName(name, out _));
+    }
 }

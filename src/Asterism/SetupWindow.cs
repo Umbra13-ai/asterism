@@ -45,6 +45,9 @@ public sealed class SetupWindow : Window
     // Agents page: the form edits a copy; saving puts it in the list (new) or back in its place (edit).
     private SetupAgent? _editing;
     private int _editingIndex = -1;
+    // The name setup filled in from a chosen session, and for which draft: picking another session replaces it,
+    // but never a name the user typed.
+    private (SetupAgent? For, string Name) _autoName;
     private string _lastProvider = "Claude Code";
 
     // Groups page: the add-group form keeps its draft while the page redraws.
@@ -73,10 +76,24 @@ public sealed class SetupWindow : Window
         _plan.OwnerName = Engine.Config.Data.Settings.OwnerName;
 
         Title = "Set up Asterism";
-        Width = 1020;
-        Height = 690;
-        MinWidth = 900;
-        MinHeight = 600;
+        // Tall enough to show a whole agent form, down to its Add agent button, without scrolling; never taller
+        // or wider than the screen's free area (the page scrolls on small screens).
+        var work = SystemParameters.WorkArea;
+        MinWidth = Math.Min(900, work.Width);
+        MinHeight = Math.Min(600, work.Height);
+        Width = Math.Max(MinWidth, Math.Min(1060, work.Width - 40));
+        Height = Math.Max(MinHeight, Math.Min(880, work.Height - 40));
+        // Centred on a small main window, the taller window could start above or below the screen: pull it back in.
+        Loaded += (_, _) =>
+        {
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            var px = System.Windows.Forms.Screen.FromHandle(hwnd).WorkingArea;
+            if (PresentationSource.FromVisual(this)?.CompositionTarget is not { } target) return;
+            var area = new Rect(target.TransformFromDevice.Transform(new Point(px.Left, px.Top)),
+                                target.TransformFromDevice.Transform(new Point(px.Right, px.Bottom)));
+            Top = Math.Max(area.Top, Math.Min(Top, area.Bottom - ActualHeight));
+            Left = Math.Max(area.Left, Math.Min(Left, area.Right - ActualWidth));
+        };
         ShowInTaskbar = true;
         ResizeMode = ResizeMode.CanResize;
         UseLayoutRounding = true;
@@ -658,7 +675,7 @@ public sealed class SetupWindow : Window
             var status = Kit.Text("Looking for sessions…", 12, "Text3Brush");
             sessions.Children.Add(status);
             form.Children.Add(sessions);
-            _ = FillSessionsAsync(a, platform, sessions);
+            _ = FillSessionsAsync(a, platform, sessions, name);
         }
         else if (McpPlatforms.For(a.Provider) is { } mcp)
         {
@@ -714,7 +731,7 @@ public sealed class SetupWindow : Window
         return form;
     }
 
-    private async Task FillSessionsAsync(SetupAgent a, PlatformInfo platform, StackPanel host)
+    private async Task FillSessionsAsync(SetupAgent a, PlatformInfo platform, StackPanel host, TextBox nameBox)
     {
         List<DiscoveredSession> found;
         try { found = await Task.Run(() => SessionDiscovery.Discover(platform.Kind, 40)); }
@@ -764,7 +781,20 @@ public sealed class SetupWindow : Window
                 head.Inlines.Add(new System.Windows.Documents.Run("  ·  " + State(s)));
                 var item = new MenuItem { Header = head, IsCheckable = false, IsChecked = s.Id == a.SessionTarget };
                 System.Windows.Automation.AutomationProperties.SetName(item, s.Name);
-                item.Click += (_, _) => { a.SessionTarget = s.Id; a.SessionNote = s.Name; ShowChoice(); };
+                item.Click += (_, _) =>
+                {
+                    a.SessionTarget = s.Id;
+                    a.SessionNote = s.Name;
+                    ShowChoice();
+                    // An empty name, or one setup filled in earlier, takes the session's name; a typed name stays.
+                    var typed = nameBox.Text.Trim();
+                    var suggested = GuidedSetup.NameFromSession(s.Name);
+                    if (suggested.Length > 0 && (typed.Length == 0 || (_autoName.For == a && typed == _autoName.Name)))
+                    {
+                        nameBox.Text = suggested;
+                        _autoName = (a, suggested);
+                    }
+                };
                 menu.Items.Add(item);
             }
             menu.IsOpen = true;
