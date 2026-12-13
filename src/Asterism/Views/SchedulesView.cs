@@ -244,7 +244,7 @@ public sealed class SchedulesView : UserControl
 
     /// <summary>
     /// The next 24 hours, one compact row per platform with a wake coming up, in the platform's colour, and one row
-    /// for group wakes (green). A single wake is a tick; wakes 30 minutes or less apart join into a bar. Hover for details,
+    /// for group wakes (green). A single wake is a tick; wakes 30 minutes or less apart are drawn as a comb (a faint bar with a tick per wake). Hover for details,
     /// click to edit the schedule.
     /// </summary>
     private void DrawTimeline()
@@ -312,7 +312,8 @@ public sealed class SchedulesView : UserControl
             foreach (var bySchedule in row.Runs.GroupBy(r => r.Schedule.Id))
             {
                 var s = bySchedule.First().Schedule;
-                foreach (var seg in ScheduleTimeline.Segments(bySchedule.Select(r => r.Time).ToList()))
+                var times = bySchedule.Select(r => r.Time).ToList();
+                foreach (var seg in ScheduleTimeline.Segments(times))
                 {
                     double x1 = X(seg.Start), x2 = X(seg.End);
                     string tip;
@@ -321,9 +322,22 @@ public sealed class SchedulesView : UserControl
                     {
                         var every = Math.Round((seg.End - seg.Start) / (seg.Count - 1) / 60);
                         tip = $"{Who(s)} · {s.Name}\nEvery {every} min, {Clock(seg.Start)}–{Clock(seg.End)} ({seg.Count} wakes)";
-                        mk = new Border { Width = Math.Max(4, x2 - x1 + 3), Height = 8, CornerRadius = new CornerRadius(4), Background = color };
-                        Canvas.SetLeft(mk, x1 - 1.5);
-                        Canvas.SetTop(mk, top + RowHeight / 2 - 4);
+                        // A comb: a faint bar along the run, with a short tick at each wake.
+                        var spine = new Border { Width = Math.Max(4, x2 - x1 + 2), Height = 4, CornerRadius = new CornerRadius(2), Background = color, Opacity = 0.35, IsHitTestVisible = false };
+                        Canvas.SetLeft(spine, x1 - 1);
+                        Canvas.SetTop(spine, top + RowHeight / 2 - 2);
+                        _timeline.Children.Add(spine);
+                        foreach (var t in times.Where(t => t >= seg.Start && t <= seg.End))
+                        {
+                            var tooth = new Border { Width = 2, Height = 10, CornerRadius = new CornerRadius(1), Background = color, IsHitTestVisible = false };
+                            Canvas.SetLeft(tooth, X(t) - 1);
+                            Canvas.SetTop(tooth, top + RowHeight / 2 - 5);
+                            _timeline.Children.Add(tooth);
+                        }
+                        // A see-through strip over the comb takes the hover and the click.
+                        mk = new Border { Width = Math.Max(6, x2 - x1 + 4), Height = 14, Background = Brushes.Transparent };
+                        Canvas.SetLeft(mk, x1 - 2);
+                        Canvas.SetTop(mk, top + RowHeight / 2 - 7);
                     }
                     else
                     {
