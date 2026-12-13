@@ -99,6 +99,22 @@ public sealed class RecipientConfig
     /// <summary>A welcome note waits until the agent can first be reached (set by Add Agent; cleared when it is sent).</summary>
     [JsonPropertyName("welcome_pending")] public bool WelcomePending { get; set; }
 
+    /// <summary>The names this agent signs with besides its own name: what the "Other names it signs with" box shows.</summary>
+    public List<string> OtherNames() => DisplayNames.Where(n => !n.Equals(Name, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    /// <summary>
+    /// Sets the other names from the box's text (comma-separated). Entries for the agent's own name, and for
+    /// <paramref name="previousName"/> after a rename, stay as they were, so old notes are still recognised.
+    /// </summary>
+    public void SetOtherNames(string text, string? previousName = null)
+    {
+        bool IsOwn(string n) => n.Equals(Name, StringComparison.OrdinalIgnoreCase)
+                                || (previousName is not null && n.Equals(previousName, StringComparison.OrdinalIgnoreCase));
+        DisplayNames = DisplayNames.Where(IsOwn)
+            .Concat(text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(n => !IsOwn(n)))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
     public bool WatchesFolder(string normalizedFolder, string? feedbackRoot) =>
         Folders.Concat(ExtraFolders).Any(f =>
             ConfigStore.NormalizeFolderPath(f, feedbackRoot).Equals(normalizedFolder, StringComparison.OrdinalIgnoreCase));

@@ -333,7 +333,7 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         try
         {
             TxtName.Text = r.Name;
-            TxtAliases.Text = string.Join(", ", r.DisplayNames.Where(n => !n.Equals(r.Name, StringComparison.OrdinalIgnoreCase)));
+            TxtAliases.Text = string.Join(", ", r.OtherNames());
 
             var preset = Platforms.Preset(r.Provider);
             var card = preset ?? Platforms.Other;
@@ -622,11 +622,7 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         if (_draft is null || _loading) return;
         var r = _draft;
         r.Name = TxtName.Text.Trim(); // checked on save; the id keeps history attached
-        // The box shows only the other names; the agent's own name (old or new) stays in the list as it was.
-        bool IsOwn(string n) => n.Equals(r.Name, StringComparison.OrdinalIgnoreCase) || (_base is not null && n.Equals(_base.Name, StringComparison.OrdinalIgnoreCase));
-        r.DisplayNames = r.DisplayNames.Where(IsOwn)
-            .Concat(TxtAliases.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(n => !IsOwn(n)))
-            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        r.SetOtherNames(TxtAliases.Text, _base?.Name);
 
         var checkedCard = _platformCards.FirstOrDefault(kv => kv.Value.IsChecked == true).Key ?? Platforms.Other.Name;
         var custom = TxtCustomProvider.Text.Trim();
@@ -930,7 +926,7 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
             _shell.Engine.SyncRecipientNames(); // carries history, queue and rate limits to the new name
         _shell.Engine.LogLine("INFO", $"Agent '{draft.Name}' saved.");
         _shell.ShowToast($"Saved {draft.Name}");
-        if (draft.WelcomePending && AsterismEngine.CanBeReached(draft) && draft.ExtraFolders.Any(f => !string.IsNullOrWhiteSpace(f)))
+        if (GuidedSetup.WelcomeIsDue(draft))
             _shell.SendWelcomeNote(id); // clears the flag once the note is written
         LoadRecipient(Config.Data.Recipients.FirstOrDefault(r => r.Id == id));
         _shownRevision = Config.Revision;

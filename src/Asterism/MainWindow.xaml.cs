@@ -819,7 +819,7 @@ public partial class MainWindow : Window, IHubShell
     {
         var rec = FindRecipient(recipientId);
         if (rec is null) return;
-        var cfg = _engine.Config.Data;
+        var cfg = _engine.Config.CloneData(); // a copy: the note is written off the UI thread while settings may change
         var agent = ConfigStore.CloneRecipient(rec);
         var connections = ConnectionInfoText();
         try

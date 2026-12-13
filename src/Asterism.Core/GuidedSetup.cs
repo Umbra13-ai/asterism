@@ -475,6 +475,10 @@ public static class GuidedSetup
         return sb.ToString();
     }
 
+    /// <summary>True when a welcome note is waiting for this agent and can go now: it can be reached and has a home folder.</summary>
+    public static bool WelcomeIsDue(RecipientConfig agent) =>
+        agent.WelcomePending && AsterismEngine.CanBeReached(agent) && agent.ExtraFolders.Any(f => !string.IsNullOrWhiteSpace(f));
+
     /// <summary>
     /// Writes <see cref="WelcomeNoteFor"/> into the agent's home folder, which also alerts it. Returns the file, or throws
     /// <see cref="InvalidOperationException"/> when the agent has no home folder.

@@ -22,8 +22,6 @@ public sealed class SchedulesView : UserControl
     private readonly TextBlock _timelineSub = Kit.Text("", 11.5, "Text3Brush");
     private readonly TextBlock _nowText = Kit.Text("", 11.5, "Text3Brush");
     private readonly WrapPanel _chips = new();
-    /// <summary>One timeline row: a platform (or all group wakes) with a wake in the next 24 hours, and its runs (schedule, time).</summary>
-    private sealed record TimelineRow(string Name, bool Group, string Provider, List<(ScheduleConfig Schedule, double Time)> Runs);
     private List<TimelineRow> _timelineRows = [];
     private int _timelineWakes;
 
@@ -86,15 +84,7 @@ public sealed class SchedulesView : UserControl
         }
 
         // Timeline
-        // Enough runs to cover 24 hours at the shortest allowed spacing (at least one a minute).
-        var maxRuns = 24 * 60 / Math.Max(1, cfg.Settings.ScheduleMinMinutes) + 2;
-        _timelineRows = all.Where(s => s.State == "active")
-            .SelectMany(s => ScheduleClock.NextRuns(s.Timing, now, maxRuns).Where(t => t <= now + 86400).Select(t => (Schedule: s, Time: t)))
-            .GroupBy(r => r.Schedule.TargetIsGroup ? "" : Platforms.ForDisplay(ScheduleTargets.Agent(cfg, r.Schedule)?.Provider).Name)
-            .Select(g => new TimelineRow(g.Key.Length == 0 ? "Groups" : g.Key, g.Key.Length == 0, g.Key,
-                g.OrderBy(r => r.Time).ToList()))
-            .OrderBy(r => r.Runs[0].Time)
-            .ToList();
+        _timelineRows = ScheduleTimeline.Rows(cfg, all, now, p => Platforms.ForDisplay(p).Name);
         _timelineWakes = _timelineRows.Sum(r => r.Runs.Count);
         var targets = all.Where(s => s.State == "active").Select(s => (s.TargetIsGroup, s.Target)).Distinct().ToList();
         _timelineSub.Text = $"· {_timelineWakes} upcoming wake{(_timelineWakes == 1 ? "" : "s")}" +
@@ -297,12 +287,12 @@ public sealed class SchedulesView : UserControl
             double top = i * RowHeight;
             Brush color = row.Group
                 ? (Brush)(TryFindResource("GreenBrush") ?? Brushes.SeaGreen)
-                : Platforms.DotBrush(Platforms.ForDisplay(row.Provider));
+                : Platforms.DotBrush(Platforms.ForDisplay(row.Name));
 
             // Row label: a small platform icon (or group mark) and the name.
             FrameworkElement mark = row.Group
                 ? Kit.Text("👥", 10.5, "GreenBrush")
-                : new PlatformAvatar { Provider = row.Provider, Size = 16 };
+                : new PlatformAvatar { Provider = row.Name, Size = 16 };
             var name = Kit.Text(row.Name, 11.5, "Text2Brush");
             name.TextTrimming = TextTrimming.CharacterEllipsis;
             name.MaxWidth = LabelWidth - 28;
@@ -322,26 +312,22 @@ public sealed class SchedulesView : UserControl
             foreach (var bySchedule in row.Runs.GroupBy(r => r.Schedule.Id))
             {
                 var s = bySchedule.First().Schedule;
-                var times = bySchedule.Select(r => r.Time).ToList();
-                int j = 0;
-                while (j < times.Count)
+                foreach (var seg in ScheduleTimeline.Segments(bySchedule.Select(r => r.Time).ToList()))
                 {
-                    int k = j;
-                    while (k + 1 < times.Count && times[k + 1] - times[k] <= 30 * 60) k++;
-                    double x1 = X(times[j]), x2 = X(times[k]);
+                    double x1 = X(seg.Start), x2 = X(seg.End);
                     string tip;
                     FrameworkElement mk;
-                    if (k > j)
+                    if (seg.Count > 1)
                     {
-                        var every = Math.Round((times[k] - times[j]) / (k - j) / 60);
-                        tip = $"{Who(s)} · {s.Name}\nEvery {every} min, {Clock(times[j])}–{Clock(times[k])} ({k - j + 1} wakes)";
+                        var every = Math.Round((seg.End - seg.Start) / (seg.Count - 1) / 60);
+                        tip = $"{Who(s)} · {s.Name}\nEvery {every} min, {Clock(seg.Start)}–{Clock(seg.End)} ({seg.Count} wakes)";
                         mk = new Border { Width = Math.Max(4, x2 - x1 + 3), Height = 8, CornerRadius = new CornerRadius(4), Background = color };
                         Canvas.SetLeft(mk, x1 - 1.5);
                         Canvas.SetTop(mk, top + RowHeight / 2 - 4);
                     }
                     else
                     {
-                        tip = $"{Who(s)} · {s.Name}\n{Kit.When(times[j])}";
+                        tip = $"{Who(s)} · {s.Name}\n{Kit.When(seg.Start)}";
                         mk = new Border { Width = 3, Height = 12, CornerRadius = new CornerRadius(1.5), Background = color };
                         Canvas.SetLeft(mk, x1 - 1.5);
                         Canvas.SetTop(mk, top + RowHeight / 2 - 6);
@@ -350,7 +336,6 @@ public sealed class SchedulesView : UserControl
                     mk.Cursor = System.Windows.Input.Cursors.Hand;
                     mk.MouseLeftButtonUp += (_, e) => { _shell.EditSchedule(s); e.Handled = true; };
                     _timeline.Children.Add(mk);
-                    j = k + 1;
                 }
             }
         }
