@@ -173,19 +173,24 @@ internal static class Kit
         return Split(left, actions.Length == 0 ? null : Row(actions)).Margin(0, 0, 0, 16);
     }
 
-    /// <summary>A box showing text word for word, as it is sent: the fixed first part highlighted.</summary>
+    /// <summary>
+    /// A box showing text word for word, as it is sent: the fixed first part highlighted on its own line, and the
+    /// rest (a schedule's prompt) below it in a code block. When sent, the two parts are joined by one space.
+    /// </summary>
     public static Border ExactText(string fixedPart, string rest)
     {
-        var t = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
-        t.SetResourceReference(TextBlock.FontFamilyProperty, "MonoFont");
-        var head = new System.Windows.Documents.Run(fixedPart) { FontWeight = FontWeights.SemiBold };
-        head.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "AccentBrush");
-        var body = new System.Windows.Documents.Run(rest);
-        body.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "TextBrush");
-        t.Inlines.Add(head);
-        t.Inlines.Add(new System.Windows.Documents.Run(" "));
-        t.Inlines.Add(body);
-        var b = new Border { Child = t, Padding = new Thickness(10, 8, 10, 8), CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(1), Margin = new Thickness(0, 8, 0, 0) };
+        var head = new TextBlock { Text = fixedPart, TextWrapping = TextWrapping.Wrap, FontSize = 12.5, FontWeight = FontWeights.SemiBold };
+        head.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
+        var body = new TextBlock { Text = rest, TextWrapping = TextWrapping.Wrap, FontSize = 12 };
+        body.SetResourceReference(TextBlock.FontFamilyProperty, "MonoFont");
+        body.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+        var code = new Border { Child = body, Padding = new Thickness(10, 7, 10, 7), CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(1), Margin = new Thickness(0, 6, 0, 0) };
+        code.SetResourceReference(Border.BackgroundProperty, "CanvasBrush");
+        code.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
+        var t = new StackPanel();
+        t.Children.Add(head);
+        t.Children.Add(code);
+        var b = new Border { Child = t, Padding = new Thickness(10, 8, 10, 10), CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(1), Margin = new Thickness(0, 8, 0, 0) };
         b.SetResourceReference(Border.BackgroundProperty, "InputBrush");
         b.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
         return b;
