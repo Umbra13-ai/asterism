@@ -15,6 +15,7 @@ public sealed class ScheduleEditorWindow : Window
     private readonly AsterismEngine _engine;
     private readonly string? _id;
     private readonly ScheduleConfig _draft;
+    private ScheduleSnapshot? _schedules;
 
     private readonly TextBox _name = new();
     private readonly TextBox _prompt = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 70, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -277,7 +278,8 @@ public sealed class ScheduleEditorWindow : Window
             return;
         }
         var candidate = _engine.PreviewSchedule(ScheduleCaller.Window, _id, req);
-        var others = _engine.Schedules.All().Where(s => s.Id != _id).ToList();
+        _schedules = _engine.Schedules.ReadSnapshot(_schedules);
+        var others = _schedules.Items.Where(s => s.Id != _id);
         var problem = ScheduleStore.Problem(candidate, others, cfg, now);
 
         // Who is woken

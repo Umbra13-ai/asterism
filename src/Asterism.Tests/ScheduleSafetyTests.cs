@@ -563,4 +563,90 @@ public sealed class ScheduleSafetyTests : IDisposable
         Assert.All(runs.Zip(runs.Skip(1)), p => Assert.Equal(60, p.Second - p.First));
         Assert.True(watch.ElapsedMilliseconds < 1500, $"took {watch.ElapsedMilliseconds} ms");
     }
+
+    [Fact]
+    public void Snapshots_RefreshOnlyWhenTheStoreChanges()
+    {
+        var store = _engine.Schedules;
+        var empty = store.ReadSnapshot();
+        Assert.Same(empty, store.ReadSnapshot(empty));
+        var request = Req("""{"name":"Check","when":{"kind":"daily","times":["08:00"]},"prompt":"p"}""");
+        var result = _engine.SaveSchedule(new ScheduleCaller("Ada", false, "api"), null, request);
+        Assert.True(result.Ok, result.Error);
+        var saved = result.Schedule!;
+        var waiting = store.ReadSnapshot(empty);
+        Assert.Empty(empty.Items);
+        Assert.Equal(saved.Id, Assert.Single(waiting.Waiting).Id);
+        request.Timing!.Times.Clear();
+        Assert.Equal("08:00", Assert.Single(store.Get(saved.Id)!.Timing.Times));
+        Assert.False(store.ChangeOne(saved.Id, s => { s.Name = "Rejected"; return "no"; }).Ok);
+        Assert.Same(waiting, store.ReadSnapshot(waiting));
+        Assert.True(_engine.ApproveSchedule(saved.Id, saved.Revision).Ok);
+        var active = store.ReadSnapshot(waiting);
+        Assert.Empty(active.Waiting);
+        Assert.Equal("waiting", waiting.Items.Single().State);
+        Assert.Equal("active", active.Items.Single().State);
+        store.RenameTarget("Ada", "Dov", false);
+        var renamed = store.ReadSnapshot(active);
+        Assert.Equal("Dov", renamed.Items.Single().Target);
+        Assert.Equal("Ada", active.Items.Single().Target);
+        Assert.True(store.Delete(saved.Id).Ok);
+        Assert.Empty(store.ReadSnapshot(renamed).Items);
+    }
+
+    [Fact]
+    public void Snapshot_FailedWriteKeepsPreviousVersion_AndReadersAreIsolated()
+    {
+        var store = _engine.Schedules;
+        var s = SaveOk(ScheduleCaller.Window, """{"name":"Check","target":"Ada","when":{"kind":"daily","times":["08:00"]},"prompt":"p"}""");
+        var before = store.ReadSnapshot();
+        var other = store.ReadSnapshot();
+        other.Items.Single().Name = "Local edit";
+        Assert.Equal("Check", before.Items.Single().Name);
+        Assert.Equal("Check", store.Get(s.Id)!.Name);
+        using (File.Open(Path.Combine(_dataDir, ScheduleStore.FileName), FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.False(store.ChangeOne(s.Id, c => { c.Name = "Blocked"; return null; }).Ok);
+        Assert.Same(before, store.ReadSnapshot(before));
+        _clock.Now = s.NextRun;
+        _engine.PollOnce();
+        var after = store.ReadSnapshot(before);
+        Assert.Single(after.Items.Single().History);
+        Assert.Empty(before.Items.Single().History);
+        Assert.NotSame(after, new ScheduleStore(_dataDir).ReadSnapshot(after));
+    }
+
+    [Fact]
+    public void SpringSkip_DoesNotSuppressTheNextEligibleWake()
+    {
+        var t = new ScheduleTiming { Kind = "daily", Times = ["02:00", "02:20", "03:10"] };
+        double At(int hour, int minute) => TimeHelper.EasternToUnix(new DateTime(2027, 3, 14, hour, minute, 0));
+        Assert.Equal([At(3, 0), At(3, 20)], ScheduleClock.NextRuns(t, At(0, 0), 2, 15));
+        Assert.Equal(At(3, 20), ScheduleClock.NextAfter(t, At(3, 11), 15));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RaisedMinimum_PausesConflictsWithoutSpendingARun_AndAllowsRecovery(bool restored)
+    {
+        var s = SaveOk(ScheduleCaller.Window, """{"name":"Regular","target":"Ada","when":{"kind":"every","every_minutes":15},"prompt":"p","max_runs":2}""");
+        if (restored)
+            Assert.True(_engine.Schedules.Change(s.Id, (c, _) => { c.NextRun = 0; return null; }).Ok);
+        Assert.True(_engine.Config.Update(c => c.Settings.ScheduleMinMinutes = 30).Ok);
+        Assert.Empty(ScheduleClock.UpcomingRuns(s, _clock.Now, 3, 30));
+        _clock.Now = s.NextRun;
+        _engine.PollOnce();
+        var paused = new ScheduleStore(_dataDir).Get(s.Id)!;
+        Assert.Equal("paused", paused.State);
+        Assert.Equal(0, paused.RunCount);
+        Assert.Equal(0, SentCount("Regular"));
+        var refusal = _engine.SetSchedulePaused(ScheduleCaller.Window, s.Id, false);
+        Assert.False(refusal.Ok);
+        Assert.Contains("30", refusal.Error);
+        Assert.True(_engine.Config.Update(c => c.Settings.ScheduleMinMinutes = 15).Ok);
+        Assert.True(_engine.SetSchedulePaused(ScheduleCaller.Window, s.Id, false).Ok);
+        _clock.Now += 900;
+        _engine.PollOnce();
+        Assert.Equal(1, SentCount("Regular"));
+    }
 }

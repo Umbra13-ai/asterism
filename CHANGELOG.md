@@ -1,6 +1,6 @@
 # What's new in Asterism
 
-## 1.1.0 (not yet released)
+## 1.1.0 (December 13, 2026)
 
 A new layout, scheduled wakes, a Permissions page, and alert rules for groups.
 
@@ -25,7 +25,7 @@ A new layout, scheduled wakes, a Permissions page, and alert rules for groups.
   - The text names whoever last changed a schedule, when that isn't who set it up: *set up by Ada, changed by Bram*.
   - No run is made after a schedule's end time or past its number of runs, even as a catch-up. A schedule that would never run isn't saved, and **Resume** is refused when none are left.
   - Each run is marked as taken before it is sent, so a schedule paused or deleted at that moment isn't sent, and a run is never sent twice, even if the schedule file can't be saved.
-  - Times must be the shortest gap apart across midnight too, and an **Every N minutes** window can run past midnight. On the night the clocks go forward, a run that would come too soon after the one before is skipped that night; every other run keeps its time.
+  - Times must be the shortest gap apart across midnight too, and an **Every N minutes** window can run past midnight. On the night the clocks go forward, a run that would come too soon after the one before is skipped that night; later runs are checked against the last retained wake. If you raise the shortest gap, schedules with times too close together pause at their next due time. Edit their times or lower the gap, then resume them.
   - A run is checked against the end time at the moment it is sent, however late it is.
   - The limit on schedules per agent or group follows the agent or group itself, so renaming a group doesn't get round it.
   - The editor's preview of the text names who set the schedule up and who changed it, exactly as the saved wake will.

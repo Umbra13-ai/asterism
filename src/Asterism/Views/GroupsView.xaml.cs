@@ -149,7 +149,7 @@ public partial class GroupsView : System.Windows.Controls.UserControl
         GroupEditTab.Visibility = _groupTab == "edit" ? Visibility.Visible : Visibility.Collapsed;
         var g = Selected;
         if (g is null || _groupTab != "summary") return;
-        var sig = $"{g.Id}|{Config.Revision}|{System.Text.Json.JsonSerializer.Serialize(_shell.Engine.Schedules.All())}|{Math.Floor(TimeHelper.UnixNow() / 60)}";
+        var sig = $"{g.Id}|{Config.Revision}|{_shell.Schedules.Revision}|{Math.Floor(TimeHelper.UnixNow() / 60)}";
         if (sig == _summarySig) return;
         _summarySig = sig;
         GroupSummaryHost.Content = Summaries.Group(_shell, g, () => GTabEdit.IsChecked = true, () => { _summarySig = ""; _shell.RefreshNow(); });

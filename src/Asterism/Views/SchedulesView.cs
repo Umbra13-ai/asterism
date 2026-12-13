@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -66,10 +65,11 @@ public sealed class SchedulesView : UserControl
         if (_shell is null) return;
         var engine = _shell.Engine;
         var cfg = engine.Config.Data;
-        var all = engine.Schedules.All();
+        var schedules = _shell.Schedules;
+        var all = schedules.Items;
         var now = TimeHelper.UnixNow();
         // The timeline depends on the schedules, the settings and the minute; the list also on the filter and search.
-        var timelineSig = JsonSerializer.Serialize(all) + "|" + _shell.Engine.Config.Revision + "|" + Math.Floor(now / 60);
+        var timelineSig = schedules.Revision + "|" + _shell.Engine.Config.Revision + "|" + Math.Floor(now / 60);
         var sig = timelineSig + "|" + _filter + "|" + _search;
         if (!force && sig == _signature) return;
         _signature = sig;
@@ -137,7 +137,7 @@ public sealed class SchedulesView : UserControl
                             || s.MadeBy.Contains(_search, StringComparison.OrdinalIgnoreCase)
                             || s.Prompt.Contains(_search, StringComparison.OrdinalIgnoreCase);
 
-    private UIElement TargetHeader(HubConfig cfg, bool isGroup, string name, List<ScheduleConfig> all)
+    private UIElement TargetHeader(HubConfig cfg, bool isGroup, string name, IReadOnlyList<ScheduleConfig> all)
     {
         int n = all.Count(s => s.State != "ended" && s.TargetIsGroup == isGroup && ScheduleTargets.Name(cfg, s).Equals(name, StringComparison.OrdinalIgnoreCase));
         string sub;

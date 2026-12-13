@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace Asterism.Core;
 
 /// <summary>Who is asking for a schedule change: the owner (the window or the owner's API token) or an agent.</summary>
@@ -104,14 +102,11 @@ public sealed partial class AsterismEngine
     public ScheduleConfig PreviewSchedule(ScheduleCaller caller, string? id, ScheduleRequest req)
     {
         var existing = id is null ? null : Schedules.Get(id);
-        var s = existing is null ? new ScheduleConfig() : Copy(existing);
+        var s = existing ?? new ScheduleConfig();
         Stamp(s, caller, existing is null, _clock());
         req.ApplyTo(s);
         if (s.State == "ended" && existing is not null) s.RunCount = 0;
         return s;
-
-        static ScheduleConfig Copy(ScheduleConfig s) =>
-            JsonSerializer.Deserialize<ScheduleConfig>(JsonSerializer.Serialize(s))!;
     }
 
     /// <summary>Records who made a new schedule, or who changed an existing one: the one rule for both.</summary>
@@ -137,7 +132,7 @@ public sealed partial class AsterismEngine
         var now = _clock();
         if (!caller.IsOwner && cfg.Recipients.All(r => !r.Name.Equals(caller.Agent, StringComparison.OrdinalIgnoreCase)))
             return (false, "Unknown agent.", null);
-        var result = Schedules.Change(id, (s, others) =>
+        var result = Schedules.ChangeChecked(id, cfg, now, s =>
         {
             if (id is not null && !CanChange(caller, s, cfg))
                 return "You can change only the schedules you made for yourself.";
@@ -160,7 +155,9 @@ public sealed partial class AsterismEngine
                 s.RunCount = 0;
             }
             if (NeedsOwnerOk(caller, cfg)) s.State = "waiting";
-            if (ScheduleStore.Problem(s, others, cfg, now) is { } problem) return problem;
+            return null;
+        }, s =>
+        {
             s.NextRun = ScheduleClock.NextEligible(s, now, MinGapMinutes) ?? 0;
             if (s.NextRun == 0) return "With its times, end time and run limit, this schedule would never run. Change one of them.";
             return null;
@@ -184,12 +181,14 @@ public sealed partial class AsterismEngine
     {
         var now = _clock();
         var cfg = Config.Data;
-        var r = Schedules.Change(id, (s, others) =>
+        var r = Schedules.ChangeChecked(id, cfg, now, s =>
         {
             if (s.State != "waiting") return "This schedule isn't waiting for an OK.";
             if (s.Revision != revision) return "This schedule was changed after you looked at it. Look at the new version, then approve it.";
             s.State = "active";
-            if (ScheduleStore.Problem(s, others, cfg, now) is { } problem) return problem;
+            return null;
+        }, s =>
+        {
             s.NextRun = ScheduleClock.NextEligible(s, now, MinGapMinutes) ?? 0;
             if (s.NextRun == 0) s.State = "ended";
             return null;
@@ -202,14 +201,16 @@ public sealed partial class AsterismEngine
     {
         var now = _clock();
         var cfg = Config.Data;
-        var r = Schedules.Change(id, (s, _) =>
+        var r = Schedules.ChangeOne(id, s =>
         {
             if (!CanChange(caller, s, cfg)) return "You can change only the schedules you made for yourself.";
             if (s.State is "waiting") return "This schedule waits for the owner's OK first.";
             if (s.State is "ended" && !paused) return "This schedule has ended. Edit it to set it up again.";
             if (!paused)
             {
-                if (ScheduleClock.NextEligible(s, now, MinGapMinutes) is not { } next)
+                int minimum = MinGapMinutes;
+                if (ScheduleClock.ConflictsWithGap(s.Timing, minimum)) return GapAdvice(minimum);
+                if (ScheduleClock.NextEligible(s, now, minimum) is not { } next)
                     return "This schedule has no runs left (its end time or run limit was reached). Edit it to set it up again.";
                 s.NextRun = next;
             }
@@ -248,7 +249,7 @@ public sealed partial class AsterismEngine
     /// reported: the run itself was already claimed, so it is not made again.</summary>
     private void RecordScheduleRun(string id, ScheduleRun run, bool pause)
     {
-        var r = Schedules.Change(id, (c, _) =>
+        var r = Schedules.ChangeOne(id, c =>
         {
             c.History.Insert(0, run);
             if (c.History.Count > ScheduleConfig.MaxHistory) c.History.RemoveRange(ScheduleConfig.MaxHistory, c.History.Count - ScheduleConfig.MaxHistory);
@@ -283,19 +284,27 @@ public sealed partial class AsterismEngine
     /// </summary>
     private void RunDueSchedules(HubConfig cfg, double now, CancellationToken cancel)
     {
-        foreach (var seen in Schedules.All())
+        _pollSchedules = Schedules.ReadSnapshot(_pollSchedules);
+        foreach (var seen in _pollSchedules.Items)
         {
             if (cancel.IsCancellationRequested) return;
             if (seen.State == "active" && seen.NextRun <= 0)
             {
                 // No next run recorded (a restored or hand-edited file): work it out from now, without a catch-up run.
-                var set = Schedules.Change(seen.Id, (c, _) =>
+                int minimum = MinGapMinutes;
+                var set = Schedules.ChangeOne(seen.Id, c =>
                 {
                     if (c.State != "active" || c.NextRun > 0) return NotClaimed;
-                    c.NextRun = ScheduleClock.NextEligible(c, now, MinGapMinutes) ?? 0;
+                    if (ScheduleClock.ConflictsWithGap(c.Timing, minimum))
+                    {
+                        c.State = "paused";
+                        return null;
+                    }
+                    c.NextRun = ScheduleClock.NextEligible(c, now, minimum) ?? 0;
                     if (c.NextRun == 0) c.State = "ended";
                     return null;
                 });
+                if (set.Saved is { State: "paused" } paused) ReportGapPause(paused.Name, GapAdvice(minimum));
                 if (!set.Ok && set.Error is not (NotClaimed or ScheduleStore.NoSuchSchedule))
                     WarnScheduleSave($"Schedule '{seen.Name}' has no next run, and the one worked out could not be saved ({set.Error}).");
                 continue;
@@ -329,6 +338,18 @@ public sealed partial class AsterismEngine
         }
     }
 
+    private static string GapAdvice(int minimum) =>
+        $"Runs must be at least {minimum} minutes apart. Edit the schedule or lower the shortest gap in Settings, then resume it.";
+
+    private void ReportGapPause(string name, string reason)
+    {
+        var message = $"Scheduled wake '{name}' paused. {reason}";
+        Log.Write("WARN", message);
+        RaiseNotification("warning", message);
+    }
+
+    private ScheduleSnapshot? _pollSchedules;
+
     private const string NotClaimed = "not claimed";
 
     /// <summary>The shortest real time between two runs of a schedule (Settings, Safety &amp; Schedules).</summary>
@@ -347,23 +368,32 @@ public sealed partial class AsterismEngine
     {
         var due = seen.NextRun;
         string? notSent = null;
-        var r = Schedules.Change(seen.Id, (c, _) =>
+        var r = Schedules.ChangeOne(seen.Id, c =>
         {
             if (c.State != "active" || due <= 0 || c.NextRun != due || due > now) return NotClaimed;
+            int minimum = MinGapMinutes;
             bool late = now - due > MissedAfterSeconds;
             notSent = null;
             if (c.MaxRuns > 0 && c.RunCount >= c.MaxRuns)
                 notSent = "its run limit was already reached";
             else if (c.EndAt > 0 && (due > c.EndAt || now > c.EndAt))
                 notSent = $"was due {TimeHelper.FormatShortTime(due)}, but its end time ({TimeHelper.FormatDateTime(c.EndAt)}) has passed";
+            else if (ScheduleClock.ConflictsWithGap(c.Timing, minimum))
+            {
+                c.State = "paused";
+                c.NextRun = 0;
+                notSent = GapAdvice(minimum);
+                return null;
+            }
             else if (late && c.IfMissed == "skip")
                 notSent = $"missed while Asterism wasn't running (was due {TimeHelper.FormatShortTime(due)}); this schedule skips missed runs";
             else
                 c.RunCount++;
-            c.NextRun = ScheduleClock.NextEligible(c, now, MinGapMinutes) ?? 0;
+            c.NextRun = ScheduleClock.NextEligible(c, now, minimum) ?? 0;
             if (c.NextRun == 0) c.State = "ended";
             return null;
         });
+        if (r.Saved is { State: "paused" } paused && notSent is not null) ReportGapPause(paused.Name, notSent);
         if (r.Ok) return new(r.Saved, notSent, null);
         return new(null, null, r.Error is NotClaimed or ScheduleStore.NoSuchSchedule ? null : r.Error);
     }

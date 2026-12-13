@@ -140,7 +140,7 @@ public static class ScheduleClock
     /// The runs strictly after <paramref name="after"/>, earliest first, worked out in one pass. Runs are kept at least
     /// <paramref name="minGapMinutes"/> apart in real time: on the night the clocks go forward, two times far enough
     /// apart on the clock can be closer in fact (01:59 and 03:01 are 2 minutes apart that night), and the later one is
-    /// skipped that night. Each run is checked against the run before it as written, so a skip never moves later runs.
+    /// skipped that night. Only retained runs constrain later times, including those before the query boundary.
     /// A time that doesn't exist that night runs an hour later, unless a run is already at that time.
     /// </summary>
     public static IEnumerable<double> RunsAfter(ScheduleTiming t, double after, int minGapMinutes = 0)
@@ -161,10 +161,9 @@ public static class ScheduleClock
             bool found = false;
             foreach (var unix in TimesOn(t, day).Select(clock => TimeHelper.EasternToUnix(day + clock)).Distinct().Order())
             {
-                if (previous is { } p && unix <= p) continue; // a time that doesn't exist, moved onto one that does
-                bool tooSoon = previous is { } q && unix - q < gap;
+                if (previous is { } p && unix - p < gap) continue;
                 previous = unix;
-                if (tooSoon || unix <= after) continue;
+                if (unix <= after) continue;
                 found = true;
                 yield return unix;
             }
@@ -188,6 +187,7 @@ public static class ScheduleClock
     /// <summary>Up to <paramref name="count"/> of the schedule's next runs, within its run limit and end time.</summary>
     public static List<double> UpcomingRuns(ScheduleConfig s, double after, int count, int minGapMinutes)
     {
+        if (count <= 0 || ConflictsWithGap(s.Timing, minGapMinutes)) return [];
         int left = s.MaxRuns > 0 ? Math.Max(0, s.MaxRuns - s.RunCount) : int.MaxValue;
         return NextRuns(s.Timing, after, Math.Min(count, left), minGapMinutes).Where(t => s.EndAt <= 0 || t <= s.EndAt).ToList();
     }
@@ -208,6 +208,10 @@ public static class ScheduleClock
         }
         return smallest;
     }
+
+    // Check the ordinary weekly pattern. A shorter interval due only to DST is handled in RunsAfter.
+    internal static bool ConflictsWithGap(ScheduleTiming timing, int minimum) =>
+        minimum > 1 && timing.Kind != "once" && SmallestGapMinutes(timing) is { } gap && gap < minimum;
 
     /// <summary>The next <paramref name="count"/> runs after <paramref name="after"/>, for previews.</summary>
     public static List<double> NextRuns(ScheduleTiming t, double after, int count, int minGapMinutes = 0) =>
@@ -259,6 +263,23 @@ public static class ScheduleClock
     };
 }
 
+/// <summary>A detached, ordered schedule list for one reader. Treat its entries as read-only.</summary>
+public sealed class ScheduleSnapshot
+{
+    internal ScheduleStore Source { get; }
+    public long Revision { get; }
+    public IReadOnlyList<ScheduleConfig> Items { get; }
+    public IReadOnlyList<ScheduleConfig> Waiting { get; }
+
+    internal ScheduleSnapshot(ScheduleStore source, long revision, List<ScheduleConfig> items)
+    {
+        Source = source;
+        Revision = revision;
+        Items = items.AsReadOnly();
+        Waiting = items.Where(s => s.State == "waiting").ToList().AsReadOnly();
+    }
+}
+
 /// <summary>
 /// Owns schedules.json. Every change goes through this store, which checks it (<see cref="Problem"/>), saves the file
 /// and only then keeps it. Thread safe.
@@ -272,6 +293,17 @@ public sealed class ScheduleStore
     private readonly object _sync = new();
     private readonly string _path;
     private List<ScheduleConfig> _items;
+    private long _revision;
+
+    /// <summary>Reuse the reader's copy until this store changes. Capture the data and revision together.</summary>
+    public ScheduleSnapshot ReadSnapshot(ScheduleSnapshot? previous = null)
+    {
+        lock (_sync)
+        {
+            if (previous?.Source == this && previous.Revision == _revision) return previous;
+            return new ScheduleSnapshot(this, _revision, All());
+        }
+    }
 
     /// <summary>Set when schedules.json could not be read; the damaged file is kept aside and the list starts empty.</summary>
     public string? LoadError { get; }
@@ -339,7 +371,20 @@ public sealed class ScheduleStore
     /// Applies a change to a copy of one schedule (or a new one when <paramref name="id"/> is null), checks it and saves.
     /// <paramref name="change"/> may throw <see cref="InvalidOperationException"/> to refuse; its message is returned.
     /// </summary>
-    public (bool Ok, string Error, ScheduleConfig? Saved) Change(string? id, Func<ScheduleConfig, List<ScheduleConfig>, string?> change)
+    public (bool Ok, string Error, ScheduleConfig? Saved) Change(string? id, Func<ScheduleConfig, List<ScheduleConfig>, string?> change) =>
+        ChangeCore(id, candidate => change(candidate, _items.Where(x => x.Id != candidate.Id).Select(Clone).ToList()));
+
+    // Only the validator sees other stored items, under the lock. Callers receive a detached candidate.
+    internal (bool Ok, string Error, ScheduleConfig? Saved) ChangeChecked(string? id, HubConfig cfg, double now,
+        Func<ScheduleConfig, string?> edit, Func<ScheduleConfig, string?> finish) =>
+        ChangeCore(id, candidate => edit(candidate)
+            ?? Problem(candidate, _items.Where(x => x.Id != candidate.Id), cfg, now)
+            ?? finish(candidate));
+
+    internal (bool Ok, string Error, ScheduleConfig? Saved) ChangeOne(string id, Func<ScheduleConfig, string?> change) =>
+        ChangeCore(id, change);
+
+    private (bool Ok, string Error, ScheduleConfig? Saved) ChangeCore(string? id, Func<ScheduleConfig, string?> change)
     {
         lock (_sync)
         {
@@ -352,19 +397,19 @@ public sealed class ScheduleStore
                 if (existing is null) return (false, NoSuchSchedule, null);
                 candidate = Clone(existing);
             }
-            var others = _items.Where(x => x.Id != candidate.Id).Select(Clone).ToList();
-            var refusal = change(candidate, others);
+            var refusal = change(candidate);
             if (refusal is not null) return (false, refusal, null);
             Normalize(candidate);
             candidate.Revision = (existing?.Revision ?? 0) + 1;
             var next = _items.Where(x => x.Id != candidate.Id).ToList();
-            next.Add(candidate);
+            next.Add(Clone(candidate)); // Requests and callbacks can retain references to the candidate.
             try { StateFiles.WriteAtomic(_path, JsonSerializer.Serialize(next, JsonOpts)); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 return (false, $"Could not save schedules.json: {ex.Message}", null);
             }
             _items = next;
+            _revision++;
             return (true, "", Clone(candidate));
         }
     }
@@ -381,6 +426,7 @@ public sealed class ScheduleStore
                 return (false, $"Could not save schedules.json: {ex.Message}");
             }
             _items = next;
+            _revision++;
             return (true, "");
         }
     }
@@ -403,6 +449,7 @@ public sealed class ScheduleStore
                 any = true;
             }
             if (!any) return;
+            _revision++; // Renames change the live list even when persistence must be retried.
             try { StateFiles.WriteAtomic(_path, JsonSerializer.Serialize(_items, JsonOpts)); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* saved again with the next change */ }
         }

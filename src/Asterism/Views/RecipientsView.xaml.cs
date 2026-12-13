@@ -267,8 +267,8 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         if (rec is null) return;
         ApplyTab();
         if (_tab is not ("summary" or "schedules")) return;
-        var schedules = _shell.Engine.Schedules.All();
-        var sig = $"{_tab}|{Config.Revision}|{System.Text.Json.JsonSerializer.Serialize(schedules)}|{_shell.Engine.LastConnected(rec.Name)}|{Math.Floor(TimeHelper.UnixNow() / 60)}";
+        var schedules = _shell.Schedules;
+        var sig = $"{_tab}|{Config.Revision}|{schedules.Revision}|{_shell.Engine.LastConnected(rec.Name)}|{Math.Floor(TimeHelper.UnixNow() / 60)}";
         if (sig == _tabSignature) return;
         _tabSignature = sig;
         if (_tab == "summary")
@@ -277,10 +277,10 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
             var body = Summaries.Agent(_shell, rec, ShowTab);
             SummaryHost.Content = top is null ? body : Kit.Col(top, body);
         }
-        else SchedulesHost.Content = AgentSchedules(rec, schedules);
+        else SchedulesHost.Content = AgentSchedules(rec, schedules.Items);
     }
 
-    private UIElement AgentSchedules(RecipientConfig rec, List<ScheduleConfig> all)
+    private UIElement AgentSchedules(RecipientConfig rec, IReadOnlyList<ScheduleConfig> all)
     {
         var cfg = Config.Data;
         var mine = all.Where(s => (!s.TargetIsGroup && ScheduleTargets.Name(cfg, s).Equals(rec.Name, StringComparison.OrdinalIgnoreCase))

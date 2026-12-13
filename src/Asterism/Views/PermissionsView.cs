@@ -40,7 +40,7 @@ public sealed class PermissionsView : UserControl
         var cfg = _shell.Engine.Config.Data;
         var s = cfg.Settings;
         var seen = string.Join(",", cfg.Recipients.Select(r => _shell.Engine.LastConnected(r.Name)?.ToString("F0") ?? ""));
-        var sig = _shell.Engine.Config.Revision + "|" + _filter + "|" + seen + "|" + Math.Floor(TimeHelper.UnixNow() / 60);
+        var sig = _shell.Engine.Config.Revision + "|" + _shell.Schedules.Revision + "|" + _filter + "|" + seen + "|" + Math.Floor(TimeHelper.UnixNow() / 60);
         if (!force && sig == _signature) return;
         _signature = sig;
 
@@ -159,7 +159,7 @@ public sealed class PermissionsView : UserControl
         {
             can.Children.Add(Kit.Pill("Post notes"));
             can.Children.Add(Kit.Pill("Own settings"));
-            int waiting = _shell.Engine.Schedules.All().Count(x => x.State == "waiting" && x.MadeBy.Equals(r.Name, StringComparison.OrdinalIgnoreCase));
+            int waiting = _shell.Schedules.Waiting.Count(x => x.MadeBy.Equals(r.Name, StringComparison.OrdinalIgnoreCase));
             can.Children.Add(Kit.Pill(waiting > 0 ? $"Own schedules ({waiting} waiting)" : "Own schedules", waiting > 0 ? "amber" : "accent"));
         }
 

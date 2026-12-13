@@ -123,7 +123,7 @@ internal static class Summaries
         var folderCard = SummaryCard("Every folder it gets alerts for, and why", () => goTab("folders"), "Edit →", folders);
 
         // Schedules
-        var schedules = engine.Schedules.All().Where(s => s.State != "ended" && (
+        var schedules = shell.Schedules.Items.Where(s => s.State != "ended" && (
             (!s.TargetIsGroup && ScheduleTargets.Name(cfg, s).Equals(r.Name, StringComparison.OrdinalIgnoreCase)) ||
             (s.TargetIsGroup && ScheduleTargets.Group(cfg, s)?.HasMember(r.Name) == true))).ToList();
         var sched = new StackPanel();
@@ -185,7 +185,7 @@ internal static class Summaries
         if (g.Folders.Count == 0) folders.Children.Add(Kit.Text("No folders yet, so this group sends no alerts.", 12, "AmberBrush", wrap: true));
         var folderCard = SummaryCard("Group folders", editFoldersAndMembers, "Edit folders →", folders);
 
-        var schedules = engine.Schedules.All().Where(s => s.State != "ended" && (
+        var schedules = shell.Schedules.Items.Where(s => s.State != "ended" && (
             (s.TargetIsGroup && ScheduleTargets.Group(cfg, s)?.Id == g.Id) ||
             (!s.TargetIsGroup && g.HasMember(ScheduleTargets.Name(cfg, s))))).OrderByDescending(s => s.TargetIsGroup).ThenBy(s => s.NextRun).ToList();
         var sched = new StackPanel();

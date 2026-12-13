@@ -30,7 +30,7 @@ public partial class DashboardView : System.Windows.Controls.UserControl
         // Settings still to finish show until done; the optional suggestions follow guided setup and Dismiss.
         var finish = cfg.Recipients.Count > 0 ? GuidedSetup.SettingsToFinish(cfg) : [];
         var optional = s.GuidedSetupDone && !s.WhatsNextDismissed && cfg.Recipients.Count > 0
-            ? GuidedSetup.WhatsNext(cfg, _shell.Engine.Schedules.All().Count, mailKey)
+            ? GuidedSetup.WhatsNext(cfg, _shell.Schedules.Items.Count, mailKey)
             : [];
         var steps = finish.Concat(optional).ToList();
         var signature = string.Join("|", steps.Select(x => x.Action + x.Detail));
@@ -164,9 +164,9 @@ public partial class DashboardView : System.Windows.Controls.UserControl
         TxtTurnedOff.Text = off.Count > 0 ? $"Turned off (get no alerts): {string.Join(", ", off)}" : "";
         TxtTurnedOff.Visibility = off.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-        var waitingSchedules = engine.Schedules.All().Where(x => x.State == "waiting").ToList();
-        RefreshSchedules(cfg, now, waitingSchedules);
-        AllClear.Visibility = needs.Count == 0 && waitingSchedules.Count == 0 && problems.Count == 0 && lines.Count == 0 && total > 0 && !snap.Paused && settings.WakeGuardsEnabled ? Visibility.Visible : Visibility.Collapsed;
+        var schedules = _shell.Schedules;
+        RefreshSchedules(cfg, now, schedules);
+        AllClear.Visibility = needs.Count == 0 && schedules.Waiting.Count == 0 && problems.Count == 0 && lines.Count == 0 && total > 0 && !snap.Paused && settings.WakeGuardsEnabled ? Visibility.Visible : Visibility.Collapsed;
         TxtAllClear.Text = "All clear. Nothing needs you right now.";
 
         // At a glance: alerts
@@ -272,11 +272,12 @@ public partial class DashboardView : System.Windows.Controls.UserControl
     /// The scheduled wakes that wait for the owner's OK (with the exact text, Approve, Edit and Reject), and the next
     /// few wakes. Rebuilt only when they change, so buttons don't flicker under the mouse.
     /// </summary>
-    private void RefreshSchedules(HubConfig cfg, double now, List<ScheduleConfig> waiting)
+    private void RefreshSchedules(HubConfig cfg, double now, ScheduleSnapshot schedules)
     {
         var engine = _shell.Engine;
-        var all = engine.Schedules.All();
-        var sig = System.Text.Json.JsonSerializer.Serialize(all) + "|" + engine.Config.Revision + "|" + Math.Floor(now / 60);
+        var all = schedules.Items;
+        var waiting = schedules.Waiting;
+        var sig = schedules.Revision + "|" + engine.Config.Revision + "|" + Math.Floor(now / 60);
         if (sig == _scheduleSignature) return;
         _scheduleSignature = sig;
 

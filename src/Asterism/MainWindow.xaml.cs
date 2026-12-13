@@ -38,6 +38,8 @@ public partial class MainWindow : Window, IHubShell
     private bool _reallyQuitting;
 
     public AsterismEngine Engine => _engine;
+    private ScheduleSnapshot? _schedules;
+    public ScheduleSnapshot Schedules => _schedules = _engine.Schedules.ReadSnapshot(_schedules);
     public Window Window => this;
     public HubStatusSnapshot Snapshot => _snapshot;
 
@@ -356,7 +358,7 @@ public partial class MainWindow : Window, IHubShell
         var failed = snap.RecentAlerts.Count(a => a.Time >= dayAgo && (a.Blocked || a.AnyFailed));
         TxtNavActCount.Text = failed.ToString(System.Globalization.CultureInfo.InvariantCulture);
         NavActBadge.Visibility = failed > 0 ? Visibility.Visible : Visibility.Collapsed;
-        var waiting = _engine.Schedules.All().Count(x => x.State == "waiting");
+        var waiting = Schedules.Waiting.Count;
         TxtNavSchedCount.Text = waiting.ToString(System.Globalization.CultureInfo.InvariantCulture);
         NavSchedBadge.Visibility = waiting > 0 ? Visibility.Visible : Visibility.Collapsed;
         var keys = recipients.Count(r => r.Connector.Enabled && r.Connector.KeyHash.Length > 0);

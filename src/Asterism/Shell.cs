@@ -12,6 +12,7 @@ namespace Asterism;
 public interface IHubShell
 {
     AsterismEngine Engine { get; }
+    ScheduleSnapshot Schedules { get; }
     Window Window { get; }
     /// <summary>The status snapshot from the last refresh.</summary>
     HubStatusSnapshot Snapshot { get; }
