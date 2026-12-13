@@ -1,6 +1,6 @@
 # What's new in Asterism
 
-## 1.0.9 (not yet released)
+## 1.0.9 (December 13, 2026)
 
 ### Changed: a redesigned window
 
