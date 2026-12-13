@@ -13,6 +13,12 @@ A new layout, scheduled wakes, a Permissions page, and alert rules for groups.
 - **Group summary and alert rules.** A group's **Summary** shows its members (with what each gets and its access), its folders and its scheduled wakes, and its **Alert rules** for alerts from its folders: **Wake limits** (**App limits**, **Off here**, or **Custom**, for example larger limits) and **Email batching** (**Agent's own**, **Send right away**, or **Custom**), each optionally until a set time. The card shows AgentMail emails sent in the last 24 hours against your plan's limit. When groups that share a folder disagree, the most generous rule wins; Activity says which rule applied. The API takes them as `alert_rules` on a group.
 - **Clicking the API and MCP line at the bottom of the sidebar copies the connection details again**, for both connections at once, so you can paste them to an agent and it can choose the one that suits it. The copy has no keys or tokens. Right-click the line to open **Permissions**. (1.0.9 had changed the click to open Settings.)
 - **Settings:** **Alerts & Safety** is now **Safety & Schedules**.
+- **A clearer guided setup.** Five steps listed down the left, each ticked with a summary once done and clickable to go back: **Welcome**, **Hub & your name** (one page now, with one-click Google Drive, OneDrive or Documents and the folders it creates beside it), **Agents** (the list stays on the left while you add or change one; folders are on/off chips), **Groups** and **Review** (cards with **Change**, and one list of anything to sort out first).
+- **Setup can give an agent a key.** Tick **Also create a Limited API/MCP key** for an agent on this PC; the key is shown once at the end with **Copy key** and **Copy MCP settings**, and setup asks before closing if one hasn't been copied.
+- **Group preset in setup:** **Brainstorming: email right away** sends a group's email alerts at once instead of in a batch.
+- **What's next.** The end of setup, and a card on the Now page, list what's still worth doing (the AgentMail key, agent keys, a first scheduled wake). Each goes once it's done; **Dismiss** hides the card.
+- **Setup results:** a failed welcome-note alert has **Send again**.
+- **An agent's Session Wake card shows the session's name** and whether it is running, above the session ID, looked up on this PC; it warns if the ID matches no recent session.
 
 ## 1.0.9 (December 13, 2026)
 

@@ -121,6 +121,9 @@
                     </StackPanel>
                 </Border>
 
+                <!-- What's next after the guided setup: dismissible, and each item goes once it's done -->
+                <ContentControl x:Name="WhatsNextHost"/>
+
                 <!-- At a glance -->
                 <Grid Margin="0,0,0,18">
                     <Grid.ColumnDefinitions>

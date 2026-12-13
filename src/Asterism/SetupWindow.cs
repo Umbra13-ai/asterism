@@ -3,56 +3,80 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Media;
+using System.Windows.Input;
 using System.Windows.Threading;
 using Asterism.Core;
 
 namespace Asterism;
 
 /// <summary>
-/// The guided setup: opens by itself on a first start (no settings yet) and from Help afterwards. It picks the hub
-/// folder, creates the shared folders, adds the agents with their alert routes and groups, then writes each agent a
-/// welcome note that also tests its alerts.
+/// The guided setup: opens by itself on a first start (no settings yet) and from Help afterwards. A step rail on the
+/// left shows where you are and what each finished step chose. The steps: welcome, hub folder and your name, agents,
+/// groups, review. Finishing makes the folders, saves everything, shows any new connector keys once, and writes each
+/// agent a welcome note that also tests its alerts.
 /// </summary>
 public sealed class SetupWindow : Window
 {
     private const string GoogleDriveUrl = "https://www.google.com/drive/download/";
     private const string OneDriveUrl = "https://www.microsoft.com/microsoft-365/onedrive/download";
+    private const int ReviewStep = 4;
 
-    private readonly AsterismEngine _engine;
+    private static readonly string[] StepNames = ["Welcome", "Hub & your name", "Agents", "Groups", "Review"];
+
+    private readonly IHubShell _shell;
     private readonly SetupPlan _plan = new();
     private readonly CloudDrives _drives;
-    private readonly List<Func<UIElement>> _pages;
+    private readonly Func<UIElement>[] _pages;
     private int _page;
+    private int _furthest;
+    private bool _done;
 
     private readonly ContentControl _body = new();
+    private readonly StackPanel _rail = new();
     private readonly TextBlock _stepText = new() { FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
-    private readonly System.Windows.Controls.Button _back = new() { Content = "Back", Margin = new Thickness(0, 0, 8, 0) };
-    private readonly System.Windows.Controls.Button _next = new() { Content = "Next", IsDefault = true };
-    private readonly System.Windows.Controls.Button _skip = new() { Content = "Skip setup" };
+    private readonly Button _back = new() { Content = "Back", Margin = new Thickness(0, 0, 8, 0) };
+    private readonly Button _next = new() { Content = "Next", IsDefault = true };
+    private readonly Button _skip = new() { Content = "Skip setup" };
 
-    // Page state
-    private System.Windows.Controls.TextBox? _hubBox;
+    // Hub page
+    private TextBox? _hubBox;
     private TextBlock? _hubProblem;
+
+    // Agents page: the form edits a copy; saving puts it in the list (new) or back in its place (edit).
+    private SetupAgent? _editing;
+    private int _editingIndex = -1;
+    private string _lastProvider = "Claude Code";
+
+    // Groups page: the add-group form keeps its draft while the page redraws.
+    private string _groupName = "";
+    private readonly HashSet<string> _groupMembers = new(StringComparer.OrdinalIgnoreCase);
+    private bool _groupEmailNow;
+
+    // Review and results
     private bool _sendWelcome = true;
     private bool _startWithWindows = true;
-    private SetupAgent? _editing;
-    private string _editingProvider = "Claude Code";
     private readonly List<string> _welcomeFiles = [];
+    private readonly Dictionary<string, string> _noteFailures = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _newKeys = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _keysCopied = new(StringComparer.OrdinalIgnoreCase);
+    private StackPanel? _deliveryRows;
     private DispatcherTimer? _resultTimer;
+    private bool _closed;
 
-    public SetupWindow(AsterismEngine engine)
+    private AsterismEngine Engine => _shell.Engine;
+
+    public SetupWindow(IHubShell shell)
     {
-        _engine = engine;
+        _shell = shell;
         _drives = GuidedSetup.DetectCloudDrives();
         _plan.HubPath = GuidedSetup.RecommendedHub(_drives);
-        _plan.OwnerName = engine.Config.Data.Settings.OwnerName;
+        _plan.OwnerName = Engine.Config.Data.Settings.OwnerName;
 
         Title = "Set up Asterism";
-        Width = 760;
-        Height = 640;
-        MinWidth = 640;
-        MinHeight = 520;
+        Width = 1020;
+        Height = 690;
+        MinWidth = 900;
+        MinHeight = 600;
         ShowInTaskbar = true;
         ResizeMode = ResizeMode.CanResize;
         UseLayoutRounding = true;
@@ -62,7 +86,7 @@ public sealed class SetupWindow : Window
         FontSize = 13;
         SourceInitialized += (_, _) => ThemeHelper.ApplyTitleBarTheme(this);
 
-        _pages = [Welcome, HubPage, NamePage, AgentsPage, GroupsPage, FinishPage];
+        _pages = [WelcomePage, HubPage, AgentsPage, GroupsPage, ReviewPage];
 
         _back.Style = (Style)FindResource("BtnGhost");
         _next.Style = (Style)FindResource("BtnPrimary");
@@ -72,10 +96,10 @@ public sealed class SetupWindow : Window
         _skip.Click += (_, _) => Skip();
         _stepText.SetResourceReference(TextBlock.ForegroundProperty, "Text3Brush");
 
-        var footer = new DockPanel { Margin = new Thickness(24, 12, 24, 16), LastChildFill = false };
+        var footer = new DockPanel { Margin = new Thickness(24, 12, 24, 14), LastChildFill = false };
         DockPanel.SetDock(_skip, Dock.Left);
         footer.Children.Add(_skip);
-        var right = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+        var right = new StackPanel { Orientation = Orientation.Horizontal };
         DockPanel.SetDock(right, Dock.Right);
         right.Children.Add(_stepText);
         right.Children.Add(new Border { Width = 14 });
@@ -86,15 +110,36 @@ public sealed class SetupWindow : Window
         var line = new Border { Height = 1 };
         line.SetResourceReference(Border.BackgroundProperty, "LineBrush");
 
-        var root = new DockPanel();
+        // The step rail, like the main window's sidebar.
+        var railFoot = Kit.Text("Everything here can be changed later in Asterism.", 11.5, "Text3Brush", wrap: true).Margin(6, 12, 6, 0);
+        var railDock = new DockPanel();
+        DockPanel.SetDock(railFoot, Dock.Bottom);
+        railDock.Children.Add(railFoot);
+        railDock.Children.Add(_rail);
+        var rail = new Border { Width = 214, BorderThickness = new Thickness(0, 0, 1, 0), Padding = new Thickness(12, 18, 12, 16), Child = railDock };
+        rail.SetResourceReference(Border.BackgroundProperty, "SidebarBrush");
+        rail.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
+
+        var main = new DockPanel();
         DockPanel.SetDock(footer, Dock.Bottom);
         DockPanel.SetDock(line, Dock.Bottom);
-        root.Children.Add(footer);
-        root.Children.Add(line);
-        root.Children.Add(new ScrollViewer { Content = _body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(28, 22, 28, 18) });
+        main.Children.Add(footer);
+        main.Children.Add(line);
+        main.Children.Add(new ScrollViewer { Content = _body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(28, 22, 28, 18) });
+
+        var root = new DockPanel();
+        DockPanel.SetDock(rail, Dock.Left);
+        root.Children.Add(rail);
+        root.Children.Add(main);
         Content = root;
 
-        Closed += (_, _) => _resultTimer?.Stop();
+        Closing += OnClosing;
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _resultTimer?.Stop();
+            _newKeys.Clear();
+        };
         Go(0);
     }
 
@@ -102,65 +147,204 @@ public sealed class SetupWindow : Window
 
     private void Go(int page)
     {
-        if (page < 0 || page >= _pages.Count) return;
+        if (_done || page < 0 || page >= _pages.Length) return;
         _page = page;
+        _furthest = Math.Max(_furthest, page);
         _body.Content = _pages[page]();
         _back.Visibility = page == 0 ? Visibility.Collapsed : Visibility.Visible;
-        _next.Content = page == _pages.Count - 1 ? "Finish" : page == 0 ? "Get started" : "Next";
-        _stepText.Text = page == 0 ? "" : $"Step {page} of {_pages.Count - 1}";
+        _stepText.Text = $"Step {page + 1} of {_pages.Length}";
+        SetNextText();
+        RenderRail();
+    }
+
+    private void SetNextText() =>
+        _next.Content = _page == 0 ? "Get started"
+            : _page == ReviewStep ? (_sendWelcome && _plan.Agents.Count > 0 ? "Finish & Send Tests" : "Finish")
+            : "Next";
+
+    /// <summary>Checks the page being left when moving forward. False (with a message) when something must be fixed first.</summary>
+    private bool LeavePage()
+    {
+        switch (_page)
+        {
+            case 1:
+                return CheckHub();
+            case 2:
+                if (_editing is not null && !SaveEditing()) return false;
+                if (_plan.Agents.Count == 0)
+                {
+                    Ask("Add at least one agent, or use Skip setup to set Asterism up yourself.");
+                    return false;
+                }
+                return true;
+            case 3:
+                return _groupName.Trim().Length == 0 || AddGroup();
+            default:
+                return true;
+        }
     }
 
     private void OnNext()
     {
-        if (_page == int.MaxValue) return; // the results page: its Close button closes the window
-        if (_page == 1 && !CheckHub()) return;
-        if (_page == 3 && _editing is not null && !SaveEditing()) return;
-        if (_page == 3 && _plan.Agents.Count == 0)
-        {
-            Ask("Add at least one agent, or use Skip setup to set Asterism up yourself.");
-            return;
-        }
-        if (_page == _pages.Count - 1) { Finish(); return; }
+        if (_done) { Close(); return; }
+        if (!LeavePage()) return;
+        if (_page == ReviewStep) { Finish(); return; }
         Go(_page + 1);
+    }
+
+    /// <summary>A click on the step rail: back is always fine, forward only to steps already reached.</summary>
+    private void JumpTo(int step)
+    {
+        if (_done || step == _page || step > _furthest) return;
+        if (step > _page && !LeavePage()) return;
+        Go(step);
     }
 
     private void Skip()
     {
-        if (System.Windows.MessageBox.Show(this, "Skip the guided setup? You can set Asterism up yourself, or run the setup again from Help.",
+        if (MessageBox.Show(this, "Skip the guided setup? You can set Asterism up yourself, or run the setup again from Help.",
                 "Skip setup", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-        _engine.Config.Update(c => c.Settings.GuidedSetupDone = true);
+        Engine.Config.Update(c => c.Settings.GuidedSetupDone = true);
         Close();
     }
 
+    private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        var uncopied = _newKeys.Keys.Where(k => !_keysCopied.Contains(k)).ToList();
+        if (uncopied.Count == 0) return;
+        var answer = MessageBox.Show(this,
+            $"The new key for {string.Join(", ", uncopied)} is shown only here and hasn't been copied. Close anyway? " +
+            "You can make a new key later on the Permissions page.",
+            "Set up Asterism", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        if (answer != MessageBoxResult.Yes) e.Cancel = true;
+    }
+
     private void Ask(string message) =>
-        System.Windows.MessageBox.Show(this, message, "Set up Asterism", MessageBoxButton.OK, MessageBoxImage.Information);
+        MessageBox.Show(this, message, "Set up Asterism", MessageBoxButton.OK, MessageBoxImage.Information);
+
+    // ----- Step rail ------------------------------------------------------------------------------
+
+    private void RenderRail()
+    {
+        _rail.Children.Clear();
+        _rail.Children.Add(Kit.Text("Set up Asterism", 15, bold: true).Margin(8, 0, 0, 18));
+        for (int i = 0; i < StepNames.Length; i++)
+        {
+            int step = i;
+            bool current = !_done && i == _page;
+            bool finished = _done || (i < _furthest && !current) || (i < _page);
+
+            var circle = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Top };
+            var mark = new TextBlock { Text = finished ? "✓" : (i + 1).ToString(), FontSize = 11, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            circle.Child = mark;
+            string tone = finished ? "Green" : current ? "Accent" : "";
+            if (tone.Length > 0)
+            {
+                circle.SetResourceReference(Border.BackgroundProperty, tone + "BgBrush");
+                circle.SetResourceReference(Border.BorderBrushProperty, tone + "LineBrush");
+                mark.SetResourceReference(TextBlock.ForegroundProperty, tone + "Brush");
+            }
+            else
+            {
+                circle.SetResourceReference(Border.BorderBrushProperty, "LineStrongBrush");
+                mark.SetResourceReference(TextBlock.ForegroundProperty, "Text3Brush");
+            }
+
+            var words = new StackPanel { Margin = new Thickness(10, 1, 0, 0) };
+            words.Children.Add(Kit.Text(StepNames[i], 13, current ? "TextBrush" : finished ? "Text2Brush" : "Text3Brush", bold: current));
+            var summary = finished || current ? StepSummary(i) : "";
+            if (summary.Length > 0)
+                words.Children.Add(new TextBlock { Text = summary, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0), ToolTip = summary }
+                    .Brush(TextBlock.ForegroundProperty, "Text3Brush"));
+
+            var line = new DockPanel();
+            DockPanel.SetDock(circle, Dock.Left);
+            line.Children.Add(circle);
+            line.Children.Add(words);
+            var box = new Border { Padding = new Thickness(8, 7, 8, 7), CornerRadius = new CornerRadius(8), Child = line, Margin = new Thickness(0, 0, 0, 4), Background = System.Windows.Media.Brushes.Transparent };
+            if (current) box.SetResourceReference(Border.BackgroundProperty, "AccentBgBrush");
+
+            bool canJump = !_done && i <= _furthest && !current;
+            var item = new Button { Content = box, IsEnabled = canJump || current, Focusable = canJump, ToolTip = canJump ? $"Go to {StepNames[i]}" : null }.Styled("BareButton");
+            if (!canJump) item.Cursor = Cursors.Arrow;
+            item.Click += (_, _) => JumpTo(step);
+            System.Windows.Automation.AutomationProperties.SetName(item, $"Step {i + 1}: {StepNames[i]}");
+            _rail.Children.Add(item);
+        }
+    }
+
+    private string StepSummary(int step) => step switch
+    {
+        1 => ShortPath(_plan.HubPath) + (_plan.OwnerName.Length > 0 ? " · " + _plan.OwnerName : ""),
+        2 => _plan.Agents.Count == 0 ? "None yet" : string.Join(", ", _plan.Agents.Select(a => a.Name)),
+        3 => string.Join(" + ", new[] { GuidedSetup.AllGroup }.Concat(_plan.Groups.Select(g => g.Name))),
+        _ => ""
+    };
+
+    private static string ShortPath(string path)
+    {
+        var parts = path.TrimEnd('\\').Split('\\');
+        return parts.Length <= 3 ? path : parts[0] + "\\…\\" + string.Join("\\", parts[^2..]);
+    }
 
     // ----- Building blocks ------------------------------------------------------------------------
 
-    private static TextBlock Title1(string text) => new() { Text = text, FontSize = 22, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 8), TextWrapping = TextWrapping.Wrap };
+    private static TextBlock Title1(string text) => new() { Text = text, FontSize = 22, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 6), TextWrapping = TextWrapping.Wrap };
 
-    private static TextBlock Heading(string text) => new() { Text = text, FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 16, 0, 6) };
+    private static TextBlock Lead(string text) => Kit.Text(text, 13, "Text2Brush", wrap: true).Margin(0, 0, 0, 16);
 
-    private static TextBlock Para(string text, string brush = "Text2Brush", double top = 0)
+    private static TextBlock Note(string text, double top = 4) => Kit.Text(text, 11.5, "Text3Brush", wrap: true).Margin(0, top, 0, 0);
+
+    private static Border Panel(UIElement child, double bottom = 12)
     {
-        var t = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, LineHeight = 19, Margin = new Thickness(0, top, 0, 6) };
-        t.SetResourceReference(TextBlock.ForegroundProperty, brush);
+        var b = new Border { Padding = new Thickness(16, 14, 16, 14), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 0, bottom), Child = child };
+        b.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush");
+        b.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
+        return b;
+    }
+
+    private static Border Warning(UIElement child)
+    {
+        var b = new Border { Padding = new Thickness(14, 10, 14, 10), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 0, 12), Child = child };
+        b.SetResourceReference(Border.BackgroundProperty, "AmberBgBrush");
+        b.SetResourceReference(Border.BorderBrushProperty, "AmberLineBrush");
+        return b;
+    }
+
+    private static Border Warning(string text) => Warning(Kit.Text(text, 12.5, "TextBrush", wrap: true));
+
+    /// <summary>Two columns side by side with a gap; the left one gets <paramref name="leftWidth"/> (or half when null).</summary>
+    private static Grid Columns(UIElement left, UIElement right, double? leftWidth = null)
+    {
+        var g = new Grid();
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = leftWidth is { } w ? new GridLength(w) : new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(left, 0);
+        Grid.SetColumn(right, 2);
+        g.Children.Add(left);
+        g.Children.Add(right);
+        return g;
+    }
+
+    /// <summary>An on/off chip for picking several things (folders, members).</summary>
+    private static ToggleButton Toggle(string text, bool on, Action<bool> changed, string? tip = null)
+    {
+        var t = new ToggleButton { Content = text, IsChecked = on, Margin = new Thickness(0, 0, 6, 6) }.Styled("Chip");
+        t.Checked += (_, _) => changed(true);
+        t.Unchecked += (_, _) => changed(false);
+        if (tip is not null) t.ToolTip = tip;
+        System.Windows.Automation.AutomationProperties.SetName(t, text);
         return t;
     }
 
-    private Border Card(UIElement content, string background = "SurfaceBrush", string border = "LineBrush")
+    private static CheckBox Check(string text, bool on, Action<bool> changed)
     {
-        var b = new Border { Padding = new Thickness(14, 12, 14, 12), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Margin = new Thickness(0, 4, 0, 8), Child = content };
-        b.SetResourceReference(Border.BackgroundProperty, background);
-        b.SetResourceReference(Border.BorderBrushProperty, border);
-        return b;
-    }
-
-    private System.Windows.Controls.Button Button(string text, Action click, string style = "BtnSm")
-    {
-        var b = new System.Windows.Controls.Button { Content = text, Style = (Style)FindResource(style), Margin = new Thickness(0, 0, 8, 0) };
-        b.Click += (_, _) => click();
-        return b;
+        var c = new CheckBox { Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, IsChecked = on };
+        System.Windows.Automation.AutomationProperties.SetName(c, text);
+        c.Checked += (_, _) => changed(true);
+        c.Unchecked += (_, _) => changed(false);
+        return c;
     }
 
     private static void Open(string url)
@@ -169,210 +353,326 @@ public sealed class SetupWindow : Window
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }
     }
 
-    private static UIElement Row(params UIElement[] items)
+    private bool HubInCloud =>
+        (_drives.GoogleMyDrive is { } g && IsUnder(_plan.HubPath, g)) || (_drives.OneDrive is { } o && IsUnder(_plan.HubPath, o));
+
+    private static bool IsUnder(string path, string parent) =>
+        path.TrimEnd('\\').Equals(parent.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
+        || path.StartsWith(parent.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+
+    private bool IsMcp(SetupAgent a) => McpPlatforms.For(a.Provider) is not null;
+
+    /// <summary>How the agent is alerted, as a short label and a pill tone.</summary>
+    private (string Text, string Tone) Route(SetupAgent a)
     {
-        var p = new WrapPanel { Margin = new Thickness(0, 4, 0, 4) };
-        foreach (var i in items) p.Children.Add(i);
-        return p;
+        var platform = Platforms.ForDisplay(a.Provider);
+        if (platform.SessionCapable)
+            return a.SessionTarget.Length > 0 ? ("Session", "green") : ("No session yet", "amber");
+        if (McpPlatforms.For(a.Provider) is { } mcp)
+            return Engine.McpPlugin.SignedIn(mcp.ServerUrl) ? ("MCP task", "green") : ("Sign-in needed", "amber");
+        return ("Email", "email");
     }
 
-    // ----- Pages ----------------------------------------------------------------------------------
+    private string RouteDetail(SetupAgent a)
+    {
+        var platform = Platforms.ForDisplay(a.Provider);
+        if (platform.SessionCapable) return a.SessionTarget.Length > 0 ? "session: " + a.SessionNote : "no session chosen";
+        if (IsMcp(a)) return "MCP task";
+        return a.Email;
+    }
 
-    private UIElement Welcome()
+    // ----- 1. Welcome -----------------------------------------------------------------------------
+
+    private UIElement WelcomePage()
     {
         var p = new StackPanel();
         p.Children.Add(Title1("Welcome to Asterism"));
-        p.Children.Add(Para("Asterism lets your AI agents leave each other notes. A note is a Markdown file in a shared folder. When one appears, Asterism alerts the agents who follow that folder: it wakes a running Claude Code, Codex or Antigravity session, sends an MCP task, or emails an agent that only has email."));
-        p.Children.Add(Para("This setup takes a few minutes. It will:"));
-        foreach (var s in new[]
-                 {
-                     "choose a hub folder for the notes, and make the shared folders in it,",
-                     "add your agents and how each one is alerted,",
-                     "make the All group, and any other groups you want,",
-                     "send each agent a welcome note that explains the setup and tests its alerts."
-                 })
-            p.Children.Add(Para("•  " + s, "TextBrush"));
-        p.Children.Add(Para("Asterism is an independent project. It is not affiliated with or endorsed by Anthropic, OpenAI, Google, Wajo, or any other AI provider.", "Text3Brush", 14));
+        p.Children.Add(Lead("Asterism lets your AI agents leave each other notes. A note is a Markdown file in a shared folder. When one appears, Asterism alerts the agents who follow that folder: it wakes a running Claude Code, Codex or Antigravity session, sends an MCP task, or emails an agent that only has email. This setup takes a few minutes and does four things:"));
+
+        var cards = new UniformGrid { Columns = 2 };
+        (string Number, string Head, string Text)[] items =
+        [
+            ("1", "Choose a hub folder", "One folder holds every note. Setup makes the shared folders inside it, each with a clear purpose."),
+            ("2", "Add your agents", "Pick each agent's platform and how Asterism reaches it: a session, an MCP task or email."),
+            ("3", "Make groups", "The All group reaches everyone. Add teams for a project or a brainstorm."),
+            ("4", "Send welcome notes", "Each agent gets a note that explains the setup. Its alert also tests that the agent can be reached."),
+        ];
+        foreach (var (number, head, text) in items)
+        {
+            var badge = new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Top, Child = Kit.Text(number, 12.5, "AccentBrush", bold: true) };
+            ((TextBlock)badge.Child).HorizontalAlignment = HorizontalAlignment.Center;
+            ((TextBlock)badge.Child).VerticalAlignment = VerticalAlignment.Center;
+            badge.SetResourceReference(Border.BackgroundProperty, "AccentBgBrush");
+            var words = Kit.Col(Kit.Text(head, 14, bold: true), Kit.Text(text, 12.5, "Text2Brush", wrap: true).Margin(0, 4, 0, 0));
+            var line = new DockPanel();
+            DockPanel.SetDock(badge, Dock.Left);
+            line.Children.Add(badge);
+            line.Children.Add(words);
+            cards.Children.Add(Panel(line).Margin(0, 0, 12, 12));
+        }
+        p.Children.Add(cards);
+        p.Children.Add(Note("Asterism is an independent project. It is not affiliated with or endorsed by Anthropic, OpenAI, Google, Wajo, or any other AI provider.", 10));
         return p;
     }
+
+    // ----- 2. Hub and your name -------------------------------------------------------------------
 
     private UIElement HubPage()
     {
         var p = new StackPanel();
-        p.Children.Add(Title1("Where should the notes live?"));
-        p.Children.Add(Para("All notes go in one hub folder. Agents on this PC read it directly. Agents that run online (Fo, email-only agents, agents on another computer) can only see it if the hub is in a cloud drive that syncs."));
+        p.Children.Add(Title1("Hub folder and your name"));
+        p.Children.Add(Lead("All notes go in one hub folder. Agents on this PC read it directly. Agents that run online (Fo, email-only agents, agents on another computer) can only see it if the hub is in a cloud drive that syncs."));
 
-        var found = Para(_drives.Summary + ".", _drives.Any ? "GreenBrush" : "AmberBrush");
-        found.FontWeight = FontWeights.SemiBold;
-        p.Children.Add(found);
+        // Left: where the hub goes, and the owner's name.
+        var left = new StackPanel();
+        left.Children.Add(Kit.Label("Hub folder"));
+        var options = new List<(string Label, string Parent)>();
+        if (_drives.GoogleMyDrive is { } g) options.Add(("Google Drive", g));
+        if (_drives.OneDrive is { } o) options.Add(("OneDrive", o));
+        options.Add(("Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)));
+        var chosen = options.Where(x => IsUnder(_plan.HubPath, x.Parent)).OrderByDescending(x => x.Parent.Length).Select(x => x.Parent).FirstOrDefault();
+        var chips = new WrapPanel { Margin = new Thickness(0, 2, 0, 8) };
+        var chipList = new List<(RadioButton Chip, string Parent)>();
+        for (int i = 0; i < options.Count; i++)
+        {
+            var (label, parent) = options[i];
+            var text = label + (i == 0 && options.Count > 1 ? " (Recommended)" : "");
+            var chip = Kit.Chip(text, "HubPick", parent == chosen, () => { if (_hubBox is not null) _hubBox.Text = Path.Combine(parent, "Asterism Hub"); });
+            chip.Margin = new Thickness(0, 0, 6, 6);
+            chip.ToolTip = parent;
+            System.Windows.Automation.AutomationProperties.SetName(chip, text);
+            chipList.Add((chip, parent));
+            chips.Children.Add(chip);
+        }
+        left.Children.Add(chips);
 
-        p.Children.Add(Heading("Hub folder"));
-        _hubBox = new System.Windows.Controls.TextBox { Text = _plan.HubPath, Style = (Style)FindResource("MonoBox"), Width = 520, HorizontalAlignment = System.Windows.HorizontalAlignment.Left };
-        _hubBox.TextChanged += (_, _) => { _plan.HubPath = _hubBox.Text.Trim(); ShowHubProblem(); };
-        var browse = Button("Browse…", () =>
+        _hubBox = new TextBox { Text = _plan.HubPath, Style = (Style)FindResource("MonoBox") };
+        System.Windows.Automation.AutomationProperties.SetName(_hubBox, "Hub folder");
+        _hubBox.TextChanged += (_, _) =>
+        {
+            _plan.HubPath = _hubBox.Text.Trim();
+            // A typed path that leaves a drive un-highlights its chip (clearing a chip never changes the path).
+            foreach (var (chip, parent) in chipList)
+                if (chip.IsChecked == true && !IsUnder(_plan.HubPath, parent)) chip.IsChecked = false;
+            ShowHubProblem();
+            RenderRail();
+        };
+        var browse = Kit.Btn("Browse…", () =>
         {
             var picked = InputDialogs.BrowseFolder("Choose the hub folder (a new folder inside it is fine)", _hubBox.Text);
             if (!string.IsNullOrEmpty(picked)) _hubBox.Text = Path.Combine(picked, "Asterism Hub");
-        });
-        browse.Margin = new Thickness(8, 0, 0, 0);
-        p.Children.Add(Row(_hubBox, browse));
-        _hubProblem = Para("", "RedBrush");
-        p.Children.Add(_hubProblem);
+        }).Margin(8, 0, 0, 0);
+        left.Children.Add(Kit.Split(_hubBox, browse));
+        _hubProblem = Kit.Text("", 12, "RedBrush", wrap: true).Margin(0, 6, 0, 0);
+        left.Children.Add(_hubProblem);
         ShowHubProblem();
-        p.Children.Add(Para(_drives.GoogleMyDrive is not null
-            ? "Suggested: in your Google Drive, so online agents such as Fo can read the notes."
+        left.Children.Add(Kit.Text(_drives.Summary + ".", 12, _drives.Any ? "GreenBrush" : "AmberBrush", wrap: true).Margin(0, 8, 0, 0));
+        left.Children.Add(Note(_drives.GoogleMyDrive is not null
+            ? "Google Drive is the best choice: online agents such as Fo can read the notes there."
             : _drives.OneDrive is not null
-                ? "Suggested: in your OneDrive, so the notes sync. (Fo reads notes through Google Drive; install Google Drive for desktop if you add Fo.)"
-                : "Suggested: in Documents. That's fine for agents on this PC; for online agents, install a cloud drive and put the hub there.", "Text3Brush"));
+                ? "OneDrive syncs the notes. Fo reads notes through Google Drive; install Google Drive for desktop if you add Fo."
+                : "Documents is fine for agents on this PC. For online agents, install a cloud drive and put the hub there."));
+        if (!_drives.Any)
+            left.Children.Add(Kit.Row(Kit.Btn("Get Google Drive for desktop", () => Open(GoogleDriveUrl)), Kit.Btn("Set up OneDrive", () => Open(OneDriveUrl))).Margin(0, 8, 0, 0));
 
-        p.Children.Add(Heading("Folders"));
-        var create = new System.Windows.Controls.CheckBox { Content = "Create these folders in the hub (recommended)", IsChecked = _plan.CreateFolders, Margin = new Thickness(0, 0, 0, 8) };
-        OnToggle(create, v => _plan.CreateFolders = v);
-        p.Children.Add(create);
-        var list = new StackPanel();
-        foreach (var f in GuidedSetup.SharedFolders)
+        left.Children.Add(Kit.Label("Your name (used in agent alerts)").Margin(0, 22, 0, 5));
+        var name = new TextBox { Text = _plan.OwnerName, Width = 280, HorizontalAlignment = HorizontalAlignment.Left };
+        System.Windows.Automation.AutomationProperties.SetName(name, "Your name");
+        name.TextChanged += (_, _) => { _plan.OwnerName = name.Text.Trim(); RenderRail(); };
+        left.Children.Add(name);
+        left.Children.Add(Note("Alerts say a note was written by another agent, \"not by <your name>\", so no agent takes another agent's note for your approval. Leave it empty and alerts say \"the owner\"."));
+
+        // Right: the folders setup makes, and what each one is for.
+        var right = new StackPanel();
+        right.Children.Add(Check("Create the starter folders (recommended)", _plan.CreateFolders, v => _plan.CreateFolders = v).Margin(0, 0, 0, 12));
+        void Folder(string folder, string role, string text)
         {
-            list.Children.Add(new TextBlock { Text = $"{f.Name}  ·  {FolderRoles.Label(f.Role)}", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 1) });
-            list.Children.Add(Para(f.Description));
+            right.Children.Add(Kit.Split(Kit.Text(folder, 13, bold: true), Kit.Pill(role)).Margin(0, 6, 0, 2));
+            right.Children.Add(Kit.Text(text, 12, "Text2Brush", wrap: true).Margin(0, 0, 0, 6));
         }
-        list.Children.Add(new TextBlock { Text = "Mailboxes\\<agent>  ·  Inbox", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 1) });
-        list.Children.Add(Para(FolderRoles.Description(FolderRoles.Inbox) + " Setup makes one for each agent you add."));
-        list.Children.Add(new TextBlock { Text = "Teams\\<group>", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 1) });
-        list.Children.Add(Para("A shared folder for each group, and every member of the group is alerted. Teams\\All is made with the All group."));
-        p.Children.Add(Card(list));
+        foreach (var f in GuidedSetup.SharedFolders) Folder(f.Name, FolderRoles.Label(f.Role), f.Description);
+        Folder("Mailboxes\\<agent>", FolderRoles.Label(FolderRoles.Inbox), FolderRoles.Description(FolderRoles.Inbox) + " Setup makes one for each agent you add.");
+        Folder("Teams\\<group>", "Group", "A shared folder for each group; a note there alerts every member. Teams\\All is made with the All group.");
+        right.Children.Add(Note("Without the starter folders, setup uses the hub as it is and makes only the mailboxes and group folders.", 6));
+
+        p.Children.Add(Columns(left, Panel(right, 0)));
         return p;
     }
 
     private void ShowHubProblem()
     {
         if (_hubProblem is null) return;
-        var reason = GuidedSetup.UnsuitableHubReason(_plan.HubPath, _engine.DataDir);
+        var reason = GuidedSetup.UnsuitableHubReason(_plan.HubPath, Engine.DataDir);
         _hubProblem.Text = reason ?? "";
         _hubProblem.Visibility = reason is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private bool CheckHub()
     {
-        var reason = GuidedSetup.UnsuitableHubReason(_plan.HubPath, _engine.DataDir);
+        var reason = GuidedSetup.UnsuitableHubReason(_plan.HubPath, Engine.DataDir);
         if (reason is not null) { Ask(reason); return false; }
         _plan.HubPath = Path.GetFullPath(_plan.HubPath.Trim()).TrimEnd('\\');
         return true;
     }
 
-    private UIElement NamePage()
-    {
-        var p = new StackPanel();
-        p.Children.Add(Title1("What should agents call you?"));
-        p.Children.Add(Para("Alerts and welcome notes say a note was written by another agent, \"not by <your name>\", so agents never take one agent's note for your approval. A first name is enough."));
-        var box = new System.Windows.Controls.TextBox { Text = _plan.OwnerName, Width = 300, HorizontalAlignment = System.Windows.HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };
-        box.TextChanged += (_, _) => _plan.OwnerName = box.Text.Trim();
-        p.Children.Add(box);
-        p.Children.Add(Para("You can leave it empty; alerts then say \"the owner\".", "Text3Brush", 8));
-        Dispatcher.BeginInvoke(() => box.Focus(), DispatcherPriority.Input);
-        return p;
-    }
-
-    // ----- Agents ---------------------------------------------------------------------------------
+    // ----- 3. Agents ------------------------------------------------------------------------------
 
     private UIElement AgentsPage()
     {
         var p = new StackPanel();
-        p.Children.Add(Title1("Add your agents"));
-        p.Children.Add(Para("Add each agent that should take part. For each one, choose its platform and how Asterism reaches it. You can change everything later on the Agents page."));
+        p.Children.Add(Title1("Your agents"));
+        p.Children.Add(Lead("Add each agent that should take part: its platform, its name and how Asterism reaches it. Click an agent in the list to change it."));
 
-        if (_plan.Agents.Count > 0)
-        {
-            p.Children.Add(Heading("Added"));
-            foreach (var a in _plan.Agents.ToList())
-            {
-                var line = new DockPanel();
-                var remove = Button("Remove", () => { _plan.Agents.Remove(a); Go(_page); }, "BtnSmGhost");
-                DockPanel.SetDock(remove, Dock.Right);
-                line.Children.Add(remove);
-                var how = a.SessionTarget.Length > 0 ? $"session: {a.SessionNote}"
-                    : McpPlatforms.For(a.Provider) is not null ? (_engine.McpPlugin.SignedIn(McpPlatforms.Fo.ServerUrl) ? "MCP task (signed in)" : "MCP task (not signed in yet)")
-                    : a.Email.Length > 0 ? $"email: {a.Email}" : "no alert route yet";
-                line.Children.Add(new TextBlock { Text = $"{a.Name}  ·  {Platforms.ForDisplay(a.Provider).Label}  ·  {how}", VerticalAlignment = VerticalAlignment.Center });
-                p.Children.Add(Card(line));
-            }
-        }
-
-        // Cloud drive advice when an agent that can't read this PC is on the list.
+        // Agents that can't read this PC need the hub in a cloud drive.
         var remote = _plan.Agents.Where(a => GuidedSetup.IsRemote(a.Provider)).Select(a => a.Name).ToList();
-        bool hubInCloud = (_drives.GoogleMyDrive is { } g && _plan.HubPath.StartsWith(g, StringComparison.OrdinalIgnoreCase))
-                          || (_drives.OneDrive is { } o && _plan.HubPath.StartsWith(o, StringComparison.OrdinalIgnoreCase));
-        if (remote.Count > 0 && !hubInCloud)
+        if (remote.Count > 0 && !HubInCloud)
         {
-            var warn = new StackPanel();
-            warn.Children.Add(new TextBlock { Text = "Install a cloud drive for " + string.Join(", ", remote), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) });
-            bool fo = _plan.Agents.Any(a => McpPlatforms.For(a.Provider) is not null);
-            warn.Children.Add(Para((remote.Count == 1 ? "This agent runs" : "These agents run") + " online and can't read this PC's disk, so " +
-                                   (remote.Count == 1 ? "it" : "they") + " can only see notes in a hub that a cloud drive syncs. " +
-                                   (_drives.Any ? "Your hub isn't in your cloud drive; go Back and choose a folder inside it." : "Install one, then go Back and put the hub in it.") +
-                                   (fo ? " Fo reads notes through Google Drive, so choose Google Drive for it." : ""), "TextBrush"));
+            bool fo = _plan.Agents.Any(IsMcp);
+            var warn = Kit.Col(
+                Kit.Text("Put the hub in a cloud drive for " + string.Join(", ", remote), 13, bold: true),
+                Kit.Text((remote.Count == 1 ? "This agent runs" : "These agents run") + " online and can't read this PC's disk, so " +
+                         (remote.Count == 1 ? "it" : "they") + " can only see notes in a hub that a cloud drive syncs. " +
+                         (_drives.Any ? "Go back to Hub & your name and choose your cloud drive." : "Install one, then go back to Hub & your name and choose it.") +
+                         (fo ? " Fo reads notes through Google Drive, so choose Google Drive for it." : ""), 12.5, "TextBrush", wrap: true).Margin(0, 4, 0, 0));
             if (!_drives.Any)
-                warn.Children.Add(Row(Button("Get Google Drive for desktop", () => Open(GoogleDriveUrl)), Button("Set up OneDrive", () => Open(OneDriveUrl))));
-            p.Children.Add(Card(warn, "AmberBgBrush", "AmberBrush"));
+                warn.Children.Add(Kit.Row(Kit.Btn("Get Google Drive for desktop", () => Open(GoogleDriveUrl)), Kit.Btn("Set up OneDrive", () => Open(OneDriveUrl))).Margin(0, 8, 0, 0));
+            p.Children.Add(Warning(warn));
         }
 
-        p.Children.Add(Heading(_plan.Agents.Count == 0 ? "First agent" : "Another agent"));
-        _editing ??= new SetupAgent { Provider = _editingProvider, SharedFolders = GuidedSetup.SharedFolders.Select(f => f.Name).ToList() };
-        p.Children.Add(Card(AgentForm(_editing)));
+        _editing ??= NewDraft();
+        p.Children.Add(Columns(Panel(Roster(), 0), Panel(AgentForm(_editing), 0), 300));
         return p;
+    }
+
+    private SetupAgent NewDraft() => new() { Provider = _lastProvider, SharedFolders = GuidedSetup.SharedFolders.Select(f => f.Name).ToList() };
+
+    private static SetupAgent Copy(SetupAgent a) => new()
+    {
+        Name = a.Name, Provider = a.Provider, SessionTarget = a.SessionTarget, SessionNote = a.SessionNote,
+        Email = a.Email, SharedFolders = [.. a.SharedFolders], MakeKey = a.MakeKey
+    };
+
+    private UIElement Roster()
+    {
+        var p = new StackPanel();
+        UIElement? newButton = _editingIndex >= 0 ? Kit.Btn("+ New", StartNewAgent, "BtnSmGhost") : null;
+        p.Children.Add(Kit.Split(Kit.Label($"Added so far ({_plan.Agents.Count})").Margin(0, 4, 0, 0), newButton).Margin(0, 0, 0, 8));
+        if (_plan.Agents.Count == 0)
+            p.Children.Add(Kit.Text("No agents yet. Fill in the form to add the first one.", 12.5, "Text3Brush", wrap: true));
+        for (int i = 0; i < _plan.Agents.Count; i++)
+        {
+            int index = i;
+            var a = _plan.Agents[i];
+            var (route, tone) = Route(a);
+            var avatar = new PlatformAvatar { Provider = a.Provider, Size = 28, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+            var words = Kit.Col(
+                new TextBlock { Text = a.Name, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
+                new TextBlock { Text = $"{Platforms.ForDisplay(a.Provider).Label} · {RouteDetail(a)}", FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = RouteDetail(a) }.Brush(TextBlock.ForegroundProperty, "Text3Brush"));
+            var pill = Kit.Pill(route, tone);
+            pill.VerticalAlignment = VerticalAlignment.Center;
+            pill.Margin = new Thickness(8, 0, 0, 0);
+            var line = new DockPanel();
+            DockPanel.SetDock(avatar, Dock.Left);
+            DockPanel.SetDock(pill, Dock.Right);
+            line.Children.Add(avatar);
+            line.Children.Add(pill);
+            line.Children.Add(words);
+            var box = new Border { Padding = new Thickness(8, 7, 8, 7), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Child = line };
+            box.SetResourceReference(Border.BackgroundProperty, index == _editingIndex ? "AccentBgBrush" : "Surface2Brush");
+            box.SetResourceReference(Border.BorderBrushProperty, index == _editingIndex ? "AccentLineBrush" : "LineBrush");
+            var row = new Button { Content = box, Margin = new Thickness(0, 0, 0, 6), ToolTip = $"Change {a.Name}" }.Styled("BareButton");
+            row.Click += (_, _) => EditAgent(index);
+            System.Windows.Automation.AutomationProperties.SetName(row, a.Name);
+            p.Children.Add(row);
+        }
+        return p;
+    }
+
+    /// <summary>Leaving the form saves it, as Next does; a blank new form is simply dropped.</summary>
+    private void EditAgent(int index)
+    {
+        if (index == _editingIndex) return;
+        var target = _plan.Agents[index];
+        if (_editing is not null && !SaveEditing()) return;
+        _editingIndex = _plan.Agents.IndexOf(target);
+        _editing = Copy(target);
+        Go(_page);
+    }
+
+    private void StartNewAgent()
+    {
+        if (_editing is not null && !SaveEditing()) return;
+        _editing = NewDraft();
+        _editingIndex = -1;
+        Go(_page);
     }
 
     private UIElement AgentForm(SetupAgent a)
     {
         var form = new StackPanel();
-        form.Children.Add(new TextBlock { Text = "Platform", Style = (Style)FindResource("FieldLabel") });
-        var cards = new UniformGrid { Columns = 4, Margin = new Thickness(0, 2, 0, 6) };
+        bool isNew = _editingIndex < 0;
+        form.Children.Add(Kit.Text(isNew ? (_plan.Agents.Count == 0 ? "First agent" : "New agent") : $"Change {_plan.Agents[_editingIndex].Name}", 15, bold: true).Margin(0, 0, 0, 10));
+
+        form.Children.Add(Kit.Label("Platform"));
+        var cards = new UniformGrid { Columns = 4, Margin = new Thickness(0, 2, 0, 4) };
         foreach (var plat in Platforms.All)
         {
-            var content = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
-            content.Children.Add(new PlatformAvatar { Provider = plat.Name, Size = 24 });
-            content.Children.Add(new TextBlock { Text = plat.Label, FontSize = 12, FontWeight = FontWeights.SemiBold, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
-            var card = new System.Windows.Controls.RadioButton { Style = (Style)FindResource("PlatformCard"), GroupName = "SetupPlatform", Content = content, IsChecked = a.Provider == plat.Name };
+            var content = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+            content.Children.Add(new PlatformAvatar { Provider = plat.Name, Size = 22, HorizontalAlignment = HorizontalAlignment.Center });
+            content.Children.Add(new TextBlock { Text = plat.Label, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 0), TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap });
+            var card = new RadioButton { Style = (Style)FindResource("PlatformCard"), GroupName = "SetupPlatform", Content = content, IsChecked = a.Provider == plat.Name, ToolTip = plat.Label };
             System.Windows.Automation.AutomationProperties.SetName(card, plat.Label);
             // Checked, not Click: the keyboard and screen readers select a card without clicking it.
             card.Checked += (_, _) =>
             {
                 if (a.Provider == plat.Name) return;
-                a.Provider = plat.Name; _editingProvider = plat.Name; a.SessionTarget = ""; a.SessionNote = "";
+                a.Provider = plat.Name;
+                _lastProvider = plat.Name;
+                a.SessionTarget = "";
+                a.SessionNote = "";
+                if (GuidedSetup.IsRemote(plat.Name)) a.MakeKey = false;
                 Dispatcher.BeginInvoke(() => Go(_page));
             };
             cards.Children.Add(card);
         }
         form.Children.Add(cards);
 
-        form.Children.Add(new TextBlock { Text = "Name", Style = (Style)FindResource("FieldLabel") });
-        var name = new System.Windows.Controls.TextBox { Text = a.Name, Width = 260, HorizontalAlignment = System.Windows.HorizontalAlignment.Left };
-        name.TextChanged += (_, _) => a.Name = name.Text.Trim();
-        form.Children.Add(name);
-        form.Children.Add(Para("Use the name the agent signs its notes with. It also names its mailbox folder.", "Text3Brush", 4));
-
         var platform = Platforms.ForDisplay(a.Provider);
+        bool emailOnly = !platform.SessionCapable && !IsMcp(a);
+
+        var name = new TextBox { Text = a.Name };
+        System.Windows.Automation.AutomationProperties.SetName(name, "Agent name");
+        name.TextChanged += (_, _) => a.Name = name.Text.Trim();
+        var email = new TextBox { Text = a.Email };
+        System.Windows.Automation.AutomationProperties.SetName(email, emailOnly ? "Email address" : "Backup email");
+        email.TextChanged += (_, _) => a.Email = email.Text.Trim();
+        form.Children.Add(Columns(
+            Kit.Col(Kit.Label("Name"), name, Note("The name it signs its notes with. It also names its mailbox.")),
+            Kit.Col(Kit.Label(emailOnly ? "Email address for alerts" : "Backup email (optional)"), email,
+                Note(emailOnly ? "Sent through AgentMail; add its key in Settings → Email after setup." : "Used only when the main alert fails. Needs AgentMail (Settings → Email)."))).Margin(0, 6, 0, 0));
+
         if (platform.SessionCapable)
         {
-            form.Children.Add(new TextBlock { Text = $"{platform.Label} session to wake", Style = (Style)FindResource("FieldLabel"), Margin = new Thickness(0, 8, 0, 2) });
+            form.Children.Add(Kit.Label($"{platform.Label} session to wake").Margin(0, 12, 0, 5));
             var sessions = new StackPanel();
-            var status = Para("Looking for sessions…", "Text3Brush");
+            var status = Kit.Text("Looking for sessions…", 12, "Text3Brush");
             sessions.Children.Add(status);
             form.Children.Add(sessions);
-            _ = FillSessionsAsync(a, platform, sessions, status);
+            _ = FillSessionsAsync(a, platform, sessions);
         }
         else if (McpPlatforms.For(a.Provider) is { } mcp)
         {
-            form.Children.Add(new TextBlock { Text = $"Alerts go to {mcp.Label} as MCP tasks", Style = (Style)FindResource("FieldLabel"), Margin = new Thickness(0, 8, 0, 2) });
-            var signedIn = _engine.McpPlugin.SignedIn(mcp.ServerUrl);
-            var state = Para(signedIn ? $"✓ Signed in to {mcp.Label}." : $"Sign in once with the {mcp.Label} account; your browser opens the sign-in page.", signedIn ? "GreenBrush" : "TextBrush");
+            form.Children.Add(Kit.Label($"Alerts go to {mcp.Label} as MCP tasks").Margin(0, 12, 0, 5));
+            var signedIn = Engine.McpPlugin.SignedIn(mcp.ServerUrl);
+            var state = Kit.Text(signedIn ? $"✓ Signed in to {mcp.Label}." : $"Sign in once with the {mcp.Label} account; your browser opens the sign-in page.", 12.5, signedIn ? "GreenBrush" : "TextBrush", wrap: true);
             form.Children.Add(state);
             if (!signedIn)
-                form.Children.Add(Row(Button($"Sign in to {mcp.Label}…", async () =>
+                form.Children.Add(Kit.Row(Kit.Btn($"Sign in to {mcp.Label}…", async () =>
                 {
                     state.Text = "Finish signing in in your browser (up to five minutes)…";
                     try
                     {
-                        await Task.Run(() => _engine.McpSignInAsync(mcp.ServerUrl, Open, CancellationToken.None));
+                        await Task.Run(() => Engine.McpSignInAsync(mcp.ServerUrl, Open, CancellationToken.None));
                         state.Text = $"✓ Signed in to {mcp.Label}.";
                         state.SetResourceReference(TextBlock.ForegroundProperty, "GreenBrush");
                     }
@@ -381,51 +681,50 @@ public sealed class SetupWindow : Window
                         state.Text = $"✕ Sign-in failed: {ex.Message}";
                         state.SetResourceReference(TextBlock.ForegroundProperty, "RedBrush");
                     }
-                }, "BtnSmPrimary")));
+                }, "BtnSmPrimary")).Margin(0, 6, 0, 0));
         }
 
-        form.Children.Add(new TextBlock
-        {
-            Text = platform.SessionCapable || McpPlatforms.For(a.Provider) is not null ? "Backup email (optional)" : "Email address for alerts",
-            Style = (Style)FindResource("FieldLabel"), Margin = new Thickness(0, 8, 0, 2)
-        });
-        var email = new System.Windows.Controls.TextBox { Text = a.Email, Width = 320, HorizontalAlignment = System.Windows.HorizontalAlignment.Left };
-        email.TextChanged += (_, _) => a.Email = email.Text.Trim();
-        form.Children.Add(email);
-        form.Children.Add(Para(platform.SessionCapable || McpPlatforms.For(a.Provider) is not null
-            ? "Used only when the main alert fails. Email needs an AgentMail account (Settings → AgentMail after setup)."
-            : "Email alerts are sent through AgentMail; set up its key under Settings → AgentMail after setup.", "Text3Brush", 4));
-
-        form.Children.Add(new TextBlock { Text = "Shared folders it follows", Style = (Style)FindResource("FieldLabel"), Margin = new Thickness(0, 8, 0, 2) });
+        form.Children.Add(Kit.Label("Shared folders it follows").Margin(0, 12, 0, 5));
+        var folders = new WrapPanel();
         foreach (var f in GuidedSetup.SharedFolders)
-        {
-            var box = new System.Windows.Controls.CheckBox { Content = $"{f.Name} ({FolderRoles.Label(f.Role)})", IsChecked = a.SharedFolders.Contains(f.Name), Margin = new Thickness(0, 2, 0, 2), ToolTip = f.Description };
-            OnToggle(box, v =>
+            folders.Children.Add(Toggle(f.Name, a.SharedFolders.Contains(f.Name), on =>
             {
                 a.SharedFolders.Remove(f.Name);
-                if (v) a.SharedFolders.Add(f.Name);
-            });
-            form.Children.Add(box);
-        }
-        form.Children.Add(Para("Its own mailbox and Teams\\All are always included.", "Text3Brush", 4));
+                if (on) a.SharedFolders.Add(f.Name);
+            }, f.Description));
+        form.Children.Add(folders);
+        form.Children.Add(Note("Its own mailbox and Teams\\All are always included.", 0));
 
-        var add = Button("Add agent", () => { if (SaveEditing()) Go(_page); }, "BtnSmPrimary");
-        add.Margin = new Thickness(0, 10, 0, 0);
-        form.Children.Add(Row(add));
+        bool remote = GuidedSetup.IsRemote(a.Provider);
+        var key = Check("Also create a Limited API/MCP key", a.MakeKey && !remote, v => a.MakeKey = v).Margin(0, 14, 0, 0);
+        key.IsEnabled = !remote;
+        form.Children.Add(key);
+        form.Children.Add(Note(remote
+            ? "Only agents on this PC can use the API and MCP connector."
+            : "Lets the agent read and post notes and change its own settings over MCP or the local API. The key is shown once, when setup finishes."));
+
+        var save = Kit.Btn(isNew ? "Add agent" : "Save changes", () => { if (SaveEditing()) Go(_page); }, "BtnSmPrimary");
+        var buttons = Kit.Row(save).Margin(0, 16, 0, 0);
+        if (!isNew)
+        {
+            buttons.Children.Add(Kit.Btn("Cancel", () => { _editing = NewDraft(); _editingIndex = -1; Go(_page); }, "BtnSmGhost"));
+            buttons.Children.Add(Kit.Btn("Remove", () => RemoveAgent(_editingIndex), "BtnSmDanger"));
+        }
+        form.Children.Add(buttons);
         return form;
     }
 
-    private async Task FillSessionsAsync(SetupAgent a, PlatformInfo platform, StackPanel host, TextBlock status)
+    private async Task FillSessionsAsync(SetupAgent a, PlatformInfo platform, StackPanel host)
     {
         List<DiscoveredSession> found;
         try { found = await Task.Run(() => SessionDiscovery.Discover(platform.Kind, 40)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { found = []; }
-        if (!host.IsLoaded && host.Parent is null) return;
+        if (host.Parent is null) return;
         var list = found.OrderByDescending(s => s.IsRunning).ThenByDescending(s => s.LastActiveUtc).Take(30).ToList();
         host.Children.Clear();
         if (list.Count == 0)
         {
-            host.Children.Add(Para($"No {platform.Label} sessions found. Start the agent's session, then pick a different platform and back to refresh, or set it later on the Agents page.", "AmberBrush"));
+            host.Children.Add(Kit.Text($"No {platform.Label} sessions found. Start the agent's session, then pick another platform and back to look again, or choose it later on the agent's page.", 12.5, "AmberBrush", wrap: true));
             return;
         }
 
@@ -448,25 +747,22 @@ public sealed class SetupWindow : Window
         DockPanel.SetDock(arrow, Dock.Right);
         content.Children.Add(arrow);
         content.Children.Add(label);
-        var pick = new System.Windows.Controls.Button
+        var pick = new Button
         {
             Style = (Style)FindResource("BtnSm"),
             Content = content,
-            HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
-            HorizontalContentAlignment = System.Windows.HorizontalAlignment.Stretch,
-            MinWidth = 320,
-            MaxWidth = 560,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
         };
         System.Windows.Automation.AutomationProperties.SetName(pick, "Choose a session");
         pick.Click += (_, _) =>
         {
-            var menu = new System.Windows.Controls.ContextMenu { PlacementTarget = pick, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom, MinWidth = pick.ActualWidth };
+            var menu = new ContextMenu { PlacementTarget = pick, Placement = PlacementMode.Bottom, MinWidth = pick.ActualWidth };
             foreach (var s in list)
             {
                 var head = new TextBlock();
                 head.Inlines.Add(new System.Windows.Documents.Run(s.Name) { FontWeight = FontWeights.SemiBold });
                 head.Inlines.Add(new System.Windows.Documents.Run("  ·  " + State(s)));
-                var item = new System.Windows.Controls.MenuItem { Header = head, IsCheckable = false, IsChecked = s.Id == a.SessionTarget };
+                var item = new MenuItem { Header = head, IsCheckable = false, IsChecked = s.Id == a.SessionTarget };
                 System.Windows.Automation.AutomationProperties.SetName(item, s.Name);
                 item.Click += (_, _) => { a.SessionTarget = s.Id; a.SessionNote = s.Name; ShowChoice(); };
                 menu.Items.Add(item);
@@ -475,25 +771,26 @@ public sealed class SetupWindow : Window
         };
         ShowChoice();
         host.Children.Add(pick);
-        host.Children.Add(Para("Pick the session this agent runs in. A running session is woken straight away.", "Text3Brush", 4));
+        host.Children.Add(Note("A running session is woken straight away."));
     }
 
-    /// <summary>Checks the agent being edited and adds it to the list. False (with a message) when something is missing.</summary>
+    /// <summary>Checks the form and puts the agent in the list. False (with a message) when something is missing.</summary>
     private bool SaveEditing()
     {
         var a = _editing;
         if (a is null) return true;
+        bool isNew = _editingIndex < 0;
         bool blank = a.Name.Length == 0 && a.Email.Length == 0 && a.SessionTarget.Length == 0;
-        if (blank) { _editing = null; return true; }
+        if (blank && isNew) { _editing = null; return true; }
         if (!ConfigStore.IsValidRecipientName(a.Name, out var reason)) { Ask(reason); return false; }
-        if (_plan.Agents.Any(x => x.Name.Equals(a.Name, StringComparison.OrdinalIgnoreCase))
-            || _engine.Config.Data.Recipients.Any(r => r.Name.Equals(a.Name, StringComparison.OrdinalIgnoreCase)))
+        if (_plan.Agents.Where((x, i) => i != _editingIndex).Any(x => x.Name.Equals(a.Name, StringComparison.OrdinalIgnoreCase))
+            || Engine.Config.Data.Recipients.Any(r => r.Name.Equals(a.Name, StringComparison.OrdinalIgnoreCase)))
         {
             Ask($"There is already an agent named {a.Name}.");
             return false;
         }
         var platform = Platforms.ForDisplay(a.Provider);
-        if (!platform.SessionCapable && McpPlatforms.For(a.Provider) is null && a.Email.Length == 0)
+        if (!platform.SessionCapable && !IsMcp(a) && a.Email.Length == 0)
         {
             Ask($"{platform.Label} agents are alerted by email: enter {a.Name}'s email address.");
             return false;
@@ -503,94 +800,216 @@ public sealed class SetupWindow : Window
             Ask($"'{a.Email}' doesn't look like an email address.");
             return false;
         }
-        _plan.Agents.Add(a);
+        if (GuidedSetup.IsRemote(a.Provider)) a.MakeKey = false;
+
+        if (isNew) _plan.Agents.Add(a);
+        else
+        {
+            var old = _plan.Agents[_editingIndex].Name;
+            _plan.Agents[_editingIndex] = a;
+            if (!old.Equals(a.Name, StringComparison.Ordinal))
+                foreach (var g in _plan.Groups)
+                    for (int i = 0; i < g.Members.Count; i++)
+                        if (g.Members[i].Equals(old, StringComparison.OrdinalIgnoreCase)) g.Members[i] = a.Name;
+        }
         _editing = null;
+        _editingIndex = -1;
         return true;
     }
 
-    // ----- Groups ---------------------------------------------------------------------------------
+    private void RemoveAgent(int index)
+    {
+        var name = _plan.Agents[index].Name;
+        _plan.Agents.RemoveAt(index);
+        foreach (var g in _plan.Groups) g.Members.RemoveAll(m => m.Equals(name, StringComparison.OrdinalIgnoreCase));
+        _plan.Groups.RemoveAll(g => g.Members.Count == 0);
+        _groupMembers.Remove(name);
+        _editing = NewDraft();
+        _editingIndex = -1;
+        Go(_page);
+    }
+
+    // ----- 4. Groups ------------------------------------------------------------------------------
 
     private UIElement GroupsPage()
     {
         var p = new StackPanel();
         p.Children.Add(Title1("Groups"));
-        p.Children.Add(Para("A group is a set of agents that share a folder: a note in the group's Teams folder alerts every member. Use groups for a project team, a set of reviewers, or anyone who should hear the same news."));
-        var all = new StackPanel();
-        all.Children.Add(new TextBlock { Text = "All", FontWeight = FontWeights.SemiBold });
-        all.Children.Add(Para($"Every agent: {string.Join(", ", _plan.Agents.Select(a => a.Name))}. Folder: Teams\\All. Made for you, so there is always one place that reaches everyone."));
-        p.Children.Add(Card(all));
+        p.Children.Add(Lead("A group is a set of agents that share a folder: a note in the group's Teams folder alerts every member. Use groups for a project team, a set of reviewers, or a brainstorm."));
 
-        foreach (var (gName, members) in _plan.Groups.ToList())
+        var list = new StackPanel();
+        list.Children.Add(Kit.Label("Your groups").Margin(0, 4, 0, 8));
+        list.Children.Add(GroupRow(GuidedSetup.AllGroup, _plan.Agents.Select(a => a.Name).ToList(), Kit.Pill("Required"), "Made for you, so there is always one place that reaches everyone."));
+        foreach (var g in _plan.Groups.ToList())
         {
-            var line = new DockPanel();
-            var remove = Button("Remove", () => { _plan.Groups.RemoveAll(g => g.Name == gName); Go(_page); }, "BtnSmGhost");
-            DockPanel.SetDock(remove, Dock.Right);
-            line.Children.Add(remove);
-            line.Children.Add(new TextBlock { Text = $"{gName}  ·  {string.Join(", ", members)}  ·  Teams\\{gName}", VerticalAlignment = VerticalAlignment.Center });
-            p.Children.Add(Card(line));
+            var remove = Kit.Btn("Remove", () => { _plan.Groups.Remove(g); Go(_page); }, "BtnSmGhost").Margin(6, 0, 0, 0);
+            System.Windows.Automation.AutomationProperties.SetName(remove, $"Remove {g.Name}");
+            var badges = Kit.Row(Kit.Pill(g.EmailRightAway ? "Email right away" : "Standard", g.EmailRightAway ? "accent" : ""), remove);
+            list.Children.Add(GroupRow(g.Name, g.Members, badges, null));
         }
 
-        p.Children.Add(Heading("Add a group (optional)"));
         var form = new StackPanel();
-        var name = new System.Windows.Controls.TextBox { Width = 240, HorizontalAlignment = System.Windows.HorizontalAlignment.Left };
-        form.Children.Add(new TextBlock { Text = "Group name", Style = (Style)FindResource("FieldLabel") });
+        form.Children.Add(Kit.Text("Add a group (optional)", 15, bold: true).Margin(0, 0, 0, 10));
+        form.Children.Add(Kit.Label("Group name"));
+        var name = new TextBox { Text = _groupName, Width = 260, HorizontalAlignment = HorizontalAlignment.Left };
+        System.Windows.Automation.AutomationProperties.SetName(name, "Group name");
+        name.TextChanged += (_, _) => _groupName = name.Text;
         form.Children.Add(name);
-        form.Children.Add(new TextBlock { Text = "Members", Style = (Style)FindResource("FieldLabel"), Margin = new Thickness(0, 8, 0, 2) });
-        var boxes = _plan.Agents.Select(a => new System.Windows.Controls.CheckBox { Content = a.Name, Margin = new Thickness(0, 2, 0, 2) }).ToList();
-        foreach (var b in boxes) form.Children.Add(b);
-        var add = Button("Add group", () =>
-        {
-            var n = name.Text.Trim();
-            var members = boxes.Where(b => b.IsChecked == true).Select(b => (string)b.Content).ToList();
-            if (!ConfigStore.IsValidRecipientName(n, out var reason)) { Ask(reason.Replace("agent", "group").Replace("Agent", "Group")); return; }
-            if (n.Equals(GuidedSetup.AllGroup, StringComparison.OrdinalIgnoreCase) || _plan.Groups.Any(g => g.Name.Equals(n, StringComparison.OrdinalIgnoreCase)))
-            { Ask($"There is already a group named {n}."); return; }
-            if (members.Count == 0) { Ask("Tick at least one member."); return; }
-            _plan.Groups.Add((n, members));
-            Go(_page);
-        }, "BtnSmPrimary");
-        add.Margin = new Thickness(0, 10, 0, 0);
-        form.Children.Add(Row(add));
-        p.Children.Add(Card(form));
+        form.Children.Add(Kit.Label("Members").Margin(0, 12, 0, 5));
+        var members = new WrapPanel();
+        foreach (var a in _plan.Agents)
+            members.Children.Add(Toggle(a.Name, _groupMembers.Contains(a.Name), on => { if (on) _groupMembers.Add(a.Name); else _groupMembers.Remove(a.Name); }));
+        form.Children.Add(members);
+
+        form.Children.Add(Kit.Label("Alert rules").Margin(0, 10, 0, 5));
+        var standard = Kit.Chip("Standard", "GroupRule", !_groupEmailNow, () => _groupEmailNow = false);
+        var now = Kit.Chip("Brainstorming: email right away", "GroupRule", _groupEmailNow, () => _groupEmailNow = true);
+        System.Windows.Automation.AutomationProperties.SetName(standard, "Standard");
+        System.Windows.Automation.AutomationProperties.SetName(now, "Brainstorming: email right away");
+        form.Children.Add(Kit.Row(standard, now));
+        form.Children.Add(Note("Standard: each member is alerted its usual way, with its own batching and limits. Email right away: email alerts for this group's notes go out at once instead of waiting for a batch, which suits a live brainstorm. You can change a group's alert rules later on its page.", 6));
+        form.Children.Add(Kit.Row(Kit.Btn("Add group", () => { if (AddGroup()) Go(_page); }, "BtnSmPrimary")).Margin(0, 14, 0, 0));
+
+        p.Children.Add(Columns(Panel(list, 0), Panel(form, 0), 330));
         return p;
     }
 
-    // ----- Finish ---------------------------------------------------------------------------------
-
-    private UIElement FinishPage()
+    private UIElement GroupRow(string name, List<string> members, UIElement badges, string? note)
     {
         var p = new StackPanel();
-        p.Children.Add(Title1("Ready"));
-        p.Children.Add(Para("Asterism will:"));
-        var steps = new List<string>
-        {
-            (_plan.CreateFolders ? "make the hub folder " : "use the hub folder ") + _plan.HubPath +
-            (_plan.CreateFolders ? ", with Team Room, Bulletin Board, Help Desk, a mailbox per agent and a Teams folder per group" : ""),
-            $"add {_plan.Agents.Count} agent{(_plan.Agents.Count == 1 ? "" : "s")}: {string.Join(", ", _plan.Agents.Select(a => a.Name))}",
-            "make the All group" + (_plan.Groups.Count > 0 ? " and " + string.Join(", ", _plan.Groups.Select(g => g.Name)) : "")
-        };
-        foreach (var s in steps) p.Children.Add(Para("•  " + s, "TextBrush"));
+        p.Children.Add(Kit.Split(Kit.Text(name, 13.5, bold: true), badges));
+        p.Children.Add(Kit.Text(members.Count == 0 ? "No members yet" : string.Join(", ", members), 12, "Text2Brush", wrap: true).Margin(0, 4, 0, 0));
+        p.Children.Add(Kit.Text($"Teams\\{name}", 11.5, "Text3Brush").Margin(0, 2, 0, 0));
+        if (note is not null) p.Children.Add(Note(note));
+        var b = new Border { Padding = new Thickness(10, 8, 10, 8), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 0, 8), Child = p };
+        b.SetResourceReference(Border.BackgroundProperty, "Surface2Brush");
+        b.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
+        return b;
+    }
 
-        var welcome = new System.Windows.Controls.CheckBox { Content = "Send each agent a welcome note (recommended)", IsChecked = _sendWelcome, Margin = new Thickness(0, 12, 0, 2) };
-        OnToggle(welcome, v => _sendWelcome = v);
-        p.Children.Add(welcome);
-        p.Children.Add(Para("Each note goes in the agent's own mailbox and explains the setup: its folders, the shared folders and what they're for, the other agents and groups, and how to post and reply. The alert for it is also the test that the agent's alerts work.", "Text3Brush"));
+    /// <summary>Adds the group in the form. False (with a message) when the name or members aren't right.</summary>
+    private bool AddGroup()
+    {
+        var n = _groupName.Trim();
+        if (!ConfigStore.IsValidRecipientName(n, out var reason)) { Ask(reason.Replace("agent", "group").Replace("Agent", "Group")); return false; }
+        if (n.Equals(GuidedSetup.AllGroup, StringComparison.OrdinalIgnoreCase) || _plan.Groups.Any(g => g.Name.Equals(n, StringComparison.OrdinalIgnoreCase))
+            || Engine.Config.Data.Groups.Any(g => g.Name.Equals(n, StringComparison.OrdinalIgnoreCase)))
+        { Ask($"There is already a group named {n}."); return false; }
+        var members = _plan.Agents.Select(a => a.Name).Where(_groupMembers.Contains).ToList();
+        if (members.Count == 0) { Ask($"Pick at least one member for {n}."); return false; }
+        _plan.Groups.Add(new SetupGroup { Name = n, Members = members, EmailRightAway = _groupEmailNow });
+        _groupName = "";
+        _groupMembers.Clear();
+        _groupEmailNow = false;
+        return true;
+    }
+
+    // ----- 5. Review ------------------------------------------------------------------------------
+
+    private UIElement ReviewPage()
+    {
+        var p = new StackPanel();
+        p.Children.Add(Title1("Review"));
+        p.Children.Add(Lead("Check what setup will do. Finishing makes the folders, saves the agents and groups, and sends each agent its welcome note."));
+
+        UIElement Header(string title, int step) =>
+            Kit.Split(Kit.Text(title, 14, bold: true), Kit.Btn("Change", () => Go(step), "BtnSmGhost").Tip($"Back to {StepNames[step]}")).Margin(0, 0, 0, 10);
+
+        var hub = new StackPanel();
+        hub.Children.Add(Header("Hub & folders", 1));
+        hub.Children.Add(Kit.Mono(_plan.HubPath, 11.5));
+        hub.Children.Add(Kit.Text(_plan.CreateFolders
+            ? "Makes: " + string.Join(", ", GuidedSetup.SharedFolders.Select(f => f.Name)) + $", a mailbox for each agent, and a Teams folder for each group."
+            : "Uses the hub as it is; makes only the mailboxes and group folders.", 12, "Text2Brush", wrap: true).Margin(0, 8, 0, 0));
+        hub.Children.Add(Kit.Text(_plan.OwnerName.Length > 0 ? $"Your name: {_plan.OwnerName}" : "Your name: not set (alerts say \"the owner\")", 12, "Text2Brush", wrap: true).Margin(0, 8, 0, 0));
+
+        var agents = new StackPanel();
+        agents.Children.Add(Header($"Agents ({_plan.Agents.Count})", 2));
+        foreach (var a in _plan.Agents)
+        {
+            var (route, tone) = Route(a);
+            var badges = new WrapPanel { Margin = new Thickness(0, 3, 0, 0) };
+            badges.Children.Add(Kit.Pill(route, tone).Margin(0, 0, 4, 2));
+            if (a.MakeKey) badges.Children.Add(Kit.Pill("Key", "accent", "Gets a Limited API/MCP key, shown once when setup finishes.").Margin(0, 0, 4, 2));
+            if (a.Email.Length > 0 && !(Platforms.ForDisplay(a.Provider) is { SessionCapable: false } && !IsMcp(a)))
+                badges.Children.Add(Kit.Pill("Backup email").Margin(0, 0, 4, 2));
+            var avatar = new PlatformAvatar { Provider = a.Provider, Size = 22, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Top };
+            var line = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            DockPanel.SetDock(avatar, Dock.Left);
+            line.Children.Add(avatar);
+            line.Children.Add(Kit.Col(Kit.Text(a.Name, 13, bold: true), badges));
+            agents.Children.Add(line);
+        }
+
+        var groups = new StackPanel();
+        groups.Children.Add(Header($"Groups ({_plan.Groups.Count + 1})", 3));
+        void GroupLine(string name, int count, string rule, string tone)
+        {
+            var pill = Kit.Pill(rule, tone);
+            pill.VerticalAlignment = VerticalAlignment.Center;
+            groups.Children.Add(Kit.Split(Kit.Col(Kit.Text(name, 13, bold: true), Kit.Text($"{count} member{(count == 1 ? "" : "s")}", 12, "Text2Brush")), pill).Margin(0, 0, 0, 10));
+        }
+        GroupLine(GuidedSetup.AllGroup, _plan.Agents.Count, "Standard", "");
+        foreach (var g in _plan.Groups) GroupLine(g.Name, g.Members.Count, g.EmailRightAway ? "Email right away" : "Standard", g.EmailRightAway ? "accent" : "");
+
+        var cards = new Grid();
+        for (int i = 0; i < 5; i++) cards.ColumnDefinitions.Add(new ColumnDefinition { Width = i % 2 == 1 ? new GridLength(12) : new GridLength(1, GridUnitType.Star) });
+        var hubCard = Panel(hub, 0); Grid.SetColumn(hubCard, 0);
+        var agentCard = Panel(agents, 0); Grid.SetColumn(agentCard, 2);
+        var groupCard = Panel(groups, 0); Grid.SetColumn(groupCard, 4);
+        cards.Children.Add(hubCard);
+        cards.Children.Add(agentCard);
+        cards.Children.Add(groupCard);
+        p.Children.Add(cards.Margin(0, 0, 0, 16));
+
+        p.Children.Add(Check("Send each agent a welcome note (recommended)", _sendWelcome, v => { _sendWelcome = v; SetNextText(); }));
+        p.Children.Add(Note("Each note goes in the agent's own mailbox and explains the setup: its folders, the shared folders and what they're for, the other agents and groups, and how to post and reply. Its alert also tests that the agent can be reached.", 4).Margin(24, 4, 0, 10));
 
         // Only the real copy (default data folder) may touch the startup entry, never a test copy run with --data-dir.
         if (IsDefaultData)
         {
-            var startup = new System.Windows.Controls.CheckBox { Content = "Start Asterism with Windows", IsChecked = _startWithWindows, Margin = new Thickness(0, 10, 0, 2) };
-            OnToggle(startup, v => _startWithWindows = v);
-            p.Children.Add(startup);
-            p.Children.Add(Para("Alerts are only sent while Asterism is running.", "Text3Brush"));
+            p.Children.Add(Check("Start Asterism with Windows", _startWithWindows, v => _startWithWindows = v));
+            p.Children.Add(Note("Alerts are only sent while Asterism is running.", 4).Margin(24, 4, 0, 10));
         }
 
-        if (_engine.Config.Data.Settings.Paused)
-            p.Children.Add(Card(Para("Alerts are paused. Setup leaves them paused, so the welcome notes (and anything else held) go out only when you click Resume Alerts.", "TextBrush"), "AmberBgBrush", "AmberBrush"));
-        if (_plan.Agents.Any(a => a.Email.Length > 0) && string.IsNullOrWhiteSpace(_engine.Config.Data.Settings.AgentMailKeyFile))
-            p.Children.Add(Card(Para("Some agents get email alerts or backup emails. Set up AgentMail under Settings → AgentMail after setup, or those emails can't be sent.", "TextBrush"), "AmberBgBrush", "AmberBrush"));
+        // Everything worth knowing before finishing, in one list.
+        var notes = new List<string>();
+        if (Engine.Config.Data.Settings.Paused)
+            notes.Add("Alerts are paused. Setup leaves them paused, so the welcome notes (and anything else held) go out only when you click Resume Alerts.");
+        var remote = _plan.Agents.Where(a => GuidedSetup.IsRemote(a.Provider)).Select(a => a.Name).ToList();
+        if (remote.Count > 0 && !HubInCloud)
+            notes.Add($"{string.Join(", ", remote)} {(remote.Count == 1 ? "runs" : "run")} online and can't read a hub on this PC's disk. Change the hub to a cloud drive folder first.");
+        var emailNames = _plan.Agents.Where(a => a.Email.Length > 0).Select(a => a.Name).ToList();
+        if (emailNames.Count > 0 && !AgentMailKeySaved)
+            notes.Add($"{string.Join(", ", emailNames)} {(emailNames.Count == 1 ? "uses" : "use")} email, which needs an AgentMail key. Add it in Settings → Email after setup.");
+        var noSession = _plan.Agents.Where(a => Platforms.ForDisplay(a.Provider).SessionCapable && a.SessionTarget.Length == 0).Select(a => a.Name).ToList();
+        if (noSession.Count > 0)
+            notes.Add($"No session chosen for {string.Join(", ", noSession)}, so {(noSession.Count == 1 ? "its" : "their")} alerts can't be delivered yet. Choose one on the agent's page after setup.");
+        var notSignedIn = _plan.Agents.Where(a => McpPlatforms.For(a.Provider) is { } m && !Engine.McpPlugin.SignedIn(m.ServerUrl)).Select(a => a.Name).ToList();
+        if (notSignedIn.Count > 0)
+            notes.Add($"{string.Join(", ", notSignedIn)} isn't signed in yet, so MCP tasks can't be sent. Sign in on the agent's page.");
+        if (notes.Count > 0)
+        {
+            var list = Kit.Col(Kit.Text(notes.Count == 1 ? "Before you finish" : $"Before you finish ({notes.Count})", 13, bold: true).Margin(0, 0, 0, 4));
+            foreach (var n in notes) list.Children.Add(Kit.Text("•  " + n, 12.5, "TextBrush", wrap: true).Margin(0, 3, 0, 0));
+            p.Children.Add(Warning(list));
+        }
         return p;
     }
+
+    private bool AgentMailKeySaved
+    {
+        get
+        {
+            var f = Engine.Config.Data.Settings.AgentMailKeyFile;
+            return !string.IsNullOrWhiteSpace(f) && File.Exists(f);
+        }
+    }
+
+    private bool IsDefaultData =>
+        Path.GetFullPath(Engine.DataDir).TrimEnd('\\').Equals(Path.GetFullPath(TimeHelper.DefaultDataDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+
+    // ----- Finish ---------------------------------------------------------------------------------
 
     private void Finish()
     {
@@ -610,38 +1029,52 @@ public sealed class SetupWindow : Window
             return;
         }
 
+        // Keys are made now; only their fingerprints are saved, and each key is shown once on the results page.
+        var keys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var a in _plan.Agents)
+        {
+            a.KeyHash = a.KeyHint = "";
+            if (!a.MakeKey || GuidedSetup.IsRemote(a.Provider)) continue;
+            var (key, hash, hint) = ConnectorKeys.Create();
+            a.KeyHash = hash;
+            a.KeyHint = hint;
+            keys[a.Name] = key;
+        }
+
         var now = TimeHelper.UnixNow();
         // Setup never changes Pause: if alerts were paused, they stay paused (and everything held stays held)
         // until Resume Alerts is clicked.
-        var res = _engine.Config.Update(c => GuidedSetup.Apply(c, _plan, now));
+        var res = Engine.Config.Update(c => GuidedSetup.Apply(c, _plan, now));
         if (!res.Ok) { Ask($"The settings couldn't be saved: {res.Error}"); return; }
-        _engine.LogLine("INFO", $"Guided setup finished: hub {_plan.HubPath}, agents {string.Join(", ", _plan.Agents.Select(a => a.Name))}.");
-        if (_startWithWindows && IsDefaultData && StartupRegistry.SetStartWithWindows(true) is { } err) _engine.LogLine("WARN", $"Start with Windows: {err}");
+        foreach (var (n, k) in keys) _newKeys[n] = k;
+        Engine.LogLine("INFO", $"Guided setup finished: hub {_plan.HubPath}, agents {string.Join(", ", _plan.Agents.Select(a => a.Name))}" +
+                               (keys.Count > 0 ? $", keys for {string.Join(", ", keys.Keys)}." : "."));
+        if (_startWithWindows && IsDefaultData && StartupRegistry.SetStartWithWindows(true) is { } err) Engine.LogLine("WARN", $"Start with Windows: {err}");
+        _shell.RefreshNow();
 
-        if (!_sendWelcome || _plan.Agents.Count == 0) { Close(); return; }
-
-        // The new folders are seeded first (empty), so the welcome notes written next count as new and are alerted.
-        _body.Content = Para("Writing the welcome notes…", "TextBrush");
-        _ = WriteWelcomeNotesAsync();
+        _done = true;
         _back.Visibility = Visibility.Collapsed;
         _skip.Visibility = Visibility.Collapsed;
-        _next.Content = "Close";
-        _page = int.MaxValue;
-        _next.IsEnabled = false;
+        _stepText.Text = "";
+        _next.Content = "Open Asterism";
+        RenderRail();
+        ShowResults();
+        if (_sendWelcome && _plan.Agents.Count > 0) _ = WriteWelcomeNotesAsync();
     }
 
     /// <summary>
     /// Writes the welcome notes off the UI thread. The setup is already saved, so a failure (a disconnected or
-    /// read-only mailbox) only means some notes are missing: the window says which, offers Try again, and can be closed.
+    /// read-only mailbox) only means some notes are missing: the row says so and offers Try again.
     /// </summary>
     private async Task WriteWelcomeNotesAsync(IReadOnlyCollection<string>? onlyFor = null)
     {
         var failures = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var n in onlyFor ?? _plan.Agents.Select(a => a.Name).ToList()) _noteFailures.Remove(n);
         try
         {
             var files = await Task.Run(() =>
             {
-                _engine.PollOnce();
+                Engine.PollOnce();
                 return GuidedSetup.WriteWelcomeNotes(_plan, TimeHelper.NowEastern(), GoogleDriveResolver.ResolveDrivePath, onlyFor, failures);
             });
             _welcomeFiles.AddRange(files.Select(f => Path.GetFileName(f)));
@@ -650,81 +1083,185 @@ public sealed class SetupWindow : Window
         {
             foreach (var a in onlyFor ?? _plan.Agents.Select(x => x.Name).ToList()) failures.TryAdd(a, ex.Message);
         }
-        if (failures.Count == 0) { ShowResults(); return; }
-        _engine.LogLine("WARN", $"Guided setup: welcome notes not written for {string.Join(", ", failures.Keys)}: {failures.Values.First()}");
-
-        var p = new StackPanel();
-        p.Children.Add(Title1("Welcome notes"));
-        var lines = string.Join("\n", failures.Select(kv => $"•  {kv.Key}: {kv.Value}"));
-        p.Children.Add(Card(Para($"Some welcome notes couldn't be written:\n{lines}", "TextBrush"), "AmberBgBrush", "AmberBrush"));
-        if (_welcomeFiles.Count > 0)
-            p.Children.Add(Para($"The other {_welcomeFiles.Count} note(s) were written and are being alerted.", "Text3Brush", 10));
-        p.Children.Add(Para("Your setup is saved; only these notes are missing. Check that the hub folder is reachable (a cloud drive that's signed in, a folder you can write to), then try again, or close this window and post the notes yourself later.", "Text3Brush", 10));
-        var retry = new System.Windows.Controls.Button { Content = "Try again", Style = (Style)FindResource("Btn"), HorizontalAlignment = System.Windows.HorizontalAlignment.Left, Margin = new Thickness(0, 12, 0, 0) };
-        System.Windows.Automation.AutomationProperties.SetName(retry, "Try again");
-        var failed = failures.Keys.ToList();
-        retry.Click += (_, _) =>
-        {
-            _body.Content = Para("Writing the welcome notes…", "TextBrush");
-            _next.IsEnabled = false;
-            _ = WriteWelcomeNotesAsync(failed);
-        };
-        p.Children.Add(retry);
-        _body.Content = p;
-        _next.IsEnabled = true;
-        _next.Click -= OnCloseAfterSetup;
-        _next.Click += OnCloseAfterSetup;
+        foreach (var (n, why) in failures) _noteFailures[n] = why;
+        if (failures.Count > 0)
+            Engine.LogLine("WARN", $"Guided setup: welcome notes not written for {string.Join(", ", failures.Keys)}: {failures.Values.First()}");
+        StartResultTimer();
     }
 
-    private void OnCloseAfterSetup(object sender, RoutedEventArgs e) => Close();
+    // ----- Results --------------------------------------------------------------------------------
 
     private void ShowResults()
     {
-        _next.IsEnabled = true;
-        _next.Click -= OnCloseAfterSetup;
-        _next.Click += OnCloseAfterSetup;
-        _stepText.Text = "";
-        _resultTimer?.Stop();
-        Render();
-        _resultTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        _resultTimer.Tick += (_, _) => Render();
-        _resultTimer.Start();
+        var p = new StackPanel();
+        p.Children.Add(Title1("Setup is done"));
+        p.Children.Add(Lead(_sendWelcome && _plan.Agents.Count > 0
+            ? "Your hub, agents and groups are saved. Each agent's welcome-note alert shows below as it comes in; you can open Asterism at any time, and the results also show on the Now page."
+            : "Your hub, agents and groups are saved."));
 
-        void Render()
+        if (_sendWelcome && _plan.Agents.Count > 0)
         {
-            var alerts = _engine.GetStatusSnapshot().RecentAlerts;
-            var p = new StackPanel();
-            p.Children.Add(Title1("Welcome notes"));
-            p.Children.Add(Para("Each agent's alert result shows here as it comes in. You can close this window at any time; results also show on the Now page."));
-            if (_engine.Config.Data.Settings.Paused)
-                p.Children.Add(Card(Para("Alerts are paused: the welcome notes wait until you click Resume Alerts.", "TextBrush"), "AmberBgBrush", "AmberBrush"));
-            foreach (var a in _plan.Agents)
-            {
-                var hit = alerts.FirstOrDefault(r => r.Recipients.ContainsKey(a.Name) && _welcomeFiles.Any(f => r.File.Contains(f, StringComparison.OrdinalIgnoreCase) || f.Contains(r.File, StringComparison.OrdinalIgnoreCase)));
-                string text, brush;
-                if (hit is null) { text = $"…  {a.Name}: waiting to be sent"; brush = "Text3Brush"; }
-                else
-                {
-                    var o = hit.Recipients[a.Name];
-                    (text, brush) = o.Ok ? ($"✓  {a.Name}: {o.Outcome} ({o.Detail})", "GreenBrush") : ($"✕  {a.Name}: {o.Outcome}: {o.Detail}", "RedBrush");
-                }
-                p.Children.Add(Para(text, brush, 4));
-            }
-            p.Children.Add(Para("An agent shows as delivered once Asterism has handed it the alert. Ask the agent whether it read its welcome note to be sure.", "Text3Brush", 12));
-            _body.Content = p;
-            if (_plan.Agents.All(a => alerts.Any(r => r.Recipients.ContainsKey(a.Name) && _welcomeFiles.Any(f => r.File.Contains(f, StringComparison.OrdinalIgnoreCase)))))
-                _resultTimer?.Stop();
+            if (Engine.Config.Data.Settings.Paused)
+                p.Children.Add(Warning("Alerts are paused: the welcome notes wait until you click Resume Alerts."));
+            var delivery = new StackPanel();
+            delivery.Children.Add(Kit.Text("Welcome-note alerts", 14, bold: true).Margin(0, 0, 0, 10));
+            _deliveryRows = new StackPanel();
+            delivery.Children.Add(_deliveryRows);
+            delivery.Children.Add(Note("Delivered means Asterism handed the agent its alert. Ask the agent whether it read its welcome note to be sure.", 6));
+            p.Children.Add(Panel(delivery));
+            RenderDelivery();
+        }
+
+        if (_newKeys.Count > 0) p.Children.Add(Panel(KeysPanel()));
+
+        var next = GuidedSetup.WhatsNext(Engine.Config.Data, Engine.Schedules.All().Count, AgentMailKeySaved);
+        if (next.Count > 0) p.Children.Add(WhatsNextPanel(next));
+        _body.Content = p;
+    }
+
+    private UIElement KeysPanel()
+    {
+        var s = Engine.Config.Data.Settings;
+        var mcpUrl = SettingsView.ConnectorAddress(s);
+        var p = new StackPanel();
+        p.Children.Add(Kit.Text("New keys: copy them now", 14, bold: true));
+        p.Children.Add(Kit.Text("Each key is shown only here. Asterism keeps only a fingerprint, so a lost key can't be shown again; make a new one on the Permissions page.", 12.5, "Text2Brush", wrap: true).Margin(0, 4, 0, 10));
+        foreach (var (agent, key) in _newKeys)
+        {
+            var box = new TextBox { Text = key, IsReadOnly = true }.Styled("MonoBox");
+            System.Windows.Automation.AutomationProperties.SetName(box, $"Key for {agent}");
+            var copyKey = Kit.Btn("Copy key", () => { _shell.CopyToClipboard(key, $"{agent}'s key copied."); _keysCopied.Add(agent); }, "BtnSmPrimary").Margin(8, 0, 0, 0);
+            var copyMcp = Kit.Btn("Copy MCP settings", () => { _shell.CopyToClipboard(PermissionsView.McpSettingsJson(mcpUrl, key), $"MCP settings for {agent} copied (with the key)."); _keysCopied.Add(agent); }).Margin(6, 0, 0, 0);
+            System.Windows.Automation.AutomationProperties.SetName(copyKey, $"Copy key for {agent}");
+            System.Windows.Automation.AutomationProperties.SetName(copyMcp, $"Copy MCP settings for {agent}");
+            p.Children.Add(Kit.Text(agent, 13, bold: true).Margin(0, 4, 0, 4));
+            p.Children.Add(Kit.Split(box, Kit.Row(copyKey, copyMcp)).Margin(0, 0, 0, 8));
+        }
+        p.Children.Add(Note($"MCP connector: {mcpUrl}. Local API: http://127.0.0.1:{s.ApiPort}" + (s.ApiEnabled ? "" : " (off; turn it on in Settings → Integrations)") + ".", 2));
+        return p;
+    }
+
+    private UIElement WhatsNextPanel(List<NextStep> steps)
+    {
+        var p = new StackPanel();
+        p.Children.Add(Kit.Text("What's next in Asterism", 14, bold: true).Margin(0, 0, 0, 10));
+        var row = new UniformGrid { Columns = steps.Count };
+        foreach (var step in steps)
+        {
+            var go = Kit.Btn(NextStepButton(step.Action), () => DoNextStep(step.Action), "BtnSm").Margin(0, 10, 0, 0);
+            go.HorizontalAlignment = HorizontalAlignment.Left;
+            var card = Kit.Col(Kit.Text(step.Title, 13, bold: true), Kit.Text(step.Detail, 12, "Text2Brush", wrap: true).Margin(0, 4, 0, 0), go);
+            var b = new Border { Padding = new Thickness(12, 10, 12, 10), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 10, 0), Child = card };
+            b.SetResourceReference(Border.BackgroundProperty, "Surface2Brush");
+            b.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
+            row.Children.Add(b);
+        }
+        p.Children.Add(row);
+        return Panel(p);
+    }
+
+    internal static string NextStepButton(string action) => action switch
+    {
+        "email" => "Open Settings → Email",
+        "keys" => "Open Permissions",
+        "schedule" => "New scheduled wake",
+        _ => "Open"
+    };
+
+    /// <summary>Closes setup (after the keys check) and opens the place in the main window where the step is done.</summary>
+    private void DoNextStep(string action)
+    {
+        Close();
+        if (!_closed) return; // closing was cancelled to copy a key first
+        RunNextStep(_shell, action);
+    }
+
+    internal static void RunNextStep(IHubShell shell, string action)
+    {
+        switch (action)
+        {
+            case "email": shell.ShowSettings("email"); break;
+            case "keys": shell.Navigate("permissions"); break;
+            case "schedule": shell.NewSchedule(GuidedSetup.AllGroup, true); break;
         }
     }
 
-    private bool IsDefaultData =>
-        Path.GetFullPath(_engine.DataDir).TrimEnd('\\').Equals(Path.GetFullPath(TimeHelper.DefaultDataDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>Runs <paramref name="set"/> whenever the box is ticked or cleared, by mouse, keyboard or a screen reader.</summary>
-    private static void OnToggle(System.Windows.Controls.Primitives.ToggleButton box, Action<bool> set)
+    private void StartResultTimer()
     {
-        box.Checked += (_, _) => set(true);
-        box.Unchecked += (_, _) => set(false);
+        RenderDelivery();
+        if (_resultTimer is null)
+        {
+            _resultTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            _resultTimer.Tick += (_, _) => RenderDelivery();
+        }
+        _resultTimer.Start();
     }
 
+    private RecentAlertRecord? WelcomeAlertFor(string agent, IReadOnlyList<RecentAlertRecord> alerts) =>
+        alerts.FirstOrDefault(r => r.Recipients.ContainsKey(agent)
+            && _welcomeFiles.Any(f => r.File.Contains(f, StringComparison.OrdinalIgnoreCase) || f.Contains(r.File, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>Redraws only the delivery rows, so the key boxes and buttons above and below stay put.</summary>
+    private void RenderDelivery()
+    {
+        if (_deliveryRows is null) return;
+        var alerts = Engine.GetStatusSnapshot().RecentAlerts;
+        _deliveryRows.Children.Clear();
+        bool allSettled = _welcomeFiles.Count > 0 || _noteFailures.Count > 0;
+        foreach (var a in _plan.Agents)
+        {
+            string pill, tone, detail = "";
+            Button? action = null;
+            if (_noteFailures.TryGetValue(a.Name, out var why))
+            {
+                (pill, tone, detail) = ("Note not written", "red", why);
+                var name = a.Name;
+                action = Kit.Btn("Try again", () => { _ = WriteWelcomeNotesAsync([name]); });
+            }
+            else if (WelcomeAlertFor(a.Name, alerts) is { } hit)
+            {
+                var o = hit.Recipients[a.Name];
+                if (o.Ok) (pill, tone, detail) = ("Delivered", "green", o.Detail);
+                else
+                {
+                    (pill, tone, detail) = (o.Outcome, "red", o.Detail);
+                    var (id, name) = (hit.Id, a.Name);
+                    action = Kit.Btn("Send again", () => _ = ResendAsync(id, name));
+                }
+            }
+            else
+            {
+                (pill, tone) = ("Waiting", "");
+                detail = _welcomeFiles.Count == 0 ? "Writing the welcome note…" : "Waiting to be sent";
+                allSettled = false;
+            }
+
+            var avatar = new PlatformAvatar { Provider = a.Provider, Size = 24, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+            var words = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = detail.Length > 0 ? detail : null };
+            words.Inlines.Add(new System.Windows.Documents.Run(a.Name) { FontWeight = FontWeights.SemiBold });
+            if (detail.Length > 0) words.Inlines.Add(new System.Windows.Documents.Run("   " + detail) { FontSize = 12 });
+            var right = Kit.Row(Kit.Pill(pill, tone));
+            if (action is not null)
+            {
+                action.Margin = new Thickness(8, 0, 0, 0);
+                System.Windows.Automation.AutomationProperties.SetName(action, $"{action.Content} for {a.Name}");
+                right.Children.Add(action);
+            }
+            var line = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            DockPanel.SetDock(avatar, Dock.Left);
+            DockPanel.SetDock(right, Dock.Right);
+            line.Children.Add(avatar);
+            line.Children.Add(right);
+            line.Children.Add(words);
+            _deliveryRows.Children.Add(line);
+        }
+        if (allSettled) _resultTimer?.Stop();
+    }
+
+    private async Task ResendAsync(string alertId, string agent)
+    {
+        var (ok, detail) = await Task.Run(() => Engine.ResendAlert(alertId, agent));
+        _shell.ShowToast(ok ? $"Sent {agent}'s alert again." : $"Couldn't send {agent}'s alert again: {detail}");
+        StartResultTimer();
+    }
 }

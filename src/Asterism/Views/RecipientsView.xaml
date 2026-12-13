@@ -282,6 +282,8 @@
                                     <TextBlock x:Name="TxtWakeOff" Style="{StaticResource Desc}" Text="Off. Switch on to wake this agent's running session when a note arrives."/>
                                     <StackPanel x:Name="WakeBody">
                                     <TextBlock Style="{StaticResource FieldLabel}" Text="Target session (ID, JSON file, or live session name)"/>
+                                    <TextBlock x:Name="TxtWakeSession" Margin="0,0,0,6" FontSize="13" TextWrapping="Wrap" Visibility="Collapsed"
+                                               ToolTip="The session this ID points to, looked up on this PC now."/>
                                     <DockPanel>
                                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
                                             <Button Style="{StaticResource BtnSm}" Content="Select session…" Click="OnPickSessionClick" Margin="0,0,6,0"/>

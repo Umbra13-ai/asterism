@@ -31,6 +31,8 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
     private int _shownRevision = -1;
     private string _masterSignature = "";
     private bool _loading;
+    private int _sessionLookup;
+    private (string Kind, DateTime At, List<DiscoveredSession> List)? _sessionCache;
     private bool _qbExpanded;
     private bool _hbExpanded;
     private bool _connExpanded;
@@ -334,6 +336,7 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
             SwWake.IsChecked = r.Delivery.SessionWake.Enabled;
             TxtWakeTarget.Text = r.Delivery.SessionWake.Target;
             TxtWakeNote.Text = r.Delivery.SessionWake.Note;
+            _ = ShowSessionNameAsync();
             ChkBackup.IsChecked = r.Delivery.SessionWake.BackupEmailOnFailure;
 
             var m = r.Delivery.McpTask;
@@ -502,6 +505,7 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
     private void OnFieldChanged(object sender, TextChangedEventArgs e)
     {
         if (_loading) return;
+        if (ReferenceEquals(sender, TxtWakeTarget)) _ = ShowSessionNameAsync();
         ReadForm();
         AfterChange();
     }
@@ -847,6 +851,56 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
     }
 
     // ----- Session target -------------------------------------------------------------------------
+
+    /// <summary>
+    /// Shows the session's current name and state above its ID, looked up among this PC's sessions (cached for a
+    /// minute), so the ID box isn't the only way to tell which session an agent wakes.
+    /// </summary>
+    private async Task ShowSessionNameAsync()
+    {
+        int mine = ++_sessionLookup;
+        var target = TxtWakeTarget.Text.Trim();
+        var kind = _draft is null ? "" : Platforms.KindFor(_draft.Provider);
+        var platform = _draft is null ? "" : Platforms.ForDisplay(_draft.Provider).Label;
+        if (target.Length == 0 || !AsterismEngine.ProviderSupportsSession(_draft?.Provider))
+        {
+            TxtWakeSession.Visibility = Visibility.Collapsed;
+            return;
+        }
+        await Task.Delay(250); // typing: look up once it pauses
+        if (mine != _sessionLookup) return;
+        List<DiscoveredSession> list;
+        if (_sessionCache is { } c && c.Kind == kind && DateTime.UtcNow - c.At < TimeSpan.FromMinutes(1)) list = c.List;
+        else
+        {
+            try { list = await Task.Run(() => SessionDiscovery.Discover(kind, 60)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { list = []; }
+            _sessionCache = (kind, DateTime.UtcNow, list);
+        }
+        if (mine != _sessionLookup) return;
+        var hit = list.FirstOrDefault(s => s.Id.Equals(target, StringComparison.OrdinalIgnoreCase))
+                  ?? list.FirstOrDefault(s => s.Name.Equals(target, StringComparison.OrdinalIgnoreCase));
+        TxtWakeSession.Inlines.Clear();
+        if (hit is not null)
+        {
+            TxtWakeSession.Inlines.Add(new System.Windows.Documents.Run(hit.Name) { FontWeight = FontWeights.SemiBold });
+            var state = new System.Windows.Documents.Run("  ·  " + (hit.IsRunning ? hit.Status : "not running, last active " + hit.LastActiveDisplay));
+            state.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, hit.IsRunning ? "GreenBrush" : "Text3Brush");
+            TxtWakeSession.Inlines.Add(state);
+            TxtWakeSession.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+        }
+        else if (File.Exists(target))
+        {
+            TxtWakeSession.Inlines.Add(new System.Windows.Documents.Run("A session file: " + Path.GetFileName(target)));
+            TxtWakeSession.SetResourceReference(TextBlock.ForegroundProperty, "Text2Brush");
+        }
+        else
+        {
+            TxtWakeSession.Inlines.Add(new System.Windows.Documents.Run($"Not found among this PC's recent {platform} sessions. Use Select session… to pick one."));
+            TxtWakeSession.SetResourceReference(TextBlock.ForegroundProperty, "AmberBrush");
+        }
+        TxtWakeSession.Visibility = Visibility.Visible;
+    }
 
     private async void OnPickSessionClick(object sender, RoutedEventArgs e)
     {

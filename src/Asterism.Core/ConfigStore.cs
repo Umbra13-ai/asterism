@@ -58,6 +58,8 @@ public sealed class HubSettings
     [JsonPropertyName("owner_name")] public string OwnerName { get; set; } = "";
     /// <summary>Set once the guided setup has been finished or skipped, so it never opens by itself again.</summary>
     [JsonPropertyName("guided_setup_done")] public bool GuidedSetupDone { get; set; } = false;
+    /// <summary>Set when the owner hides the "What's next" list on the Now page.</summary>
+    [JsonPropertyName("whats_next_dismissed")] public bool WhatsNextDismissed { get; set; } = false;
     /// <summary>The MCP connector: agents connect to Asterism to read and post notes. Changed only in the window.</summary>
     [JsonPropertyName("connector_enabled")] public bool ConnectorEnabled { get; set; } = false;
     [JsonPropertyName("connector_port")] public int ConnectorPort { get; set; } = 47822;

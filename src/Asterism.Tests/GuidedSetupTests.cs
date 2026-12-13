@@ -21,8 +21,42 @@ public sealed class GuidedSetupTests : IDisposable
             new SetupAgent { Name = "Ada", Provider = "Claude Code", SessionTarget = "abc-123", SharedFolders = ["Team Room", "Bulletin Board", "Help Desk"] },
             new SetupAgent { Name = "Bram", Provider = "Other", Email = "bram@example.test", SharedFolders = ["Team Room", "Bulletin Board"] }
         ],
-        Groups = [("Builders", ["Ada"])]
+        Groups = [new SetupGroup { Name = "Builders", Members = ["Ada"] }]
     };
+
+    [Fact]
+    public void Apply_GivesLimitedKeys_AndSetsTheEmailRightAwayPreset()
+    {
+        var plan = Plan();
+        plan.Agents[0].MakeKey = true;
+        plan.Agents[0].KeyHash = "hash-1";
+        plan.Agents[0].KeyHint = "abcd";
+        plan.Groups[0].EmailRightAway = true;
+        var cfg = ConfigStore.CreateDefault(Path.Combine(_root, "data"));
+        GuidedSetup.Apply(cfg, plan, 1000);
+        Assert.Null(ConfigStore.Validate(cfg));
+        var ada = cfg.Recipients.Single(r => r.Name == "Ada").Connector;
+        Assert.True(ada.Enabled && ada.UseMcp && ada.UseApi);
+        Assert.False(ada.FullControl);
+        Assert.Equal("hash-1", ada.KeyHash);
+        Assert.Equal("", cfg.Recipients.Single(r => r.Name == "Bram").Connector.KeyHash);
+        Assert.True(cfg.Settings.ConnectorEnabled);
+        Assert.Equal("now", cfg.Groups.Single(g => g.Name == "Builders").AlertRules.BatchMode);
+        Assert.Equal("agent", cfg.Groups.Single(g => g.Name == "All").AlertRules.BatchMode);
+    }
+
+    [Fact]
+    public void WhatsNext_ListsOnlyWhatIsStillToDo()
+    {
+        var plan = Plan();
+        var cfg = ConfigStore.CreateDefault(Path.Combine(_root, "data"));
+        GuidedSetup.Apply(cfg, plan, 1000);
+        Assert.Equal(["email", "keys", "schedule"], GuidedSetup.WhatsNext(cfg, 0, agentMailKeySaved: false).Select(s => s.Action));
+        Assert.Contains("Bram", GuidedSetup.WhatsNext(cfg, 0, false)[0].Detail);
+
+        cfg.Recipients.Single(r => r.Name == "Ada").Connector = new ConnectorAccess { Enabled = true, KeyHash = "h", KeyHint = "x" };
+        Assert.Empty(GuidedSetup.WhatsNext(cfg, 1, agentMailKeySaved: true));
+    }
 
     [Fact]
     public void Apply_MakesFoldersWithRoles_AgentsWithMailboxes_AndTheAllGroup()

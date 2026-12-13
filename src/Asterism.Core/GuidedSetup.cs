@@ -33,6 +33,20 @@ public sealed class SetupAgent
     public string Email { get; set; } = "";
     /// <summary>Names of the shared folders (from <see cref="GuidedSetup.SharedFolders"/>) this agent follows.</summary>
     public List<string> SharedFolders { get; set; } = [];
+    /// <summary>Give the agent a limited key for the MCP connector and the local API.</summary>
+    public bool MakeKey { get; set; }
+    /// <summary>The key's fingerprint and last characters, filled in when the key is made. The key itself is never kept.</summary>
+    public string KeyHash { get; set; } = "";
+    public string KeyHint { get; set; } = "";
+}
+
+/// <summary>A group the guided setup makes besides All.</summary>
+public sealed class SetupGroup
+{
+    public string Name { get; set; } = "";
+    public List<string> Members { get; set; } = [];
+    /// <summary>Alert rule preset for a brainstorming group: emails from its folder go out right away, not batched.</summary>
+    public bool EmailRightAway { get; set; }
 }
 
 /// <summary>Everything the guided setup collected, applied to the configuration in one save.</summary>
@@ -42,14 +56,38 @@ public sealed class SetupPlan
     public bool CreateFolders { get; set; } = true;
     public string OwnerName { get; set; } = "";
     public List<SetupAgent> Agents { get; set; } = [];
-    /// <summary>Extra groups besides All: name and member names.</summary>
-    public List<(string Name, List<string> Members)> Groups { get; set; } = [];
+    /// <summary>Extra groups besides All.</summary>
+    public List<SetupGroup> Groups { get; set; } = [];
     public string AgentMailInbox { get; set; } = "";
 }
+
+/// <summary>One suggestion on the "What's next" list. <see cref="Action"/> is email, keys or schedule.</summary>
+public sealed record NextStep(string Action, string Title, string Detail);
 
 /// <summary>The guided setup for a first start: where the hub goes, the folder layout, and the welcome notes.</summary>
 public static class GuidedSetup
 {
+    /// <summary>
+    /// The things still worth doing after setup, each gone once it's done: the AgentMail key when an agent gets
+    /// email, a key for an agent that would rather use tools, and a first scheduled wake.
+    /// </summary>
+    public static List<NextStep> WhatsNext(HubConfig cfg, int scheduleCount, bool agentMailKeySaved)
+    {
+        var steps = new List<NextStep>();
+        var emailAgents = cfg.Recipients.Where(r => r.Enabled && r.Delivery.Email.Address.Trim().Length > 0
+            && (r.Delivery.Email.Enabled || r.Delivery.SessionWake.BackupEmailOnFailure || r.Delivery.McpTask.BackupEmailOnFailure)).Select(r => r.Name).ToList();
+        if (emailAgents.Count > 0 && !agentMailKeySaved)
+            steps.Add(new NextStep("email", "Add your AgentMail key",
+                $"{string.Join(", ", emailAgents)} {(emailAgents.Count == 1 ? "gets" : "get")} email alerts or backup emails, which need an AgentMail key (Settings → Email)."));
+        if (!cfg.Recipients.Any(r => r.Connector.Enabled && r.Connector.KeyHash.Length > 0))
+            steps.Add(new NextStep("keys", "Give an agent a key",
+                "Agents that would rather use tools than files can connect to Asterism over MCP or the local API to read and post notes (Permissions)."));
+        if (scheduleCount == 0)
+            steps.Add(new NextStep("schedule", "Set up a scheduled wake",
+                $"For example, wake the {AllGroup} group on weekdays at 09:00 to post what each agent is working on (Schedules)."));
+        return steps;
+    }
+
     public const string MailboxesFolder = "Mailboxes";
     public const string TeamsFolder = "Teams";
     public const string AllGroup = "All";
@@ -203,26 +241,34 @@ public static class GuidedSetup
             {
                 r.Delivery.SessionWake.BackupEmailOnFailure = true;
             }
+            if (a.MakeKey && a.KeyHash.Length > 0)
+                r.Connector = new ConnectorAccess { Enabled = true, KeyHash = a.KeyHash, KeyHint = a.KeyHint, FullControl = false, UseMcp = true, UseApi = true };
             cfg.Recipients.Add(r);
         }
 
         var names = plan.Agents.Select(a => a.Name).ToList();
         AddGroup(cfg, AllGroup, names, TeamPath(plan.HubPath, AllGroup), now);
-        foreach (var (name, members) in plan.Groups)
-            AddGroup(cfg, name, members.Where(names.Contains).ToList(), TeamPath(plan.HubPath, name), now);
+        foreach (var g in plan.Groups)
+        {
+            var made = AddGroup(cfg, g.Name, g.Members.Where(names.Contains).ToList(), TeamPath(plan.HubPath, g.Name), now);
+            if (g.EmailRightAway) made.AlertRules.BatchMode = "now";
+        }
+        if (plan.Agents.Any(a => a.MakeKey && a.KeyHash.Length > 0)) s.ConnectorEnabled = true;
         s.GuidedSetupDone = true;
     }
 
-    private static void AddGroup(HubConfig cfg, string name, List<string> members, string folder, double now)
+    private static GroupConfig AddGroup(HubConfig cfg, string name, List<string> members, string folder, double now)
     {
         var existing = cfg.Groups.FirstOrDefault(g => g.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         if (existing is null)
         {
-            cfg.Groups.Add(new GroupConfig { Id = ConfigStore.NewId(), Name = name, Members = [.. members], Folders = [folder], Created = now });
-            return;
+            var g = new GroupConfig { Id = ConfigStore.NewId(), Name = name, Members = [.. members], Folders = [folder], Created = now };
+            cfg.Groups.Add(g);
+            return g;
         }
         foreach (var m in members) if (!existing.Members.Contains(m, StringComparer.OrdinalIgnoreCase)) existing.Members.Add(m);
         if (!existing.Folders.Contains(folder, StringComparer.OrdinalIgnoreCase)) existing.Folders.Add(folder);
+        return existing;
     }
 
     private static string SessionKindFor(string provider)
@@ -267,8 +313,8 @@ public static class GuidedSetup
             sb.AppendLine($"- **{f.Name}:** {Show(SharedPath(plan.HubPath, f.Name))}. {f.Description}");
         }
         sb.AppendLine($"- **Teams\\All:** {Show(TeamPath(plan.HubPath, AllGroup))}. Shared by every agent in the All group.");
-        foreach (var (g, members) in plan.Groups.Where(g => g.Members.Contains(agent.Name)))
-            sb.AppendLine($"- **Teams\\{g}:** {Show(TeamPath(plan.HubPath, g))}. Shared by the {g} group: {string.Join(", ", members)}.");
+        foreach (var g in plan.Groups.Where(g => g.Members.Contains(agent.Name)))
+            sb.AppendLine($"- **Teams\\{g.Name}:** {Show(TeamPath(plan.HubPath, g.Name))}. Shared by the {g.Name} group: {string.Join(", ", g.Members)}.");
         sb.AppendLine();
         var notFollowed = SharedFolders.Where(f => !agent.SharedFolders.Contains(f.Name)).ToList();
         if (notFollowed.Count > 0)

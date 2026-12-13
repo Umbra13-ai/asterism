@@ -191,6 +191,10 @@ public sealed class PermissionsView : UserControl
         Refresh(true);
     }
 
+    /// <summary>The MCP client settings an agent pastes in: the connector address and its key as a header.</summary>
+    internal static string McpSettingsJson(string mcpUrl, string key) =>
+        "{\n  \"mcpServers\": {\n    \"asterism\": {\n      \"type\": \"http\",\n      \"url\": \"" + mcpUrl + "\",\n      \"headers\": { \"Authorization\": \"Bearer " + key + "\" }\n    }\n  }\n}";
+
     internal static Button TopAligned(Button b)
     {
         b.VerticalAlignment = VerticalAlignment.Top;
@@ -343,7 +347,7 @@ public sealed class GiveAccessWindow : Window
         var key = _key!;
         var mcpUrl = SettingsView.ConnectorAddress(s);
         var apiUrl = $"http://127.0.0.1:{s.ApiPort}";
-        var mcpJson = "{\n  \"mcpServers\": {\n    \"asterism\": {\n      \"type\": \"http\",\n      \"url\": \"" + mcpUrl + "\",\n      \"headers\": { \"Authorization\": \"Bearer " + key + "\" }\n    }\n  }\n}";
+        var mcpJson = PermissionsView.McpSettingsJson(mcpUrl, key);
         var apiExample = $"curl -H \"Authorization: Bearer {key}\" {apiUrl}/api/me";
 
         var p = new StackPanel();

@@ -13,6 +13,7 @@ public partial class DashboardView : System.Windows.Controls.UserControl
     private string _agentSignature = "";
     private string _recentSignature = "";
     private string _needsYouSignature = "";
+    private string _whatsNextSignature = "";
 
     public DashboardView()
     {
@@ -20,6 +21,39 @@ public partial class DashboardView : System.Windows.Controls.UserControl
     }
 
     public void Init(IHubShell shell) => _shell = shell;
+
+    /// <summary>The "What's next" card: what is still worth setting up, until each is done or the card is dismissed.</summary>
+    private void RenderWhatsNext(HubConfig cfg)
+    {
+        var s = cfg.Settings;
+        bool mailKey = !string.IsNullOrWhiteSpace(s.AgentMailKeyFile) && System.IO.File.Exists(s.AgentMailKeyFile);
+        var steps = s.GuidedSetupDone && !s.WhatsNextDismissed && cfg.Recipients.Count > 0
+            ? GuidedSetup.WhatsNext(cfg, _shell.Engine.Schedules.All().Count, mailKey)
+            : [];
+        var signature = string.Join("|", steps.Select(x => x.Action + x.Detail));
+        if (signature == _whatsNextSignature) return;
+        _whatsNextSignature = signature;
+        if (steps.Count == 0) { WhatsNextHost.Content = null; return; }
+
+        var row = new System.Windows.Controls.Primitives.UniformGrid { Columns = steps.Count };
+        foreach (var step in steps)
+        {
+            var go = Kit.Btn(SetupWindow.NextStepButton(step.Action), () => SetupWindow.RunNextStep(_shell, step.Action)).Margin(0, 10, 0, 0);
+            go.HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
+            var item = new Border
+            {
+                Padding = new Thickness(12, 10, 12, 10), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 10, 0),
+                Child = Kit.Col(Kit.Text(step.Title, 13, bold: true), Kit.Text(step.Detail, 12, "Text2Brush", wrap: true).Margin(0, 4, 0, 0), go)
+            };
+            item.SetResourceReference(Border.BackgroundProperty, "Surface2Brush");
+            item.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
+            row.Children.Add(item);
+        }
+        var dismiss = Kit.Btn("Dismiss", () => _shell.UpdateConfig(c => c.Settings.WhatsNextDismissed = true), "BtnSmGhost", "Hide this card. Each item also goes by itself once it's done.");
+        var head = Kit.Split(Kit.Col(Kit.Text("What's next in Asterism", 14, bold: true),
+            Kit.Text("A few things worth setting up now that your agents are in.", 12, "Text2Brush").Margin(0, 2, 0, 10)), dismiss);
+        WhatsNextHost.Content = Kit.Card(Kit.Col(head, row));
+    }
 
     private void OnUpdateNowClick(object sender, RoutedEventArgs e) => _shell.InstallUpdate();
     private void OnSkipUpdateClick(object sender, RoutedEventArgs e) => _shell.SkipUpdate();
@@ -42,6 +76,8 @@ public partial class DashboardView : System.Windows.Controls.UserControl
             + cfg.Recipients.SelectMany(r => r.ExtraFolders).Concat(cfg.Groups.SelectMany(g => g.Folders)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
         var lastCheck = engine.LastCheck.HasValue ? $"last checked {Rows.Ago(now, engine.LastCheck.Value)}" : "not checked yet";
         TxtSub.Text = $"Watching {Plural(folderCount, "folder")} · {lastCheck}";
+
+        RenderWhatsNext(cfg);
 
         // Update available
         if (_shell.AvailableUpdate is { } update)

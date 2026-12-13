@@ -982,7 +982,7 @@ public partial class MainWindow : Window, IHubShell
     {
         if (_setupWindow is { IsLoaded: true }) { Bring(_setupWindow); return; }
         RestoreFromTray();
-        _setupWindow = new SetupWindow(_engine);
+        _setupWindow = new SetupWindow(this);
         _setupWindow.Closed += (_, _) => { _setupWindow = null; RefreshNow(); };
         Place(_setupWindow);
         _setupWindow.Show();

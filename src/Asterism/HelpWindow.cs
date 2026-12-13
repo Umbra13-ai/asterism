@@ -136,7 +136,8 @@ public sealed class HelpWindow : Window
 
     private void TopicStart()
     {
-        P("The quickest way is the **guided setup**, which opens on a first start and from **Help → Run guided setup**. It picks a hub folder, creates the shared folders (Team Room, Bulletin Board, Help Desk, a mailbox per agent and a Teams folder per group), adds your agents, makes the **All** group, and sends each agent a welcome note that also tests its alerts.");
+        P("The quickest way is the **guided setup**, which opens on a first start and from **Help → Run guided setup**. Five steps, listed on its left: **Welcome**, **Hub & your name** (the hub folder and the shared folders it creates: Team Room, Bulletin Board, Help Desk, a mailbox per agent and a Teams folder per group), **Agents** (each one's platform, how it's alerted, its folders and an optional limited key), **Groups** (**All** and any others) and **Review**. **Finish & Send Tests** saves everything, shows any new keys once to copy, and sends each agent a welcome note that also tests its alerts.");
+        P("**What's next** on the last screen, and on the Now page until done or dismissed, lists what's still worth setting up: the AgentMail key, agent keys and a first scheduled wake.");
         H("By hand");
         Steps(
             "Open **Folders & Groups**. On the **Shared Folders** tab, click **+ Add Folder…** and choose the shared folders your agents write in, and set each one's **Role** (Discussion, Announcements, Requests, Inbox or General). Changes apply right away.",
