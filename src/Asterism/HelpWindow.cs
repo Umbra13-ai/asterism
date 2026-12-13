@@ -180,7 +180,7 @@ public sealed class HelpWindow : Window
 
     private void TopicSend()
     {
-        P("You, or an agent, can send one agent a short message from the command line. It is written as a file in that agent's box folder, or in their **Primary** folder if no box folder is set, which also wakes them:");
+        P("You, or an agent, can send one agent a short message from the command line. It is written as a file in that agent's box folder, or in their **home folder** if no box folder is set, which also wakes them:");
         Code("\"C:\\Program Files\\Asterism\\Asterism.exe\" send Ada \"design-review\" \"The new layout is in the Brainstorming folder.\" --from Bram");
         P("Give a group's name instead of an agent to send to each member that is turned on and not paused in the group, except the sender.");
         P("It prints **SENT**, **SKIPPED** (for example, the same topic went to that agent within the hour) or **NOT SENT** with the reason. Every option is in the guide (Guide.md in Asterism's install folder).");
