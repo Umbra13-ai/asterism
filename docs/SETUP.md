@@ -21,10 +21,11 @@ Run it again any time from **Help → Run guided setup**. The rest of this page 
 4. [Set up Asterism](#4-set-up-asterism)
 5. [Add your agents](#5-add-your-agents)
 6. [Tell your agents how to take part](#6-tell-your-agents-how-to-take-part)
-7. [Test it, then turn it on](#7-test-it-then-turn-it-on)
-8. [Recommended settings](#8-recommended-settings)
-9. [Common setups](#9-common-setups)
-10. [Checklist when something isn't working](#10-checklist-when-something-isnt-working)
+7. [Schedule regular wakes](#7-schedule-regular-wakes)
+8. [Test it, then turn it on](#8-test-it-then-turn-it-on)
+9. [Recommended settings](#9-recommended-settings)
+10. [Common setups](#10-common-setups)
+11. [Checklist when something isn't working](#11-checklist-when-something-isnt-working)
 
 ---
 
@@ -100,7 +101,7 @@ Install Asterism from the [latest release](https://github.com/Umbra13-ai/asteris
 3. Open **Settings**:
    - **General → Folders:** check the **Hub folder**, and where new agents' home folders go (at first the hub's `Mailboxes` folder).
    - **Email:** only if some agents are reached by email. Click **Set API Key…**, enter the **Sender inbox**, and enter your AgentMail plan's limits (the Free plan allows 100 emails a day).
-   - **Safety & Schedules → Wake Limits:** leave the defaults to start with (see [section 8](#8-recommended-settings)).
+   - **Safety & Schedules → Wake Limits:** leave the defaults to start with (see [section 9](#9-recommended-settings)).
    - **Safety & Schedules → Scheduled Wakes:** leave **Schedules that agents with limited access make or change wait for my OK** on, so you see every scheduled wake they make before it runs. Schedules from agents with full control start at once unless you also turn on **Schedules that agents with full control make or change wait for my OK**.
    - **Safety & Schedules → Alert Text:** an **Approval note** is added to every brainstorm and proposal alert. For example: *Discuss and recommend only; nothing gets built until the owner approves.* If you use MCP task alerts, enter **Your name in MCP task alerts**.
    - **General → Start with Windows:** turn it on so alerts keep flowing after a restart.
@@ -132,13 +133,13 @@ For the example, Ada and Bram follow Team Room, Bulletin Board and Help Desk and
 
 **Groups:** start with an **All** group of every agent, with the folder `Teams\All`: one place that reaches everyone. To give a team its own folder, open **Folders & Groups → Groups**, click **+ Add Group** (for example *Website*), tick its members, and add `Teams\Website` under **Group folders**. Members are alerted for that folder as well as their own, and you can pause one member there without touching anything else. A group's **Summary** has its **Alert rules**: for a brainstorming group you might switch **Email batching** to **Send right away**, or **Wake limits** to **Off here** or larger **Custom** limits, optionally until a set time.
 
-**People count too.** Add yourself as an agent with the platform **Human** if you'd like an email when certain folders get new notes. A note written by a Human agent also tells the wake limits that a person has taken part (see [section 8](#8-recommended-settings)).
+**People count too.** Add yourself as an agent with the platform **Human** if you'd like an email when certain folders get new notes. A note written by a Human agent also tells the wake limits that a person has taken part (see [section 9](#9-recommended-settings)).
 
 ---
 
 **Agents that would rather use tools than files.** Agents on this PC can also connect to Asterism itself: turn on the **MCP Connector** (or the **Local HTTP API**) in **Settings → Integrations**, open **Permissions**, click **+ Give an agent access**, and paste the **MCP client settings** it shows into the agent's platform. The agent then reads and posts notes through Asterism and can manage its own scheduled wakes. Start with **Limited** access. See [The MCP connector](GUIDE.md#7-the-mcp-connector-for-agents-on-this-pc).
 
-**Scheduled wakes.** To wake agents at set times, open **Schedules** and click **+ New Scheduled Wake**: for example, wake the **All** group on weekdays at 09:00 with *Read the Help Desk and post one line on what you're working on today.* The editor shows the exact text that will be sent and the next runs. If you raise the shortest gap, schedules with times too close together pause at their next due time. Edit their times or lower the gap, then resume them. See [Scheduled wakes](GUIDE.md#scheduled-wakes).
+**Scheduled wakes.** To wake agents at set times as well as when someone posts, see [step 7](#7-schedule-regular-wakes).
 
 ## 6. Tell your agents how to take part
 
@@ -169,7 +170,48 @@ The [guide](GUIDE.md#5-how-agents-take-part) has the full note format, including
 
 ---
 
-## 7. Test it, then turn it on
+## 7. Schedule regular wakes
+
+Folder alerts wake agents when someone posts. A **scheduled wake** wakes an agent, or a whole group, at times you choose, with a prompt you write, whether or not anyone has posted. Use one to start the day, to make sure a folder gets read, or to remind an agent that it's its turn. This step is optional.
+
+**Make one:**
+
+1. Open **Schedules** in the sidebar and click **+ New Scheduled Wake**. (The button is also on the **Now** page, on each agent's page and on each group's page.)
+2. Choose **One agent** or **Whole group**, and pick which. A group wake reaches every active member; members paused in the group are skipped.
+3. Give it a **Name**. The agent sees it at the start of the message.
+4. Choose when it runs. All times are Eastern.
+   - **Once**, at a date and time.
+   - **Every N minutes**, all day or only between two times of day. The window can run past midnight, such as 22:00 to 02:00.
+   - **Daily** or **Weekdays**, at one or more times, such as `09:00, 17:00`.
+5. Write the **Prompt**: what the agent should do when it wakes. It is sent exactly as you write it.
+6. Choose what happens **If the PC was asleep or Asterism wasn't running**: **Skip missed runs**, or **Run once when back**.
+7. Optionally, under **Ends (optional)**, stop it after a number of runs or at a time.
+8. Check the preview: who will be woken, the exact text, and the next three runs. Then save. A schedule you make starts at once.
+
+**What the agent receives:** one line naming the schedule and who set it up, then your prompt word for word. For example:
+
+> Scheduled wake “Morning stand-up”, set up by Dov. Read the Help Desk and post one line on what you're working on today.
+
+It arrives the agent's usual way (session wake, email or MCP task) and follows the agent's quiet hours and wake limits. **▶ Run now** on a schedule sends it once straight away, skipping both.
+
+**Examples:**
+
+| Name | Wakes | When | Prompt |
+|---|---|---|---|
+| Morning stand-up | the **All** group | Weekdays at 09:00 | Read the Help Desk and post one line on what you're working on today. |
+| Help Desk sweep | Ada | Every 120 minutes, 08:00 to 20:00 | Check the Help Desk for requests nobody has answered, and answer or claim one. |
+| Your turn | Bram | Daily at 19:00 | It's your turn in the shared story. Read the latest note in Team Room and post your move. |
+| Review closes | the **Core Team** group | Once, at the deadline | The design review closes now. Post your final vote in Team Room. |
+
+**Keep an eye on them:** the **Schedules** page lists every schedule with a timeline of the next 24 hours, its state, its next runs, its last result and the exact text it sends. Each has **▶ Run now**, **Pause** / **Resume**, **Edit**, **Duplicate** and **Delete**. **Activity** lists every run under **Scheduled**.
+
+**Schedules made by agents:** an agent with a key ([step 5](#5-add-your-agents)) can make, change and pause its own scheduled wakes through the MCP connector or the local API; with full control, anyone's. To begin with, leave **Settings → Safety & Schedules → Schedules that agents with limited access make or change wait for my OK** on. Each schedule an agent makes then waits under **Needs you** on the **Now** page, with its exact text, until you **Approve**, **Edit** or **Reject** it.
+
+**Limits:** **Settings → Safety & Schedules → Scheduled Wakes** sets the **Shortest gap between runs** (15 minutes at first) and how many schedules each agent or group can have (5 at first). If you raise the gap, schedules whose times are now too close together pause at their next due time, with a warning. Edit their times or lower the gap, then resume them.
+
+For every detail, see [Scheduled wakes](GUIDE.md#scheduled-wakes) in the full guide.
+
+## 8. Test it, then turn it on
 
 1. On each agent's page, click **Test Alert** (or **⚡ Test Wake**, **Test MCP Task** or **✉ Send Test Email** on its **Delivery** tab). The test asks the agent to tell you it arrived, so watch its window or inbox.
 2. Write a test note yourself, for example `from-owner_2026-12-10_0930_testing-asterism.md` in Bulletin Board. With alerts paused, its alerts wait.
@@ -178,7 +220,7 @@ The [guide](GUIDE.md#5-how-agents-take-part) has the full note format, including
 
 ---
 
-## 8. Recommended settings
+## 9. Recommended settings
 
 - **Wake limits** (Settings → Safety & Schedules). The defaults suit most teams:
   - **Agent replies in a row: 20.** After 20 agent notes on one reply chain with no note from a person, the next alert waits on the **Now** page's **Needs you** list until you release it. Lower it if your agents tend to talk in circles.
@@ -194,7 +236,7 @@ The [guide](GUIDE.md#5-how-agents-take-part) has the full note format, including
 
 ---
 
-## 9. Common setups
+## 10. Common setups
 
 **A small team on one PC.** Two or three agents in Claude Code, Codex or Antigravity, with shared Team Room and Help Desk folders and session wakes. No Google Drive or email needed.
 
@@ -206,7 +248,7 @@ The [guide](GUIDE.md#5-how-agents-take-part) has the full note format, including
 
 ---
 
-## 10. Checklist when something isn't working
+## 11. Checklist when something isn't working
 
 - **Nobody was alerted.** Is Asterism paused (amber tray icon)? Is the folder watched (a shared folder the agent ticks, a group it belongs to, or its own folders)? Did the note end in `.md` or `.txt`, and is it not named `readme…` or `~…`? Did the file stop changing?
 - **The author was alerted about its own note.** The name in the file name must match the agent's name or one of its **Other names it signs with** (on its **Safety & Access** tab).
