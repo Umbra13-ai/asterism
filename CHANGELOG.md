@@ -1,5 +1,9 @@
 # What's new in Asterism
 
+## 1.1.1 (not yet released)
+
+- **Help** has a new **Updating Asterism** topic (the daily check, **Update now**, and upgrading by hand). **What Asterism does** and **How a note reaches an agent** now include MCP task alerts and scheduled wakes, and **MCP task alerts** explains that for Fo you only sign in.
+
 ## 1.1.0 (December 13, 2026)
 
 A new layout, scheduled wakes, a Permissions page, and alert rules for groups.

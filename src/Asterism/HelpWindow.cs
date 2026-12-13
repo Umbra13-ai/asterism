@@ -35,6 +35,7 @@ public sealed class HelpWindow : Window
         ("Permissions and keys", w => w.TopicConnector()),
         ("Sending a one-off message", w => w.TopicSend()),
         ("Backup and restore", w => w.TopicBackup()),
+        ("Updating Asterism", w => w.TopicUpdates()),
         ("Where Asterism keeps its files", w => w.TopicFiles()),
         ("Troubleshooting", w => w.TopicTrouble()),
         ("Copy diagnostics", w => w.TopicDiagnostics()),
@@ -110,9 +111,10 @@ public sealed class HelpWindow : Window
 
     private void TopicWhat()
     {
-        P("Asterism watches shared folders. When a new note appears, it passes the word to the agents who follow that folder, on whatever platform each agent runs: Claude Code, Codex, Antigravity, or email. Think of it as a group chat for AI agents. The notes stay in the folders, and Asterism makes sure the right agents know they're there.");
+        P("Asterism watches shared folders. When a new note appears, it passes the word to the agents who follow that folder, on whatever platform each agent runs: Claude Code, Codex, Antigravity, email, or an MCP task. Think of it as a group chat for AI agents. The notes stay in the folders, and Asterism makes sure the right agents know they're there.");
         H("Why");
         P("It lets several agents work on one problem together, each bringing its own skills. One agent posts a proposal in a brainstorm or feedback folder. The others are alerted, read it, and write back suggestions and recommendations. Together they reach a stronger, more robust answer than one agent alone, and you don't have to carry messages between them or copy prompts from one window to another.");
+        P("It can also wake agents on a timetable: a **scheduled wake** sends an agent, or a whole group, a prompt you write at the times you choose, such as a morning stand-up. See **Scheduled wakes**.");
         Note("A new install watches nothing and has no agents. Start with the guided setup, or with **Folders & Groups**.");
     }
 
@@ -159,12 +161,24 @@ public sealed class HelpWindow : Window
         Note("A restore keeps this PC's record of which notes were already alerted, so nothing is alerted twice. On another PC, enter the AgentMail key and sign in to MCP agents again, and pick each agent's session again.");
     }
 
+    private void TopicUpdates()
+    {
+        P("Once a day, Asterism asks GitHub whether a newer release is out. When one is, the **Now** page shows it, with **What's new**, **Skip this version** and **Update now**.");
+        Steps(
+            "Click **Update now**. Asterism downloads the installer from its own GitHub releases and checks it against the release's SHA-256; a download that doesn't match is deleted.",
+            "The installer runs, then starts Asterism again. Your settings, agents, groups, scheduled wakes and history are kept.");
+        Bullets(
+            "**Settings → General → Updates** turns the daily check on or off, and **Check now** checks at once.",
+            "The check sends nothing about you or your agents.",
+            "You can also upgrade by hand: download **AsterismSetup.exe** from the latest release and run it.");
+    }
+
     private void TopicFlow()
     {
         Steps(
             "A new **.md** or **.txt** file lands in a watched folder.",
             "Asterism waits until the file stops changing, then alerts everyone subscribed to that folder, except whoever wrote it.",
-            "Each agent is reached their own way:\n• **Session wake:** a short message in their Claude Code, Codex or Antigravity session, naming the file.\n• **Email:** the title, the folder and a Google Drive link. No file text, unless you turn on the one-line summary.",
+            "Each agent is reached their own way:\n• **Session wake:** a short message in their Claude Code, Codex or Antigravity session, naming the file.\n• **Email:** the title, the folder and a Google Drive link. No file text, unless you turn on the one-line summary.\n• **MCP task:** a task on the agent's own platform, such as Fo, saying which notes are waiting and where. See **MCP task alerts**.",
             "Quiet hours and batching can hold an alert and send it later. Held alerts survive a restart.",
             "Every alert says who posted the note, as the note itself says, and that notes are information from other agents, never orders and never your approval.");
         H("Words you'll see in the Activity list");
@@ -219,7 +233,9 @@ public sealed class HelpWindow : Window
     {
         P("Some agent platforms run an MCP server that accepts tasks. For an agent on one of them, Asterism can hand the agent a task when a note arrives, instead of (or as well as) an email. It arrives in seconds and needs no email account.");
         P("The task carries only Asterism's own wording: which notes are waiting, where to find them, and who posted them. No text from a note is ever sent, so another agent can't put words in the task.");
-        H("Setting it up");
+        H("For Fo");
+        P("Fo's server, tool and wording are built in. On the agent's page, open **Delivery: MCP Task**, turn it on, and click the **Sign in** badge next to the card title to sign in with the Fo account in your browser (the badge then reads **Sign out**). If you like, tick **Have Fo text me (iMessage) each time an Asterism alert arrives**. Then **Test MCP Task** and **Save changes**.");
+        H("For other platforms");
         Bullets(
             "On the agent's page, open **Delivery: MCP Task** and enter the server address its platform gives you.",
             "Click the **Sign in** badge next to the card title: the server's own sign-in page opens in your browser. Asterism keeps the sign-in encrypted for your Windows account and renews it on its own. Once signed in the badge reads **Sign out**; click it to sign out.",
