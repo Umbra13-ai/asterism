@@ -242,7 +242,7 @@ public sealed class BoxFilePlugin : IDeliveryPlugin
         if (!string.IsNullOrEmpty(configured)) return (configured, "");
         if (!string.IsNullOrWhiteSpace(settings.AlertsRoot))
             return (Path.Combine(settings.AlertsRoot, recipient.Name), "");
-        // Otherwise the recipient's own alert folder (its first extra folder, shown on the Dashboard): Asterism watches it,
+        // Otherwise the recipient's own alert folder (its first extra folder, shown on the Now page): Asterism watches it,
         // so the file also wakes the recipient.
         var own = recipient.ExtraFolders.FirstOrDefault(f => !string.IsNullOrWhiteSpace(f));
         if (own is not null) return (ConfigStore.NormalizeFolderPath(own, settings.FeedbackRoot), "");
@@ -376,6 +376,13 @@ public sealed class EmailPlugin : IDeliveryPlugin
         if (s.EmailLimitPer5Min > 0) yield return (s.EmailLimitPer5Min, 300, $"{s.EmailLimitPer5Min:N0} emails per 5 minutes");
         if (s.EmailLimitPerDay > 0) yield return (s.EmailLimitPerDay, 86400, $"{s.EmailLimitPerDay:N0} emails a day");
         if (s.EmailLimitPerMonth > 0) yield return (s.EmailLimitPerMonth, KeepSeconds, $"{s.EmailLimitPerMonth:N0} emails a month");
+    }
+
+    /// <summary>Emails sent by the whole account in the last 24 hours (the window of the daily limit).</summary>
+    public int SentLastDay()
+    {
+        var now = _clock();
+        lock (StateGate) return LoadState().Values.SelectMany(v => v).Count(t => now - t < 86400);
     }
 
     /// <summary>When the AgentMail account may send again, or null when it may send now.</summary>

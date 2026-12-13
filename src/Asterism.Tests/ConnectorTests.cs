@@ -215,6 +215,19 @@ public sealed class ConnectorTests : IDisposable
         Assert.True(Call("Bram", "asterism_api", new JsonObject { ["method"] = "PATCH", ["path"] = "/api/settings", ["body"] = new JsonObject { ["connector_enabled"] = false } }).Error);
     }
 
+    [Fact]
+    public void ScheduleGuardRails_ChangeOnlyInTheWindow_EvenWithFullControl()
+    {
+        GiveKey("Bram", full: true);
+        foreach (var body in new[] { new JsonObject { ["schedule_agents_need_ok"] = false }, new JsonObject { ["schedule_min_minutes"] = 1 }, new JsonObject { ["schedule_max_per_target"] = 99 } })
+            Assert.True(Call("Bram", "asterism_api", new JsonObject { ["method"] = "PATCH", ["path"] = "/api/settings", ["body"] = body }).Error);
+        Assert.Equal(403, _api.Execute("PATCH", "/api/settings", """{"schedule_agents_need_ok":false}""", fullControl: true).Status);
+        var s = _engine.Config.Data.Settings;
+        Assert.True(s.ScheduleAgentsNeedOk);
+        Assert.Equal(15, s.ScheduleMinMinutes);
+        Assert.Equal(5, s.ScheduleMaxPerTarget);
+    }
+
     private string GiveApiKey(string name, bool full = false)
     {
         var (key, hash, hint) = ConnectorKeys.Create();

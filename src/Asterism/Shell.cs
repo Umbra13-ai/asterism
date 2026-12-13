@@ -18,6 +18,12 @@ public interface IHubShell
     void ShowToast(string message);
     void Navigate(string view);
     void OpenRecipient(string recipientId);
+    void OpenGroup(string groupId);
+    /// <summary>Opens New Scheduled Wake, with the agent or group preselected when given.</summary>
+    void NewSchedule(string? target, bool isGroup);
+    void EditSchedule(ScheduleConfig schedule);
+    /// <summary>Opens Give an agent access, with the agent preselected when given.</summary>
+    void GiveAccess(string? agent);
     /// <summary>Opens the Activity page with one alert expanded.</summary>
     void ShowActivity(string alertId);
     void ShowRecipientMenu(string recipientId, FrameworkElement placementTarget, bool atMouse);

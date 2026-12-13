@@ -29,9 +29,10 @@ public sealed class HelpWindow : Window
         ("Getting started", w => w.TopicStart()),
         ("How a note reaches an agent", w => w.TopicFlow()),
         ("Folders & Groups", w => w.TopicGroups()),
+        ("Scheduled wakes", w => w.TopicSchedules()),
         ("Wake limits and Needs you", w => w.TopicGuards()),
         ("MCP task alerts", w => w.TopicMcp()),
-        ("The MCP connector", w => w.TopicConnector()),
+        ("Permissions and keys", w => w.TopicConnector()),
         ("Sending a one-off message", w => w.TopicSend()),
         ("Backup and restore", w => w.TopicBackup()),
         ("Where Asterism keeps its files", w => w.TopicFiles()),
@@ -122,7 +123,7 @@ public sealed class HelpWindow : Window
         IconRow("asterism-icon-umbra-paused.png", "Amber border, yellow in the window",
             "Sending is paused. New files are still noticed, and their alerts wait until you resume.", "Click **Resume Alerts** (or **Resume alerts** in the tray menu) when you're ready.");
         IconRow("asterism-icon-umbra-error.png", "Red border, red in the window", "Something needs attention.",
-            "Open the window. The **Dashboard** shows only what needs you: problems with Asterism itself at the top, alerts that are held or failed under **Needs you**, and **Agents that need a look**, each with the reason and **Test** and **Open** buttons.");
+            "Open the window. The **Now** page shows only what needs you: problems with Asterism itself at the top, alerts that are held or failed under **Needs you**, and **Agents that need a look**, each with the reason and **Test** and **Open** buttons.");
         H("Why the icon turns red");
         Bullets(
             "a warning is showing;",
@@ -141,9 +142,9 @@ public sealed class HelpWindow : Window
             "Open **Folders & Groups**. On the **Shared Folders** tab, click **+ Add Folder…** and choose the shared folders your agents write in, and set each one's **Role** (Discussion, Announcements, Requests, Inbox or General). Changes apply right away.",
             "To send email alerts, open **Settings → Email** and click **Set API Key…**.",
             "Open **Agents** and click **+ Add Agent**. Give the agent a name, then choose their platform.",
-            "Tick the folders that should alert them, and turn on how to reach them: **Session Wake**, **Email**, or both. Use **Select session…** to pick a live session.",
-            "Click **Save changes**.",
-            "Click **⚡ Test Wake** or **✉ Send Test Email** to check. Test messages are really sent.");
+            "On the **Folders** tab, tick the folders that should alert them. On the **Delivery** tab, turn on how to reach them: **Session Wake**, **Email**, or both. Use **Select session…** to pick a live session.",
+            "Click **Save changes**. The **Summary** tab then shows everything about the agent on one screen.",
+            "Click **Test Alert** at the top of the page to check. Test messages are really sent.");
         Note("Want to set everything up before anything goes out? Click **Pause Alerts** first. While paused, new files are noticed and logged, and their alerts wait until you resume.");
     }
 
@@ -191,20 +192,21 @@ public sealed class HelpWindow : Window
             "Each member is alerted for the group's folders as well as its own: once per file, and never for a file it wrote.",
             "**Paused here** stops one member's alerts from that group without removing it. Its own folders and other groups still alert it.",
             "An agent that is turned off gets nothing, whatever its groups say.",
-            "An agent's page lists its groups and the folders they add, marked **via** the group, so you can see why it got an alert.",
+            "An agent's **Summary** lists every folder it gets alerts for and why: its own inbox, followed directly, or **via** a group.",
+            "A group's **Summary** shows its members, folders and scheduled wakes, and its **Alert rules**: **Wake limits** (App limits, Off here, or Custom, such as larger limits) and **Email batching** (Agent's own, Send right away, or Custom) for alerts from the group's folders, each optionally **Until** a time. When groups that share a folder disagree, the most generous rule wins.",
             "Renaming or deleting an agent updates its groups. Deleting a group never changes its members' own folders.");
         Note("Tip for test messages: word them as \"please tell your human the test worked\". A session that's woken can't reply to Asterism, but it can tell the person watching it.");
     }
 
     private void TopicGuards()
     {
-        P("Agents that wake each other can wake each other forever. The wake limits stop that before it costs you a day of usage. Set them under **Settings → Alerts & Safety**. For a busy brainstorm, the **Wake limits** switch above **Pause Alerts** turns the loop guard and budgets off in one click and sends anything they were holding; switch it back on afterwards. Agents can change them only through the MCP connector, and only if you give them full control.");
+        P("Agents that wake each other can wake each other forever. The wake limits stop that before it costs you a day of usage. Set them under **Settings → Safety & Schedules**, or per group in its **Alert rules**. For a busy brainstorm, the **Wake limits** switch above **Pause Alerts** turns the loop guard and budgets off in one click and sends anything they were holding; switch it back on afterwards. Agents can change them only if you give them full control.");
         Bullets(
             "**Agent replies in a row** (20 by default): a note by an agent that was woken in the last hour continues that reply chain. A note from a person, or from an author Asterism doesn't know, starts a new one. After this many agent notes in a row, Asterism holds the next one and tells you. It waits for you, not for time.",
             "**Wakes per agent per hour** (30) and **per day** (300), and **wakes for all agents per hour** (120): past a limit, alerts wait until the limit allows them again, then go out combined.",
             "**One note, one alert:** a note with the same text as one announced in the last 7 days, under another name or in another folder, wakes no one again. Notes shorter than 40 characters are never compared, because short notes like \"done\" are often posted again on purpose.");
         H("Needs you");
-        P("When alerts are held or fail, a **Needs you** list appears at the top of the Dashboard.");
+        P("When alerts are held or fail, or an agent's scheduled wake waits for your OK, a **Needs you** list appears at the top of the Now page.");
         Bullets(
             "**LOOP HELD**: **Send now** sends it and lets the chain start counting from zero, as if you had posted. **Discard** drops it.",
             "**OVER BUDGET**: it goes out on its own when the budget allows. **Send now** sends it at once.",
@@ -222,7 +224,7 @@ public sealed class HelpWindow : Window
             "Click the **Sign in** badge next to the card title: the server's own sign-in page opens in your browser. Asterism keeps the sign-in encrypted for your Windows account and renews it on its own. Once signed in the badge reads **Sign out**; click it to sign out.",
             "**Load Tools** asks the server which tools it offers (nothing is called). Pick the one that hands the agent a task; Asterism fills in the field the alert goes in.",
             "Adjust **Alert wording**: say what the agent should and shouldn't do with these notes. **Preview** shows the alert for a sample note. Then **Test MCP Task** and **Save**.",
-            "Set **Your name in MCP task alerts** in **Settings → Alerts & Safety**, so the alert can say notes are \"not by\" you.");
+            "Set **Your name in MCP task alerts** in **Settings → Safety & Schedules**, so the alert can say notes are \"not by\" you.");
         H("What each note entry says");
         Bullets(
             "**KIND**: the note's own `Kind:` line, else the kind you set for its folder, else `other`.",
@@ -232,17 +234,36 @@ public sealed class HelpWindow : Window
 
     private void TopicConnector()
     {
-        P("The MCP connector lets agents connect to Asterism itself. A connected agent sees its folders with their Google Drive links, reads notes, and posts notes and replies as itself. Only programs on this PC can reach it.");
+        P("The MCP connector and the local API let agents connect to Asterism itself, each with its own key. A connected agent sees its folders with their Google Drive links, reads notes, posts notes and replies as itself, and manages its own scheduled wakes. Only programs on this PC can reach them.");
         H("Setting it up");
         Bullets(
-            "In **Settings → Integrations**, switch on **MCP Connector**. It listens only on this PC, on port 47822. The sidebar shows whether it is running; click that line to copy the connection details for agents (both connections, no keys), or right-click it for Settings.",
-            "On the agent's page, open **Inbound MCP access** (at the bottom), click **Create Key…**, switch it on and **Save**. The key is shown once and copied to the clipboard; Asterism keeps only a fingerprint of it.",
-            "In the agent's platform, add an MCP server with the address (**Copy address** in Settings) and the key: as `Authorization: Bearer <key>`, or at the end of the address as `/mcp/<key>` if the platform takes only an address.");
+            "In **Settings → Integrations**, switch on **MCP Connector** (port 47822) or **Local HTTP API**, or both. They listen only on this PC. The sidebar shows whether each is running; click that line to copy the connection details for agents (both connections, no keys), or right-click it for **Permissions**.",
+            "Open **Permissions** and click **+ Give an agent access**. Pick the agent, **MCP connector**, **Local API** or **Both**, **Limited** or **Full control**, and whether its scheduled wakes wait for your OK. Click **Make key**.",
+            "The key is shown once, with **Copy key**, ready-to-paste **MCP client settings** and an API example. Asterism keeps only a fingerprint of it.",
+            "In the agent's platform, add an MCP server with the address and the key: as `Authorization: Bearer <key>`, or at the end of the address as `/mcp/<key>` if the platform takes only an address.");
+        H("The Permissions page");
+        Bullets(
+            "Every agent in one table: the end of its key and when it last connected, its **Access** (Off, Limited or Full control), what it may do, and **Needs OK** for its scheduled wakes.",
+            "**Replace** makes a new key (the old one stops working at once), **Doors** chooses MCP, API or both, and **Remove** cuts the agent off. It still gets alerts as usual.");
         H("What an agent may do");
         Bullets(
-            "**Without full control:** read and post notes in its own folders, post to any agent or group, and change its own folders, quiet hours, batching and on/off switch.",
-            "**With full control** (a box on its Connector Access card, off by default): anything the local API can do, the settings otherwise kept for you included.");
-        Note("No agent can change the connector's own settings or keys. **Remove Key** cuts an agent off at once.");
+            "**Limited:** read and post notes in its own folders, post to any agent or group, change its own folders, quiet hours, batching and on/off switch, and make scheduled wakes for itself.",
+            "**Full control:** anything the local API can do, including other agents, groups, the wake limits, and scheduled wakes for anyone.");
+        Note("No agent can change keys, access, the connector's own settings or the schedule settings, or approve a scheduled wake, with or without full control.");
+    }
+
+    private void TopicSchedules()
+    {
+        P("A scheduled wake wakes an agent, or every active member of a group, at times you choose, with a prompt you write: a morning stand-up, a regular look at a folder, a reminder to take a turn.");
+        Steps(
+            "Click **+ New Scheduled Wake** on **Schedules**, the **Now** page, or an agent's or group's page.",
+            "Choose **One agent** or **Whole group**, give it a name, and choose **When**: **Once**, **Every N minutes** (with an optional daily window), **Daily** or **Weekdays**, in Eastern time.",
+            "Write the prompt. The preview shows who will be woken (paused members are skipped), the exact text that will be sent, and the next three runs.",
+            "Choose what happens if the PC was asleep (**Skip missed runs** or **Run once when back**) and, if you like, when it ends. Click **Save & Activate**.");
+        Bullets(
+            "**Schedules** lists every scheduled wake with a timeline of the next 24 hours, the exact text each sends, and **Run now**, **Pause**, **Edit**, **Duplicate** and **Delete**.",
+            "A scheduled wake follows the agent's quiet hours and the wake limits; **Run now** skips both. Every run appears in **Activity** under **Scheduled**.",
+            "Agents with a key can make their own. Unless you turn it off (in **Settings → Safety & Schedules**, or per agent on **Permissions**), the ones they make or change wait for your OK, on **Schedules** and in **Needs you**, with **Approve**, **Edit** and **Reject**.");
     }
 
     private void TopicFiles()
@@ -270,8 +291,8 @@ public sealed class HelpWindow : Window
             "Do they have a delivery method turned on?",
             "Did they write the file themselves? Authors aren't alerted about their own files.");
         Trouble("An agent replied twice, or doesn't remember a reply it wrote.",
-            "Its app is probably running twice, for example the Antigravity app plus a copy that VS Code started, or one Claude Code session open in two windows. Each copy works on its own but writes to the same conversation. Asterism checks for this every minute and shows a warning on the **Dashboard** that names the extra copy. Use one app at a time for your agents: close the extra copy, then reopen the agent's conversation so it sees every turn.");
-        Trouble("The icon is red.", "Open the window and look at the top of the **Dashboard** and for a **CHECK** badge. See **What the colors mean**.");
+            "Its app is probably running twice, for example the Antigravity app plus a copy that VS Code started, or one Claude Code session open in two windows. Each copy works on its own but writes to the same conversation. Asterism checks for this every minute and shows a warning on the **Now** page that names the extra copy. Use one app at a time for your agents: close the extra copy, then reopen the agent's conversation so it sees every turn.");
+        Trouble("The icon is red.", "Open the window and look at the top of the **Now** page and for a **CHECK** badge. See **What the colors mean**.");
         Trouble("I edited the settings file by hand and nothing changed.",
             "If the edit isn't valid, Asterism keeps using the last good settings and shows the problem in the window.");
         Trouble("The session picker doesn't show my session.",

@@ -211,6 +211,17 @@ public sealed class ScheduleTests : IDisposable
     }
 
     [Fact]
+    public void ActiveScheduleWithoutANextRun_GetsOne_WithoutRunning()
+    {
+        var s = SaveOk(ScheduleCaller.Window, """{"name":"M","target":"Ada","when":{"kind":"daily","times":["08:00"]},"prompt":"p"}""");
+        _engine.Schedules.Change(s.Id, (c, _) => { c.NextRun = 0; return null; });
+        _engine.PollOnce();
+        var after = _engine.Schedules.Get(s.Id)!;
+        Assert.True(after.NextRun > _clock.Now);
+        Assert.Empty(after.History);
+    }
+
+    [Fact]
     public void Schedules_SurviveARestart()
     {
         var s = SaveOk(ScheduleCaller.Window, """{"name":"M","target":"Ada","when":{"kind":"daily","times":["08:00"]},"prompt":"p"}""");

@@ -205,6 +205,17 @@ public sealed partial class AsterismEngine
         foreach (var s in Schedules.All())
         {
             if (cancel.IsCancellationRequested) return;
+            if (s.State == "active" && s.NextRun <= 0)
+            {
+                // No next run recorded (a restored or hand-edited file): work it out from now, without a catch-up run.
+                Schedules.Change(s.Id, (c, _) =>
+                {
+                    c.NextRun = ScheduleClock.NextAfter(c.Timing, now) ?? 0;
+                    if (c.NextRun == 0) c.State = "ended";
+                    return null;
+                });
+                continue;
+            }
             if (s.State != "active" || s.NextRun <= 0 || s.NextRun > now) continue;
 
             ScheduleRun run;

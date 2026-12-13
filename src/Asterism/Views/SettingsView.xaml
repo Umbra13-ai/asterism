@@ -27,8 +27,8 @@
                     </RadioButton>
                     <RadioButton x:Name="NavAlerts" Style="{StaticResource NavItem}" GroupName="SettingsSection" Tag="alerts" Checked="OnSectionChecked">
                         <StackPanel>
-                            <TextBlock Text="Alerts &amp; Safety"/>
-                            <TextBlock Text="Wake limits, alert text" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource Text3Brush}" TextWrapping="Wrap"/>
+                            <TextBlock Text="Safety &amp; Schedules"/>
+                            <TextBlock Text="Wake limits, schedules, alert text" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource Text3Brush}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </RadioButton>
                     <RadioButton x:Name="NavEmail" Style="{StaticResource NavItem}" GroupName="SettingsSection" Tag="email" Checked="OnSectionChecked">
@@ -139,7 +139,7 @@
                                         <ToggleButton x:Name="SwUpdates" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnUpdatesClick"/>
                                         <StackPanel Margin="0,0,16,0">
                                             <TextBlock Text="Check for updates" FontWeight="SemiBold"/>
-                                            <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Text="Once a day, Asterism asks GitHub whether a newer release is out and, if so, offers it on the Dashboard. Nothing about you or your agents is sent."/>
+                                            <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Text="Once a day, Asterism asks GitHub whether a newer release is out and, if so, offers it on the Now page. Nothing about you or your agents is sent."/>
                                         </StackPanel>
                                     </DockPanel>
                                     <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
@@ -153,8 +153,8 @@
 
                     </StackPanel>
                     <StackPanel x:Name="SecAlerts">
-                        <TextBlock Text="Alerts &amp; Safety" FontSize="16" FontWeight="Bold"/>
-                        <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="0,2,0,14" Text="Limits that stop agents from waking each other too often, and the wording added to alerts."/>
+                        <TextBlock Text="Safety &amp; Schedules" FontSize="16" FontWeight="Bold"/>
+                        <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="0,2,0,14" Text="Limits that stop agents from waking each other too often, guard rails for scheduled wakes, and the wording added to alerts. Groups can set their own wake limits and batching on their Summary."/>
                     <!-- Wake guards -->
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
@@ -183,7 +183,29 @@
                                 </StackPanel>
                             </StackPanel>
                             <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0" TextWrapping="Wrap"
-                                       Text="Over a wake limit, alerts wait until the limit allows them. After this many agent notes in a row on one reply chain with no note from a person, Asterism holds the next one until you release it (Needs you, on the Dashboard). Leave a box empty for no limit. Agents can change these only through the MCP connector, and only with full control."/>
+                                       Text="Over a wake limit, alerts wait until the limit allows them. After this many agent notes in a row on one reply chain with no note from a person, Asterism holds the next one until you release it (Needs you, on the Now page). Leave a box empty for no limit. Agents can change these only through the MCP connector, and only with full control."/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Scheduled wakes -->
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="Scheduled Wakes" Margin="0,0,0,12"/>
+                            <StackPanel Orientation="Horizontal">
+                                <StackPanel Margin="0,0,24,0">
+                                    <TextBlock Style="{StaticResource FieldLabel}" Text="Shortest gap between runs (minutes)"/>
+                                    <TextBox x:Name="TxtSchedMin" Width="120" HorizontalAlignment="Left" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource FieldLabel}" Text="Schedules per agent or group"/>
+                                    <TextBox x:Name="TxtSchedMax" Width="120" HorizontalAlignment="Left" LostKeyboardFocus="OnTextCommit" KeyDown="OnTextKeyDown"/>
+                                </StackPanel>
+                            </StackPanel>
+                            <CheckBox x:Name="ChkSchedOk" Margin="0,12,0,0" Click="OnSchedOkClick">
+                                <TextBlock TextWrapping="Wrap" Text="Schedules that agents make or change wait for my OK (each agent can differ, on the Permissions page)"/>
+                            </CheckBox>
+                            <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                       Text="Scheduled wakes you make start at once. A scheduled wake still follows each agent's quiet hours and the wake limits, except when you press Run now. Only you can change these, never an agent."/>
                         </StackPanel>
                     </Border>
 

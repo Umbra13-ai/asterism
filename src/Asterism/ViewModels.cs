@@ -61,6 +61,8 @@ public sealed class ActivityRowVm : INotifyPropertyChanged
     public bool UsedMcp { get; init; }
     /// <summary>Held by a limit or skipped (shown under the Held filter).</summary>
     public bool Held { get; init; }
+    /// <summary>A scheduled wake, not a note in a folder.</summary>
+    public bool Scheduled { get; init; }
     /// <summary>The note's own title, when it has one.</summary>
     public string Title { get; init; } = "";
     /// <summary>Line one of a row: the note's title, else its file name.</summary>
@@ -183,6 +185,8 @@ public static class Rows
         _ => "ok"
     };
 
+    private static string Capitalize(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
+
     public static ActivityRowVm Activity(RecentAlertRecord r, double now)
     {
         var outcomes = r.Recipients.ToList();
@@ -222,8 +226,9 @@ public static class Rows
             UsedEmail = methods.Contains("email") || methods.Contains("backup_email"),
             UsedMcp = methods.Contains("mcp_task"),
             Held = status is "HELD" or "SKIPPED",
+            Scheduled = r.NoticeType == "scheduled",
             Title = r.Title,
-            Note = r.Note,
+            Note = r.NoticeType == "scheduled" && r.Body.Length > 0 ? $"{Capitalize(r.Note)}. Exact text sent: {r.Body}" : r.Note,
             Recipients = outcomes.Select(o => new ActivityRecipientVm(o.Key, OutcomeWord(o.Value).ToUpperInvariant(), OutcomeKind(o.Value), o.Value.Detail) { AlertId = r.Id, CanResend = !r.Blocked }).ToList()
         };
     }

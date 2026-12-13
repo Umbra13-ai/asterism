@@ -263,7 +263,7 @@ public sealed class LocalApiServer : IDisposable
             "GET /api/status - hub health, agents, heartbeats and the last 50 alerts",
             "GET /api/attention - alerts held by a wake guard (loop or budget) and alerts not delivered; only the owner releases them, in the window",
             "GET /api/settings - global settings (never includes API keys)",
-            $"PATCH /api/settings - change settings: {string.Join(", ", SettingsKeys)} (the wake guards {string.Join(", ", OwnerOnlySettingsKeys)} change only in the window)",
+            $"PATCH /api/settings - change settings: {string.Join(", ", SettingsKeys)} (the wake guards {string.Join(", ", OwnerOnlySettingsKeys)} change only in the window, or for an agent with full control; the schedule guard rails {string.Join(", ", WindowOnlySettingsKeys)} change only in the window)",
             "GET /api/recipients - list recipients",
             "POST /api/recipients - create a recipient",
             "GET /api/recipients/{name} - one recipient, with its groups and effective_folders (every folder it is alerted for, and why: \"own\" or a group name)",
@@ -841,12 +841,17 @@ public sealed class LocalApiServer : IDisposable
     }
 
     /// <summary>The wake guards stop agents waking each other without end, so only the owner changes them (in the window).</summary>
-    private static readonly string[] OwnerOnlySettingsKeys = ["wake_limit_per_hour", "wake_limit_per_day", "team_wake_limit_per_hour", "loop_hop_limit", "wake_guards_enabled", "owner_name",
-        "schedule_min_minutes", "schedule_max_per_target", "schedule_agents_need_ok"];
+    private static readonly string[] OwnerOnlySettingsKeys = ["wake_limit_per_hour", "wake_limit_per_day", "team_wake_limit_per_hour", "loop_hop_limit", "wake_guards_enabled", "owner_name"];
+
+    /// <summary>The guard rails on agents' scheduled wakes: changed only in the window, never through the API, even with full control.</summary>
+    private static readonly string[] WindowOnlySettingsKeys = ["schedule_min_minutes", "schedule_max_per_target", "schedule_agents_need_ok"];
 
     private static void ApplySettingsPatch(HubSettings s, JsonElement root, bool fullControl = false)
     {
         RequireObject(root);
+        var windowOnly = root.EnumerateObject().Select(p => p.Name).Where(n => WindowOnlySettingsKeys.Contains(n, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (windowOnly.Count > 0)
+            throw new RequestError(403, "owner_only", $"{string.Join(", ", windowOnly)} can be changed only in the Asterism window (Settings, Safety & Schedules), never through the API.");
         var ownerOnly = root.EnumerateObject().Select(p => p.Name).Where(n => OwnerOnlySettingsKeys.Contains(n, StringComparer.OrdinalIgnoreCase)).ToList();
         if (ownerOnly.Count > 0 && !fullControl)
             throw new RequestError(403, "owner_only", $"{string.Join(", ", ownerOnly)} can be changed only in the Asterism window (Settings), or by a connected agent the owner gave full control, not through the API.");
@@ -859,9 +864,6 @@ public sealed class LocalApiServer : IDisposable
             if (OptionalInt(root, "loop_hop_limit") is { } hop) s.LoopHopLimit = hop;
             if (OptionalBool(root, "wake_guards_enabled") is { } guards) s.WakeGuardsEnabled = guards;
             if (OptionalString(root, "owner_name") is { } owner) s.OwnerName = owner.Trim();
-            if (OptionalInt(root, "schedule_min_minutes") is { } smin) s.ScheduleMinMinutes = smin;
-            if (OptionalInt(root, "schedule_max_per_target") is { } smax) s.ScheduleMaxPerTarget = smax;
-            if (OptionalBool(root, "schedule_agents_need_ok") is { } sok) s.ScheduleAgentsNeedOk = sok;
         }
         if (OptionalBool(root, "paused") is { } paused) s.Paused = paused;
         if (OptionalInt(root, "poll_interval_sec") is { } poll) s.PollIntervalSec = poll;

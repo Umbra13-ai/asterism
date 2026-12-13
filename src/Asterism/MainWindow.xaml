@@ -103,6 +103,7 @@
 
                     <!-- Navigation -->
                     <StackPanel Margin="0,6,0,0">
+                        <TextBlock Text="MONITOR" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Text3Brush}" Margin="10,4,0,6"/>
                         <RadioButton x:Name="NavDashboard" Style="{StaticResource NavItem}" GroupName="Nav" Tag="dashboard" Checked="OnNavChecked" IsChecked="True">
                             <StackPanel Orientation="Horizontal">
                                 <Path Style="{StaticResource NavIcon}">
@@ -115,9 +116,34 @@
                                         </GeometryGroup>
                                     </Path.Data>
                                 </Path>
-                                <TextBlock Text="Dashboard" VerticalAlignment="Center"/>
+                                <TextBlock Text="Now" VerticalAlignment="Center"/>
                             </StackPanel>
                         </RadioButton>
+                        <RadioButton x:Name="NavSchedules" Style="{StaticResource NavItem}" GroupName="Nav" Tag="schedules" Checked="OnNavChecked">
+                            <DockPanel>
+                                <Border x:Name="NavSchedBadge" DockPanel.Dock="Right" Style="{StaticResource NavCount}" Visibility="Collapsed"
+                                        ToolTip="Scheduled wakes waiting for your OK">
+                                    <TextBlock x:Name="TxtNavSchedCount" Text="0" Foreground="{DynamicResource AmberBrush}"/>
+                                </Border>
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Style="{StaticResource NavIcon}" Data="M22,12 A10,10 0 1 1 2,12 A10,10 0 1 1 22,12 Z M12,6 L12,12 L16,14"/>
+                                    <TextBlock Text="Schedules" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="NavActivity" Style="{StaticResource NavItem}" GroupName="Nav" Tag="activity" Checked="OnNavChecked">
+                            <DockPanel>
+                                <Border x:Name="NavActBadge" DockPanel.Dock="Right" Style="{StaticResource NavCount}" Visibility="Collapsed"
+                                        ToolTip="Alerts that failed in the last 24 hours">
+                                    <TextBlock x:Name="TxtNavActCount" Text="0" Foreground="{DynamicResource RedBrush}"/>
+                                </Border>
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Style="{StaticResource NavIcon}" Data="M22,12 L18,12 L15,21 L9,3 L6,12 L2,12"/>
+                                    <TextBlock Text="Activity" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </RadioButton>
+                        <TextBlock Text="SETUP" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Text3Brush}" Margin="10,14,0,6"/>
                         <RadioButton x:Name="NavRecipients" Style="{StaticResource NavItem}" GroupName="Nav" Tag="recipients" Checked="OnNavChecked">
                             <DockPanel>
                                 <Border DockPanel.Dock="Right" Style="{StaticResource NavCount}">
@@ -140,15 +166,14 @@
                                 </StackPanel>
                             </DockPanel>
                         </RadioButton>
-                        <RadioButton x:Name="NavActivity" Style="{StaticResource NavItem}" GroupName="Nav" Tag="activity" Checked="OnNavChecked">
+                        <RadioButton x:Name="NavPermissions" Style="{StaticResource NavItem}" GroupName="Nav" Tag="permissions" Checked="OnNavChecked">
                             <DockPanel>
-                                <Border x:Name="NavActBadge" DockPanel.Dock="Right" Style="{StaticResource NavCount}" Visibility="Collapsed"
-                                        ToolTip="Alerts that failed in the last 24 hours">
-                                    <TextBlock x:Name="TxtNavActCount" Text="0" Foreground="{DynamicResource RedBrush}"/>
+                                <Border DockPanel.Dock="Right" Style="{StaticResource NavCount}">
+                                    <TextBlock x:Name="TxtNavKeyCount" Text="0 keys"/>
                                 </Border>
                                 <StackPanel Orientation="Horizontal">
-                                    <Path Style="{StaticResource NavIcon}" Data="M22,12 L18,12 L15,21 L9,3 L6,12 L2,12"/>
-                                    <TextBlock Text="Activity" VerticalAlignment="Center"/>
+                                    <Path Style="{StaticResource NavIcon}" Data="M12,22 C12,22 20,18 20,12 L20,5 L12,2 L4,5 L4,12 C4,18 12,22 12,22 Z"/>
+                                    <TextBlock Text="Permissions" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </DockPanel>
                         </RadioButton>
@@ -169,6 +194,8 @@
                 <local:RecipientsView x:Name="ViewRecipients" Visibility="Collapsed"/>
                 <local:GroupsView x:Name="ViewGroups" Visibility="Collapsed"/>
                 <local:ActivityView x:Name="ViewActivity" Visibility="Collapsed"/>
+                <local:SchedulesView x:Name="ViewSchedules" Visibility="Collapsed"/>
+                <local:PermissionsView x:Name="ViewPermissions" Visibility="Collapsed"/>
                 <local:SettingsView x:Name="ViewSettings" Visibility="Collapsed"/>
             </Grid>
         </Grid>

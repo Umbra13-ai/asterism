@@ -31,6 +31,7 @@
                         <RadioButton Style="{StaticResource Chip}" GroupName="ActFilter" Tag="ok" Content="Delivered" Checked="OnFilterChanged"/>
                         <RadioButton Style="{StaticResource Chip}" GroupName="ActFilter" Tag="fail" Content="Failed" Checked="OnFilterChanged"/>
                         <RadioButton Style="{StaticResource Chip}" GroupName="ActFilter" Tag="held" Content="Held" Checked="OnFilterChanged"/>
+                        <RadioButton Style="{StaticResource Chip}" GroupName="ActFilter" Tag="scheduled" Content="Scheduled" Checked="OnFilterChanged"/>
                         <RadioButton Style="{StaticResource Chip}" GroupName="ActFilter" Tag="session" Content="Session Wake" Checked="OnFilterChanged"/>
                         <RadioButton Style="{StaticResource Chip}" GroupName="ActFilter" Tag="mcp" Content="MCP" Checked="OnFilterChanged"/>
                         <RadioButton Style="{StaticResource Chip}" GroupName="ActFilter" Tag="email" Content="Email" Checked="OnFilterChanged"/>

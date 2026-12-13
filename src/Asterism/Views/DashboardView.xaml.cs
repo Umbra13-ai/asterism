@@ -123,7 +123,9 @@ public partial class DashboardView : System.Windows.Controls.UserControl
         TxtTurnedOff.Text = off.Count > 0 ? $"Turned off (get no alerts): {string.Join(", ", off)}" : "";
         TxtTurnedOff.Visibility = off.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-        AllClear.Visibility = needs.Count == 0 && problems.Count == 0 && lines.Count == 0 && total > 0 && !snap.Paused && settings.WakeGuardsEnabled ? Visibility.Visible : Visibility.Collapsed;
+        var waitingSchedules = engine.Schedules.All().Where(x => x.State == "waiting").ToList();
+        RefreshSchedules(cfg, now, waitingSchedules);
+        AllClear.Visibility = needs.Count == 0 && waitingSchedules.Count == 0 && problems.Count == 0 && lines.Count == 0 && total > 0 && !snap.Paused && settings.WakeGuardsEnabled ? Visibility.Visible : Visibility.Collapsed;
         TxtAllClear.Text = "All clear. Nothing needs you right now.";
 
         // At a glance: alerts
@@ -221,10 +223,70 @@ public partial class DashboardView : System.Windows.Controls.UserControl
 
     private void OnAddClick(object sender, RoutedEventArgs e) => _shell.AddRecipient();
 
+    private void OnNewScheduleClick(object sender, RoutedEventArgs e) => _shell.NewSchedule(null, false);
+
+    private string _scheduleSignature = "";
+
+    /// <summary>
+    /// The scheduled wakes that wait for the owner's OK (with the exact text, Approve, Edit and Reject), and the next
+    /// few wakes. Rebuilt only when they change, so buttons don't flicker under the mouse.
+    /// </summary>
+    private void RefreshSchedules(HubConfig cfg, double now, List<ScheduleConfig> waiting)
+    {
+        var engine = _shell.Engine;
+        var all = engine.Schedules.All();
+        var sig = System.Text.Json.JsonSerializer.Serialize(all) + "|" + engine.Config.Revision + "|" + Math.Floor(now / 60);
+        if (sig == _scheduleSignature) return;
+        _scheduleSignature = sig;
+
+        if (waiting.Count == 0) ApprovalsHost.Content = null;
+        else
+        {
+            var list = Kit.Col(Kit.Text($"Needs you: {Plural(waiting.Count, "scheduled wake")} waiting for your OK", 13, bold: true).Margin(0, 0, 0, 4));
+            foreach (var s in waiting)
+            {
+                var text = ScheduleText.Build(s, cfg.Settings.OwnerName);
+                var head = Kit.Split(
+                    Kit.Col(Kit.Text($"{s.Name} → {(s.TargetIsGroup ? "group " : "")}{ScheduleTargets.Name(cfg, s)}", 12.5, bold: true),
+                        Kit.Text($"Set up by {s.MadeBy} ({s.MadeVia.ToUpperInvariant()}) · {ScheduleClock.Describe(s.Timing)} Eastern", 11.5, "Text3Brush")),
+                    Kit.Row(
+                        Kit.Btn("Approve", () => { var r = engine.ApproveSchedule(s.Id); _shell.ShowToast(r.Ok ? "Approved: it is active now." : r.Error); _shell.RefreshNow(); }, "BtnSmPrimary"),
+                        Kit.Btn("Edit", () => _shell.EditSchedule(s)),
+                        Kit.Btn("Reject", () =>
+                        {
+                            if (MessageBox.Show(_shell.Window, $"Reject '{s.Name}'? It is deleted and never runs.", "Reject", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                            var r = engine.DeleteSchedule(ScheduleCaller.Window, s.Id);
+                            _shell.ShowToast(r.Ok ? "Rejected." : r.Error);
+                            _shell.RefreshNow();
+                        }, "BtnSmDanger")));
+                list.Children.Add(Kit.Col(head, Kit.ExactText(text[..(text.Length - s.Prompt.Length)].TrimEnd(), s.Prompt)).Margin(0, 8, 0, 4));
+            }
+            ApprovalsHost.Content = Kit.Card(list, 14, "AmberLineBrush");
+        }
+
+        var upcoming = all.Where(s => s.State == "active" && s.NextRun > 0)
+            .SelectMany(s => ScheduleClock.NextRuns(s.Timing, now, 3).Where(t => t <= now + 86400 && (s.EndAt <= 0 || t <= s.EndAt)).Select(t => (Time: t, S: s)))
+            .OrderBy(x => x.Time).Take(5).ToList();
+        var body = new StackPanel();
+        foreach (var (t, s) in upcoming)
+        {
+            var left = Kit.Row(
+                Kit.Text(Kit.When(t), 12, "AccentBrush", bold: true).Margin(0, 0, 10, 0),
+                Kit.Text(s.Name, 12.5, bold: true),
+                Kit.Text($"  → {(s.TargetIsGroup ? "group " : "")}{ScheduleTargets.Name(cfg, s)} · {Kit.Relative(t, now)}", 11.5, "Text3Brush"));
+            body.Children.Add(Kit.Split(left, null).Margin(4, 4, 4, 4));
+        }
+        if (upcoming.Count == 0)
+            body.Children.Add(Kit.Text(all.Count == 0 ? "No scheduled wakes yet. Use + New Scheduled Wake to wake an agent or a group at set times." : "No scheduled wakes in the next 24 hours.", 12, "Text3Brush", wrap: true).Margin(4, 4, 4, 4));
+        NextWakesHost.Content = Kit.Col(
+            Kit.Split(Kit.Section("Next scheduled wakes"), Kit.Btn("All schedules →", () => _shell.Navigate("schedules"), "BtnSmGhost")).Margin(0, 0, 0, 10),
+            Kit.Card(body, 18));
+    }
+
     private void OnViewAllClick(object sender, RoutedEventArgs e) => _shell.Navigate("activity");
 }
 
-/// <summary>One agent on the Dashboard's "Agents that need a look" list.</summary>
+/// <summary>One agent on the Now page's "Agents that need a look" list.</summary>
 public sealed record ProblemAgentVm(string Id, string Name, string Provider, string Tag, string Reason)
 {
     public string Signature => $"{Id}|{Tag}|{Reason}";

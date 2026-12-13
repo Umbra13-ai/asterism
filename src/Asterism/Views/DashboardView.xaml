@@ -7,10 +7,11 @@
         <Border DockPanel.Dock="Top" Padding="22,18,22,14" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Style="{StaticResource BtnPrimary}" Content="+ Add Agent" Click="OnAddClick"/>
+                    <Button Style="{StaticResource Btn}" Content="+ Add Agent" Click="OnAddClick" Margin="0,0,8,0"/>
+                    <Button Style="{StaticResource BtnPrimary}" Content="+ New Scheduled Wake" Click="OnNewScheduleClick"/>
                 </StackPanel>
                 <StackPanel>
-                    <TextBlock Style="{StaticResource PageTitle}" Text="Dashboard"/>
+                    <TextBlock Style="{StaticResource PageTitle}" Text="Now"/>
                     <TextBlock x:Name="TxtSub" Style="{StaticResource PageSub}"/>
                 </StackPanel>
             </DockPanel>
@@ -71,6 +72,9 @@
                         </StackPanel>
                     </DockPanel>
                 </Border>
+
+                <!-- Needs you: scheduled wakes an agent set up, waiting for the owner's OK -->
+                <ContentControl x:Name="ApprovalsHost"/>
 
                 <!-- Needs you: alerts held by a wake guard, and alerts that were not delivered -->
                 <Border x:Name="NeedsYouCard" Visibility="Collapsed" Margin="0,0,0,14" Padding="14,12" CornerRadius="10" BorderThickness="1"
@@ -161,6 +165,9 @@
                         </StackPanel>
                     </Border>
                 </Grid>
+
+                <!-- Next scheduled wakes -->
+                <ContentControl x:Name="NextWakesHost"/>
 
                 <!-- Agents that need a look: only the ones with something to see -->
                 <DockPanel Margin="0,0,0,10">

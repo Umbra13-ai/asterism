@@ -96,7 +96,10 @@
                                             <TextBlock x:Name="TxtEnabledWord" FontSize="12" Foreground="{DynamicResource Text2Brush}" VerticalAlignment="Center"/>
                                             <ToggleButton x:Name="SwEnabled" Style="{StaticResource Switch}" Margin="10,0" Click="OnEnabledClick"
                                                           ToolTip="Turn alerts for this agent on or off (applies at once)"/>
-                                            <Button Style="{StaticResource BtnSm}" Content="Duplicate" Click="OnDuplicateClick" Margin="0,0,10,0"/>
+                                            <Button Style="{StaticResource BtnSm}" Content="Test Alert" Click="OnHeaderTestClick" Margin="0,0,6,0"
+                                                    ToolTip="Send a harmless test alert to this agent now, the way it normally gets alerts"/>
+                                            <Button Style="{StaticResource BtnSm}" Content="+ Schedule Wake" Click="OnScheduleWakeClick" Margin="0,0,6,0"/>
+                                            <Button Style="{StaticResource BtnSm}" Content="Duplicate" Click="OnDuplicateClick" Margin="0,0,6,0"/>
                                             <Button Style="{StaticResource BtnSmDanger}" Content="Delete" Click="OnDeleteClick"/>
                                         </StackPanel>
                                         <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,2,0,0">
@@ -135,6 +138,18 @@
                                 </StackPanel>
                             </Border>
 
+                            <!-- Tabs: Summary opens first -->
+                            <StackPanel x:Name="TabRow" Orientation="Horizontal" Margin="0,0,0,14">
+                                <RadioButton x:Name="TabSummary" Style="{StaticResource Seg}" GroupName="AgentTab" Tag="summary" Content="Summary" Checked="OnAgentTabChecked" IsChecked="True"/>
+                                <RadioButton x:Name="TabDelivery" Style="{StaticResource Seg}" GroupName="AgentTab" Tag="delivery" Content="Delivery" Checked="OnAgentTabChecked"/>
+                                <RadioButton x:Name="TabFolders" Style="{StaticResource Seg}" GroupName="AgentTab" Tag="folders" Content="Folders" Checked="OnAgentTabChecked"/>
+                                <RadioButton x:Name="TabSchedules" Style="{StaticResource Seg}" GroupName="AgentTab" Tag="schedules" Content="Schedules" Checked="OnAgentTabChecked"/>
+                                <RadioButton x:Name="TabSafety" Style="{StaticResource Seg}" GroupName="AgentTab" Tag="safety" Content="Safety &amp; Access" Checked="OnAgentTabChecked"/>
+                            </StackPanel>
+                            <ContentControl x:Name="SummaryHost"/>
+                            <ContentControl x:Name="SchedulesHost" Visibility="Collapsed"/>
+
+                            <StackPanel x:Name="FoldersTab" Visibility="Collapsed">
                             <!-- Watched folders -->
                             <Border Style="{StaticResource EditorCard}">
                                 <StackPanel>
@@ -247,6 +262,9 @@
                                 </StackPanel>
                             </Border>
 
+                            </StackPanel>
+
+                            <StackPanel x:Name="DeliveryTab" Visibility="Collapsed">
                             <!-- Session wake (hidden for email-only platforms) -->
                             <Border x:Name="SessionCard" Style="{StaticResource EditorCard}">
                                 <StackPanel>
@@ -423,6 +441,9 @@
                                 </StackPanel>
                             </Border>
 
+                            </StackPanel>
+
+                            <StackPanel x:Name="SafetyTab" Visibility="Collapsed">
                             <!-- Quiet hours & batching (collapsible) -->
                             <Border Style="{StaticResource EditorCard}">
                                 <StackPanel>
@@ -477,7 +498,7 @@
                                             <TextBlock Text="seconds" Foreground="{DynamicResource Text2Brush}" VerticalAlignment="Center" Margin="8,0,0,0"/>
                                         </StackPanel>
                                         <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0"
-                                                   Text="The agent's watcher updates this file while it runs. If it stops for longer than this, the agent is flagged on the Dashboard."/>
+                                                   Text="The agent's watcher updates this file while it runs. If it stops for longer than this, the agent is flagged on the Now page."/>
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
@@ -513,6 +534,7 @@
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
+                            </StackPanel>
                         </StackPanel>
                     </StackPanel>
                 </ScrollViewer>

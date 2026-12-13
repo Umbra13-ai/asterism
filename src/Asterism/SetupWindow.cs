@@ -695,7 +695,7 @@ public sealed class SetupWindow : Window
             var alerts = _engine.GetStatusSnapshot().RecentAlerts;
             var p = new StackPanel();
             p.Children.Add(Title1("Welcome notes"));
-            p.Children.Add(Para("Each agent's alert result shows here as it comes in. You can close this window at any time; results also show on the Dashboard."));
+            p.Children.Add(Para("Each agent's alert result shows here as it comes in. You can close this window at any time; results also show on the Now page."));
             if (_engine.Config.Data.Settings.Paused)
                 p.Children.Add(Card(Para("Alerts are paused: the welcome notes wait until you click Resume Alerts.", "TextBrush"), "AmberBgBrush", "AmberBrush"));
             foreach (var a in _plan.Agents)

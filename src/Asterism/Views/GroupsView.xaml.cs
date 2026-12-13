@@ -47,7 +47,8 @@ public partial class GroupsView : System.Windows.Controls.UserControl
 
     public void Refresh()
     {
-        if (_shell is null || Config.Revision == _shownRevision) return;
+        if (_shell is null) return;
+        if (Config.Revision == _shownRevision) { ShowGroupTab(); return; }
         _shownRevision = Config.Revision;
         ApplyTab();
         FillShared();
@@ -130,11 +131,37 @@ public partial class GroupsView : System.Windows.Controls.UserControl
         Refresh();
     }
 
+    private string _groupTab = "summary";
+    private string _summarySig = "";
+
+    private void OnGroupTabChecked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.RadioButton { Tag: string tab } || GroupSummaryHost is null) return;
+        _groupTab = tab;
+        _summarySig = "";
+        ShowGroupTab();
+    }
+
+    /// <summary>Shows the Summary or the Folders &amp; members editor, rebuilding the Summary when what it shows changed.</summary>
+    private void ShowGroupTab()
+    {
+        GroupSummaryHost.Visibility = _groupTab == "summary" ? Visibility.Visible : Visibility.Collapsed;
+        GroupEditTab.Visibility = _groupTab == "edit" ? Visibility.Visible : Visibility.Collapsed;
+        var g = Selected;
+        if (g is null || _groupTab != "summary") return;
+        var sig = $"{g.Id}|{Config.Revision}|{System.Text.Json.JsonSerializer.Serialize(_shell.Engine.Schedules.All())}|{Math.Floor(TimeHelper.UnixNow() / 60)}";
+        if (sig == _summarySig) return;
+        _summarySig = sig;
+        GroupSummaryHost.Content = Summaries.Group(_shell, g, () => GTabEdit.IsChecked = true, () => { _summarySig = ""; _shell.RefreshNow(); });
+    }
+
     private static string Summary(GroupConfig g)
     {
         string members = g.Members.Count == 1 ? "1 member" : $"{g.Members.Count} members";
         string folders = g.Folders.Count == 1 ? "1 folder" : $"{g.Folders.Count} folders";
-        return g.PausedMembers.Count > 0 ? $"{members} ({g.PausedMembers.Count} paused) · {folders}" : $"{members} · {folders}";
+        var text = g.PausedMembers.Count > 0 ? $"{members} ({g.PausedMembers.Count} paused) · {folders}" : $"{members} · {folders}";
+        var badges = g.AlertRules.Badges(TimeHelper.UnixNow());
+        return badges.Count > 0 ? text + " · " + string.Join(", ", badges) : text;
     }
 
     private void Fill()
@@ -176,6 +203,7 @@ public partial class GroupsView : System.Windows.Controls.UserControl
             TxtNoFolders.Visibility = g.Folders.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
         finally { _loading = false; }
+        ShowGroupTab();
     }
 
     /// <summary>Saves a change to the selected group; on refusal the reason is shown and the page shows the saved state again.</summary>

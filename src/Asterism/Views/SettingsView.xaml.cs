@@ -102,6 +102,9 @@ public partial class SettingsView : System.Windows.Controls.UserControl
             TxtWakePerDay.Text = LimitText(s.WakeLimitPerDay);
             TxtTeamWakePerHour.Text = LimitText(s.TeamWakeLimitPerHour);
             TxtLoopHops.Text = LimitText(s.LoopHopLimit);
+            TxtSchedMin.Text = s.ScheduleMinMinutes.ToString(CultureInfo.InvariantCulture);
+            TxtSchedMax.Text = s.ScheduleMaxPerTarget.ToString(CultureInfo.InvariantCulture);
+            ChkSchedOk.IsChecked = s.ScheduleAgentsNeedOk;
             TxtPoll.Text = s.PollIntervalSec.ToString(CultureInfo.InvariantCulture);
             TxtStable.Text = s.StableSeconds.ToString(CultureInfo.InvariantCulture);
             SegOff.IsChecked = s.PopupMode == "off";
@@ -153,6 +156,12 @@ public partial class SettingsView : System.Windows.Controls.UserControl
     }
 
     /// <summary>Saves one change. When it is refused (the shell shows why), the page goes back to the saved values.</summary>
+    private void OnSchedOkClick(object sender, RoutedEventArgs e)
+    {
+        bool on = ChkSchedOk.IsChecked == true;
+        Save(x => x.ScheduleAgentsNeedOk = on, on ? "Agents' schedules wait for your OK" : "Agents' schedules start at once");
+    }
+
     private void Save(Action<HubSettings> change, string? toast = null)
     {
         if (_loading) return;
@@ -383,6 +392,16 @@ public partial class SettingsView : System.Windows.Controls.UserControl
         {
             int v = ParseLimit(text);
             Save(x => x.LoopHopLimit = v, "Agent replies in a row saved");
+        }
+        else if (sender == TxtSchedMin && text != s.ScheduleMinMinutes.ToString(CultureInfo.InvariantCulture))
+        {
+            int v = int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : -1;
+            Save(x => x.ScheduleMinMinutes = v, "Shortest gap between scheduled runs saved");
+        }
+        else if (sender == TxtSchedMax && text != s.ScheduleMaxPerTarget.ToString(CultureInfo.InvariantCulture))
+        {
+            int v = int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : -1;
+            Save(x => x.ScheduleMaxPerTarget = v, "Schedules per agent or group saved");
         }
         else if (sender == TxtPoll && text != s.PollIntervalSec.ToString(CultureInfo.InvariantCulture))
         {

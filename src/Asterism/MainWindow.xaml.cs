@@ -97,6 +97,8 @@ public partial class MainWindow : Window, IHubShell
         ViewGroups.Init(this);
         ViewActivity.Init(this);
         ViewSettings.Init(this);
+        ViewSchedules.Init(this);
+        ViewPermissions.Init(this);
 
         SyncApiServer();
         _engine.Start();
@@ -354,6 +356,11 @@ public partial class MainWindow : Window, IHubShell
         var failed = snap.RecentAlerts.Count(a => a.Time >= dayAgo && (a.Blocked || a.AnyFailed));
         TxtNavActCount.Text = failed.ToString(System.Globalization.CultureInfo.InvariantCulture);
         NavActBadge.Visibility = failed > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var waiting = _engine.Schedules.All().Count(x => x.State == "waiting");
+        TxtNavSchedCount.Text = waiting.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        NavSchedBadge.Visibility = waiting > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var keys = recipients.Count(r => r.Connector.Enabled && r.Connector.KeyHash.Length > 0);
+        TxtNavKeyCount.Text = keys == 1 ? "1 key" : $"{keys} keys";
 
         // Tray
         var tip = snap.Tooltip.Length > 63 ? snap.Tooltip[..60] + "..." : snap.Tooltip;
@@ -376,6 +383,8 @@ public partial class MainWindow : Window, IHubShell
             case "groups": ViewGroups.Refresh(); break;
             case "activity": ViewActivity.Refresh(); break;
             case "settings": ViewSettings.Refresh(); break;
+            case "schedules": ViewSchedules.Refresh(); break;
+            case "permissions": ViewPermissions.Refresh(); break;
         }
     }
 
@@ -396,6 +405,8 @@ public partial class MainWindow : Window, IHubShell
         ViewGroups.Visibility = view == "groups" ? Visibility.Visible : Visibility.Collapsed;
         ViewActivity.Visibility = view == "activity" ? Visibility.Visible : Visibility.Collapsed;
         ViewSettings.Visibility = view == "settings" ? Visibility.Visible : Visibility.Collapsed;
+        ViewSchedules.Visibility = view == "schedules" ? Visibility.Visible : Visibility.Collapsed;
+        ViewPermissions.Visibility = view == "permissions" ? Visibility.Visible : Visibility.Collapsed;
         RefreshView();
     }
 
@@ -409,6 +420,8 @@ public partial class MainWindow : Window, IHubShell
             "groups" or "folders" => NavGroups,
             "activity" => NavActivity,
             "settings" => NavSettings,
+            "schedules" => NavSchedules,
+            "permissions" => NavPermissions,
             _ => NavDashboard
         };
         if (target.IsChecked == true) RefreshView();
@@ -420,6 +433,26 @@ public partial class MainWindow : Window, IHubShell
         Navigate("recipients");
         ViewRecipients.Select(recipientId);
     }
+
+    public void OpenGroup(string groupId)
+    {
+        Navigate("groups");
+        ViewGroups.Select(groupId);
+    }
+
+    public void NewSchedule(string? target, bool isGroup)
+    {
+        var w = new ScheduleEditorWindow(_engine, null, target, isGroup) { Owner = this };
+        if (w.ShowDialog() == true) { ShowToast("Scheduled wake saved."); RefreshView(); }
+    }
+
+    public void EditSchedule(ScheduleConfig schedule)
+    {
+        var w = new ScheduleEditorWindow(_engine, schedule) { Owner = this };
+        if (w.ShowDialog() == true) { ShowToast("Changes saved."); RefreshView(); }
+    }
+
+    public void GiveAccess(string? agent) => ViewPermissions.GiveAccess(agent);
 
     public void ShowSettings(string section)
     {
@@ -463,11 +496,11 @@ public partial class MainWindow : Window, IHubShell
     }
 
     private const string CopyConnectionsTip =
-        "Click to copy the connection details for agents (every connection that is running). Right-click for Settings, Integrations.";
+        "Click to copy the connection details for agents (every connection that is running, no keys). Right-click for Permissions.";
 
     private void OnApiChipRightClick(object sender, MouseButtonEventArgs e)
     {
-        ShowSettings("integrations");
+        Navigate("permissions");
         e.Handled = true;
     }
 
@@ -480,7 +513,7 @@ public partial class MainWindow : Window, IHubShell
         var lines = new List<string>();
         if (_apiServer?.IsRunning == true)
             lines.Add($"- Local HTTP API: http://127.0.0.1:{_apiServer.Port} . How to use it: http://127.0.0.1:{_apiServer.Port}/api/docs . " +
-                      $"Send the token from the {ApiToken.FileName} file in Asterism's data folder in the {ApiToken.HeaderName} header.");
+                      "Send your own agent key as 'Authorization: Bearer <key>' (the owner gives keys with API access on the Permissions page).");
         if (Connector?.IsRunning == true)
             lines.Add($"- MCP connector: http://127.0.0.1:{Connector.Port}/mcp (streamable HTTP). " +
                       "Send your connector key as 'Authorization: Bearer <key>'. Each agent has its own key; ask the owner for yours.");
@@ -544,8 +577,8 @@ public partial class MainWindow : Window, IHubShell
             {
                 _updateState.NotifiedVersion = u.Version;
                 _engine.LogLine("INFO", $"Asterism {u.Version} is available (this is {AppInfo.Version}).");
-                // The Dashboard banner is the only place an update shows (no desktop notification).
-                if (manual) ShowToast($"Asterism {u.Version} is available: update from the banner on the Dashboard");
+                // The Now page banner is the only place an update shows (no desktop notification).
+                if (manual) ShowToast($"Asterism {u.Version} is available: update from the banner on the Now page");
             }
             else if (manual) ShowToast(newer ? $"Asterism {latest!.Version} is available" : $"Asterism is up to date ({AppInfo.Version})");
         }

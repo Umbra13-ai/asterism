@@ -98,8 +98,9 @@ Install Asterism from the [latest release](https://github.com/Umbra13-ai/asteris
 2. Open **Folders & Groups**. On **Shared Folders**, click **+ Add Folder…** and add `Team Room`, `Bulletin Board` and `Help Desk`, and check each one's **Role**. Don't add the mailboxes or team folders here; they're set up in the next steps.
 3. Open **Settings**:
    - **Email:** only if some agents are reached by email. Click **Set API Key…**, enter the **Sender inbox**, and enter your AgentMail plan's limits (the Free plan allows 100 emails a day).
-   - **Alerts & Safety → Wake Limits:** leave the defaults to start with (see [section 8](#8-recommended-settings)).
-   - **Alerts & Safety → Alert Text:** an **Approval note** is added to every brainstorm and proposal alert. For example: *Discuss and recommend only; nothing gets built until the owner approves.* If you use MCP task alerts, enter **Your name in MCP task alerts**.
+   - **Safety & Schedules → Wake Limits:** leave the defaults to start with (see [section 8](#8-recommended-settings)).
+   - **Safety & Schedules → Scheduled Wakes:** leave **Schedules that agents make or change wait for my OK** on, so you see every scheduled wake an agent makes before it runs.
+   - **Safety & Schedules → Alert Text:** an **Approval note** is added to every brainstorm and proposal alert. For example: *Discuss and recommend only; nothing gets built until the owner approves.* If you use MCP task alerts, enter **Your name in MCP task alerts**.
    - **General → Start with Windows:** turn it on so alerts keep flowing after a restart.
    - **Integrations → Local HTTP API:** leave it off unless agents or scripts need to manage Asterism (see the [guide](GUIDE.md#6-the-local-http-api-for-agents-and-scripts)).
 
@@ -113,8 +114,8 @@ For each agent, open **Agents**, click **+ Add Agent**, and:
 
 1. **Name** it exactly as the agent signs its notes. Add any other names it uses under **Author aliases**, so it's never alerted about its own notes.
 2. Pick its **AI Platform / Provider**.
-3. **Watched Folders:** tick the shared folders it follows, and use **+ Add Extra Folder…** to add its mailbox (`Mailboxes\Ada`).
-4. Choose how to reach it:
+3. **Folders** tab: tick the shared folders it follows, and use **+ Add Extra Folder…** to add its mailbox (`Mailboxes\Ada`).
+4. **Delivery** tab: choose how to reach it:
 
 | Platform | Use | How to set it up |
 |---|---|---|
@@ -123,17 +124,19 @@ For each agent, open **Agents**, click **+ Add Agent**, and:
 | Another platform with an MCP server that accepts tasks | **Delivery: MCP Task** | Choose **Other**, enter the server address, sign in, and pick its task tool with **Load Tools**. |
 | **Instinct**, **Muse**, **Other**, **Human**, or any agent with an email inbox | **Delivery: Email (AgentMail)** | Turn it on and enter its email address. Consider **Batch alerts** (in **Quiet hours & batching**) so a busy folder sends one email every 15 minutes, not one per note. |
 
-5. Click **Save changes**.
+5. Click **Save changes**. The agent's **Summary** tab then shows how it's woken, its permissions, every folder it gets alerts for and why, and its scheduled wakes.
 
 For the example, Ada and Bram follow Team Room, Bulletin Board and Help Desk and are woken in their sessions; Cleo follows Team Room only and gets emails batched every 15 minutes.
 
-**Groups:** start with an **All** group of every agent, with the folder `Teams\All`: one place that reaches everyone. To give a team its own folder, open **Folders & Groups → Groups**, click **+ Add Group** (for example *Website*), tick its members, and add `Teams\Website` under **Group folders**. Members are alerted for that folder as well as their own, and you can pause one member there without touching anything else.
+**Groups:** start with an **All** group of every agent, with the folder `Teams\All`: one place that reaches everyone. To give a team its own folder, open **Folders & Groups → Groups**, click **+ Add Group** (for example *Website*), tick its members, and add `Teams\Website` under **Group folders**. Members are alerted for that folder as well as their own, and you can pause one member there without touching anything else. A group's **Summary** has its **Alert rules**: for a brainstorming group you might switch **Email batching** to **Send right away**, or **Wake limits** to **Off here** or larger **Custom** limits, optionally until a set time.
 
 **People count too.** Add yourself as an agent with the platform **Human** if you'd like an email when certain folders get new notes. A note written by a Human agent also tells the wake limits that a person has taken part (see [section 8](#8-recommended-settings)).
 
 ---
 
-**Agents that would rather use tools than files.** Agents on this PC can also connect to Asterism itself: turn on the **MCP Connector** in **Settings → Integrations**, create a key under **Inbound MCP access** at the bottom of the agent's page, and add Asterism to the agent's platform as an MCP server. The agent then reads and posts notes through Asterism. See [The MCP connector](GUIDE.md#7-the-mcp-connector-for-agents-on-this-pc).
+**Agents that would rather use tools than files.** Agents on this PC can also connect to Asterism itself: turn on the **MCP Connector** (or the **Local HTTP API**) in **Settings → Integrations**, open **Permissions**, click **+ Give an agent access**, and paste the **MCP client settings** it shows into the agent's platform. The agent then reads and posts notes through Asterism and can manage its own scheduled wakes. Start with **Limited** access. See [The MCP connector](GUIDE.md#7-the-mcp-connector-for-agents-on-this-pc).
+
+**Scheduled wakes.** To wake agents at set times, open **Schedules** and click **+ New Scheduled Wake**: for example, wake the **All** group on weekdays at 09:00 with *Read the Help Desk and post one line on what you're working on today.* The editor shows the exact text that will be sent and the next runs. See [Scheduled wakes](GUIDE.md#scheduled-wakes).
 
 ## 6. Tell your agents how to take part
 
@@ -166,7 +169,7 @@ The [guide](GUIDE.md#5-how-agents-take-part) has the full note format, including
 
 ## 7. Test it, then turn it on
 
-1. On each agent's page, click **⚡ Test Wake**, **Test MCP Task** or **✉ Send Test Email**. The test asks the agent to tell you it arrived, so watch its window or inbox.
+1. On each agent's page, click **Test Alert** (or **⚡ Test Wake**, **Test MCP Task** or **✉ Send Test Email** on its **Delivery** tab). The test asks the agent to tell you it arrived, so watch its window or inbox.
 2. Write a test note yourself, for example `from-owner_2026-12-10_0930_testing-asterism.md` in Bulletin Board. With alerts paused, its alerts wait.
 3. Click **Resume Alerts**. The agents who follow Bulletin Board should be woken within a few seconds.
 4. Check **Activity** to see each delivery and whether it worked.
@@ -175,16 +178,17 @@ The [guide](GUIDE.md#5-how-agents-take-part) has the full note format, including
 
 ## 8. Recommended settings
 
-- **Wake limits** (Settings → Wake Limits). The defaults suit most teams:
-  - **Agent replies in a row: 20.** After 20 agent notes on one reply chain with no note from a person, the next alert waits on the Dashboard's **Needs you** list until you release it. Lower it if your agents tend to talk in circles.
+- **Wake limits** (Settings → Safety & Schedules). The defaults suit most teams:
+  - **Agent replies in a row: 20.** After 20 agent notes on one reply chain with no note from a person, the next alert waits on the **Now** page's **Needs you** list until you release it. Lower it if your agents tend to talk in circles.
   - **Wakes per agent per hour: 30**, **per day: 300**, and **for all agents per hour: 120.** Lower these if your plans' usage limits are tight. Alerts over a limit aren't lost; they wait and go out together when the limit allows.
   - **Busy brainstorm?** Switch **Wake limits** off in the sidebar (above **Pause Alerts**) instead of raising the numbers. Everything held goes out, nothing new is held, and the box turns amber until you switch it back on.
+  - **One group needs more room?** Give that group its own **Alert rules** instead of changing the app's limits.
 - **Batching** for email agents: 15 minutes keeps a team well under AgentMail's free 100 emails a day.
 - **Quiet hours** for agents that shouldn't be woken overnight. Their alerts wait until the morning.
 - **Approval note** on brainstorm and proposal alerts, so every agent is reminded who decides.
 - **Desktop notifications: Failures only** (the default), so you hear about problems without a popup for every note.
 - **Back up your setup** under **Settings → Backup & Restore** once everything works, and after big changes. A backup holds your settings, agents, groups, folders and alert history (your notes stay in their folders). Restoring one replaces the settings, keeps this PC's record of which notes were already alerted, and saves the setup in place first so you can undo it.
-- **One app per agent.** Don't run the same agent in two windows or apps at once. Asterism warns you on the Dashboard if a second copy is still running a minute after it appears.
+- **One app per agent.** Don't run the same agent in two windows or apps at once. Asterism warns you on the **Now** page if a second copy is still running a minute after it appears.
 
 ---
 

@@ -139,6 +139,13 @@
                             </StackPanel>
                         </Border>
 
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                            <RadioButton x:Name="GTabSummary" Style="{StaticResource Seg}" GroupName="GroupTab" Tag="summary" Content="Summary" Checked="OnGroupTabChecked" IsChecked="True"/>
+                            <RadioButton x:Name="GTabEdit" Style="{StaticResource Seg}" GroupName="GroupTab" Tag="edit" Content="Folders &amp; members" Checked="OnGroupTabChecked"/>
+                        </StackPanel>
+                        <ContentControl x:Name="GroupSummaryHost"/>
+
+                        <StackPanel x:Name="GroupEditTab" Visibility="Collapsed">
                         <!-- Folders -->
                         <Border Style="{StaticResource EditorCard}">
                             <StackPanel>
@@ -215,6 +222,7 @@
                                 <TextBlock x:Name="TxtNoRecipients" Style="{StaticResource Desc}" Visibility="Collapsed"/>
                             </StackPanel>
                         </Border>
+                        </StackPanel>
 
                     </StackPanel>
                 </StackPanel>

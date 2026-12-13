@@ -53,7 +53,7 @@ public static class AgentServerCheck
                 "but write to the same history, so replies get missed or doubled. " +
                 (hubs.Any(h => h.IsAppHub) ? "Asterism wakes agents through the Antigravity app. " : "") +
                 "Use one app at a time for your agents. " + fix,
-                $"Antigravity is running {Times(hubs.Count)}, so an agent can split into two copies. Use one app at a time. Details are on the Dashboard."));
+                $"Antigravity is running {Times(hubs.Count)}, so an agent can split into two copies. Use one app at a time. Details are on the Now page."));
         }
 
         foreach (var group in claude.GroupBy(c => c.SessionId, StringComparer.OrdinalIgnoreCase)
@@ -67,7 +67,7 @@ public static class AgentServerCheck
                 $"Claude Code session \"{name}\" is open {Times(pids.Count)} (processes {string.Join(", ", pids)}). " +
                 "Each copy works on its own but writes to the same conversation, so turns get missed or mixed, and a wake " +
                 "reaches only one of them. Keep each session open in one place: close the extra window.",
-                $"Claude Code session \"{name}\" is open {Times(pids.Count)}. Close the extra window. Details are on the Dashboard."));
+                $"Claude Code session \"{name}\" is open {Times(pids.Count)}. Close the extra window. Details are on the Now page."));
         }
         return problems;
     }

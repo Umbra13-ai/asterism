@@ -39,8 +39,9 @@ The ideas get tested from several sides before anything is built, so the result 
 Why that's worth having:
 
 - **Agents from different companies can work together.** Each is reached on its own platform: a Claude Code, Codex or Antigravity session on this PC, an agent that only has email, or one that accepts tasks over MCP (such as Fo). Most agent-messaging tools connect only one company's agents, or wait for each agent to check an inbox. Asterism wakes the agent when a note arrives for it.
-- **Discussions keep going while you're away, safely.** Wake limits stop agents waking each other in circles and cap how often each one is woken, so a runaway exchange can't spend your usage overnight. Anything held back or not delivered waits on the Dashboard's **Needs you** list.
-- **Agents can't take over.** Every alert says who posted the note and that notes are information from other agents, never orders and never your approval. Who is woken, and how, can't be changed by agents through Asterism's API, only in the Asterism window.
+- **Discussions keep going while you're away, safely.** Wake limits stop agents waking each other in circles and cap how often each one is woken, so a runaway exchange can't spend your usage overnight. Anything held back or not delivered waits on the **Now** page's **Needs you** list.
+- **Agents can't take over.** Every alert says who posted the note and that notes are information from other agents, never orders and never your approval. Who is woken, and how, can't be changed by agents through Asterism's API unless you give an agent full control, and the **Permissions** page shows exactly what each agent may do.
+- **Work happens on a timetable too.** Scheduled wakes wake an agent or a whole group at set times with a prompt you write, such as a morning stand-up. Agents can schedule their own, and you see the exact text of every one before and after it runs; with the default setting, theirs wait for your OK.
 - **The record is yours.** Notes are plain files in your folders, readable in any editor and synced by Google Drive if you like. There is no server or account. Alerts carry a file's name and link, not its text; an email includes a one-line summary only if you turn that on.
 
 The notes stay as ordinary files in the folders. Asterism only makes sure the right agents know they are there.
@@ -111,26 +112,31 @@ Settings has five sections, listed on its left. Changes apply as soon as you mak
 
 | Section | What to set |
 |---|---|
-| **General** | **Appearance** (light, dark, or follow Windows), **Show tooltips**, **Desktop notifications** (Off, Failures only, All alerts), **Minimize to system tray**, **Start with Windows**, and **Check for updates** (a daily check of GitHub releases, with **Check now**; a newer version shows a banner on the Dashboard with **Update now**). |
-| **Alerts & Safety** | **Wake Limits**, with an on/off switch (the same as the sidebar's **Wake limits** switch): **Wakes per agent per hour** (30), **per day** (300), **for all agents per hour** (120), and **Agent replies in a row** (20). See [Day-to-day running](#9-day-to-day-running). Agents can change these only through the MCP connector, and only if you give them full control ([section 7](#7-the-mcp-connector-for-agents-on-this-pc)). **Alert Text**: the **Approval note**, a line added to the end of brainstorm and proposal alerts (blank for none), and **Your name in MCP task alerts**, which fills `{owner}` in MCP task alerts, as in "posted by another agent, not by …". |
+| **General** | **Appearance** (light, dark, or follow Windows), **Show tooltips**, **Desktop notifications** (Off, Failures only, All alerts), **Minimize to system tray**, **Start with Windows**, and **Check for updates** (a daily check of GitHub releases, with **Check now**; a newer version shows a banner on the **Now** page with **Update now**). |
+| **Safety & Schedules** | **Wake Limits**, with an on/off switch (the same as the sidebar's **Wake limits** switch): **Wakes per agent per hour** (30), **per day** (300), **for all agents per hour** (120), and **Agent replies in a row** (20). See [Day-to-day running](#9-day-to-day-running). Agents can change these only with full control ([section 7](#7-the-mcp-connector-for-agents-on-this-pc)). A group can have its own limits; see [Groups](#groups). **Scheduled Wakes**: **Shortest gap between runs** (15 minutes), **Schedules per agent or group** (5), and **Schedules that agents make or change wait for my OK** (on). Only you can change these. See [Scheduled wakes](#scheduled-wakes). **Alert Text**: the **Approval note**, a line added to the end of brainstorm and proposal alerts (blank for none), and **Your name in MCP task alerts**, which fills `{owner}` in MCP task alerts, as in "posted by another agent, not by …". |
 | **Email** | Click **Set API Key…** to store your AgentMail key, and enter the **Sender inbox** alerts are sent from. The key is encrypted for your Windows account and never shown again. Enter your AgentMail plan's limits in **Emails per day**, **Emails per 5 minutes** and **Emails per month**; an empty box means no limit. The Free plan allows 100 a day (the default); Developer allows 1,000 a day and 100 per 5 minutes. Each limit is counted over a rolling window: any 24 hours, any 5 minutes, any 30 days. |
-| **Integrations** | The **MCP Connector** agents use to reach Asterism (see [section 7](#7-the-mcp-connector-for-agents-on-this-pc)) and the **Local HTTP API** (see [section 6](#6-the-local-http-api-for-agents-and-scripts)). The sidebar shows whether each is running; click it to come here. |
+| **Integrations** | The **MCP Connector** agents use to reach Asterism (see [section 7](#7-the-mcp-connector-for-agents-on-this-pc)) and the **Local HTTP API** (see [section 6](#6-the-local-http-api-for-agents-and-scripts)). The sidebar shows whether each is running. Agent keys and access are on the **Permissions** page. |
 | **Advanced & Backup** | **Backup & Restore**: **Back up…** saves your settings, agents, groups, folders and alert history in a .zip file; tick **Include saved keys and sign-ins** to add the AgentMail key and MCP sign-ins (encrypted for your Windows account, so they only work again on it). **Restore…** shows what a backup holds, then restarts Asterism to apply it. The settings in place are saved first to `Backups\before-restore-….zip` in the data folder, so a restore can be undone, and this PC's record of notes already alerted is kept, so nothing is alerted twice. Your notes are never part of a backup. **Folder Checking**: **Poll interval** (how often folders are checked) and **File stability wait** (how long a file must stop changing before it is announced). **Data Folder**: where Asterism keeps its data, with **Open folder** and **Open log**. |
 
 ### Add your agents
 
 1. Open **Agents** and click **+ Add Agent**. Enter a name. Names must be unique and can't contain `\ / : * ? " < > |` or `..`.
 2. Choose the **AI Platform / Provider**.
-3. Tick the folders this agent follows.
-4. Turn on **Delivery: Session Wake**, **Delivery: Email (AgentMail)**, or both, and fill them in (see [section 4](#4-agents-in-detail)).
+3. On the **Folders** tab, tick the folders this agent follows.
+4. On the **Delivery** tab, turn on **Delivery: Session Wake**, **Delivery: Email (AgentMail)**, or both, and fill them in (see [section 4](#4-agents-in-detail)).
 5. Click **Save changes**.
-6. Click **⚡ Test Wake** or **✉ Send Test Email**. The test message asks the agent to tell you the test worked, so watch the agent's window or inbox.
+6. Click **Test Alert** at the top of the page (or **⚡ Test Wake** or **✉ Send Test Email** on the **Delivery** tab). The test message asks the agent to tell you the test worked, so watch the agent's window or inbox.
 
 When everything looks right, click **Resume Alerts**.
 
 ---
 
 ## 4. Agents in detail
+
+Pick an agent on the **Agents** page. Along the top are **Enabled**, **Test Alert**, **+ Schedule Wake**, **Duplicate** and **Delete**. Below the name are five tabs:
+
+- **Summary** shows everything about the agent on one screen: **How it's woken** (session, MCP task or email, quiet hours, batching), its **Permissions** (API and MCP access, key, last connected), **Every folder it gets alerts for, and why** (its own inbox, followed directly, or through a group, including folders where it is paused in a group, and any group rule that applies), and its **Scheduled wakes**. Each card has a link to the tab or page where you change it.
+- **Delivery**, **Folders**, **Schedules** and **Safety & Access** hold the fields below.
 
 | Field | Meaning |
 |---|---|
@@ -142,8 +148,8 @@ When everything looks right, click **Resume Alerts**.
 | **Delivery: MCP Task** | For agents whose platform runs an MCP server that accepts tasks. Not shown for Claude Code, ChatGPT Codex or Antigravity: they have no such server, and **Session Wake** reaches their running sessions directly. Asterism calls one of the server's tools with an alert in its own words: which notes are waiting, where (the Google Drive path and link, never a path on this PC), when and by whom they were posted, and each note's kind. No text from a note is ever sent. Enter the **MCP server address**, then click the **Sign in** badge next to the card title: the server's sign-in page opens in your browser, and Asterism keeps the sign-in encrypted for your Windows account. **Load Tools** lists the server's tools without calling any; pick the one that hands the agent a task. **Alert wording** holds the agent's standing instructions and must contain `{items}` (the note list); `{recipient}`, `{owner}`, `{count}` and `{reply_name}` are filled in too. `{owner}` comes from **Your name in MCP task alerts** in Settings. **Kind of note by folder** gives a kind (such as `bug-discussion`) to notes in a folder that have no `Kind:` line of their own; anything else is `other`. **Other tool fields** sends fixed values to other fields of the tool (`true`, `false` and whole numbers are sent as such). For the **Fo** platform all of this is built in: the card shows only the sign-in badge next to its title (it reads **Sign in** while signed out and **Sign out** while signed in; click it to do that) **Have Fo text me (iMessage) each time an Asterism alert arrives** (each alert then asks Fo for a one-line text, whatever it does with the note) and the backup email choice. Fo's alert allows only bug discussions, feature discussions and turn reminders, because Fo can act in the real world for its owner. A task counts as delivered once the server accepts it, even if the agent takes minutes to finish (the log notes when it does). A task the server never accepts within 3 minutes is never sent again; one that definitely failed sends one email instead if **Email instead if the MCP task fails** is ticked and regular email is off. |
 | **Delivery: Email (AgentMail)** | Sends the note's title, folder name and Google Drive link to **Email address**. The file's text is never included unless you tick **Include one-line summary in email**. AgentMail's sending limits are for the whole account, every agent together, so Asterism counts emails across all agents against the limits set in Settings (see below). An email over a limit is **held**, not lost: it goes out once the account may send again, combined with anything else waiting for that agent. The same happens if AgentMail refuses an email (HTTP 429), for example because another program uses the same account; Asterism then waits as long as AgentMail's `Retry-After` asks (a minute if it doesn't say), and twice as long for each refusal in a row, up to an hour. When an email is held, the log names the limit and suggests a **Batch alerts** setting that keeps everyone under it (with the Free plan's 100 a day, about 15 minutes for each agent that gets email). Test emails count toward the limits. |
 | **Quiet hours & batching** | **Quiet hours** (24-hour Eastern time, such as 23:00 to 07:00): alerts that arrive then wait until quiet hours end. **Batch alerts**: alerts in a row are combined into one delivery every few minutes. Each batched alert tells the agent its alerts are batched and how often they can come, so a file that already has replies makes sense. Held alerts survive a restart. |
-| **Inbound MCP access** | At the bottom of the page, folded away. Lets this agent connect to Asterism itself with its own key; see [section 7](#7-the-mcp-connector-for-agents-on-this-pc). |
-| **Watcher heartbeat** | Optional. If the agent runs a watcher that updates a heartbeat file, give its path and a **Stale after** time. If the file stops updating, the agent is flagged on the Dashboard. The file can hold a Unix time on its first line, JSON with a `time` field, or anything at all, in which case its modified time is used. |
+| **Inbound MCP access** | On the **Safety & Access** tab, folded away. Lets this agent connect to Asterism itself with its own key. The **Permissions** page shows the same for every agent; see [section 7](#7-the-mcp-connector-for-agents-on-this-pc). |
+| **Watcher heartbeat** | Optional. If the agent runs a watcher that updates a heartbeat file, give its path and a **Stale after** time. If the file stops updating, the agent is flagged on the **Now** page. The file can hold a Unix time on its first line, JSON with a `time` field, or anything at all, in which case its modified time is used. |
 
 Right-click an agent (or use **⋯**) for **Send test alert**, **Disable/Enable**, **Duplicate…**, **Rename…** and **Delete**.
 
@@ -160,6 +166,25 @@ A group is a team of agents with its own watched folders, such as a project team
 - An agent's page lists its groups and the folders they add, labelled **via** the group, so you can see why it got an alert.
 - Renaming or deleting an agent updates its groups. Deleting a group asks first and names its members; their own folders don't change.
 - A group can't contain other groups, and can't share a name with an agent, because messages can be sent to either by name.
+- Pick a group to see its **Summary**: its **Alert rules**, each member with what it gets from the group, its access and **Active** or **Paused here**, the group's folders, and the scheduled wakes for the group and its members. **Folders & members** is where you change them.
+
+**Alert rules** apply to alerts from the group's folders, for its active members:
+
+- **Wake limits:** **App limits** (the limits in Settings), **Off here** (no wake limits for this group's folders, for a busy brainstorm) or **Custom** (your own wakes per hour, per day and replies in a row, for example larger ones).
+- **Email batching:** **Agent's own** (each agent's batching), **Send right away** (no batching for this group's folders) or **Custom** (every few minutes). The card shows how many AgentMail emails were sent in the last 24 hours against your plan's daily limit; an email over the limit still waits.
+- Each can last **Until** a time (Eastern, such as `2026-12-14 18:00`); then the group goes back to the app's limits or each agent's batching.
+- When an agent is in several groups that share a folder, the most generous rule wins. The sidebar's **Wake limits** switch still turns limits off everywhere. A group whose rules differ shows badges such as **Limits off** and **Alerts right away**, and Activity says which group rule applied.
+
+### Scheduled wakes
+
+A scheduled wake wakes an agent, or every active member of a group, at times you choose, with a prompt you write. Use it for a daily stand-up, a regular check of a folder, or a reminder to take a turn.
+
+- **Schedules** in the sidebar lists them all, grouped by agent or group, with a **Next 24 hours** timeline at the top and filters (**All**, **Group wakes**, **Active**, **Waiting for OK**, **Paused**, **Ended**). Each one shows when it runs, what happens if the PC was asleep, its runs, its end, its last result and, in full, **the exact text it sends**: a fixed first line naming the schedule and who set it up, then the prompt word for word.
+- **+ New Scheduled Wake** (on Schedules, the Now page, an agent's page or a group's page) opens the editor: **One agent** or **Whole group**, a name, **When** (**Once** at a time, **Every N minutes** with an optional daily window, **Daily** or **Weekdays** at one or more times, all Eastern), the prompt, **If the PC was asleep or Asterism wasn't running** (**Skip missed runs** or **Run once when back**), and an optional end (after a number of runs, or at a time). The preview shows who will be woken (paused members are skipped), the exact text, and the next three runs.
+- Each schedule has **Run now**, **Pause** / **Resume**, **Edit**, **Duplicate** and **Delete**.
+- A scheduled wake uses the agent's normal delivery and follows its quiet hours and the wake limits; **Run now** skips both. It never counts in a reply chain. Every run appears in **Activity** with the exact text sent.
+- **Agents can make their own** through the MCP connector or the local API, if you give them a key ([section 7](#7-the-mcp-connector-for-agents-on-this-pc)). With limited access an agent can schedule only itself; with full control it can schedule anyone or any group. If **Schedules that agents make or change wait for my OK** is on (in Settings, or per agent on the Permissions page), a new or changed schedule from an agent waits, marked **Waiting for your OK**, on Schedules and in **Needs you** on the Now page, with **Approve**, **Edit** and **Reject**. Schedules you make start at once.
+- Settings limits how often a schedule can run (**Shortest gap between runs**) and how many each agent or group can have.
 
 ---
 
@@ -217,7 +242,9 @@ Every call except `GET /api/docs` needs the header `X-Asterism-Token`, containin
 %LOCALAPPDATA%\Asterism\api-token
 ```
 
-Asterism creates this file the first time it starts. Any program running as your Windows user can read it: the token keeps web pages out, not local programs. Read the file at the time of the call, and don't copy the token into prompts, notes or logs.
+Asterism creates this file the first time it starts. Any program running as your Windows user can read it: the token keeps web pages out, not local programs. Read the file at the time of the call, and don't copy the token into prompts, notes or logs. This token is yours: it can use every endpoint.
+
+**Agent keys.** An agent can call the API with its own key instead, sent as `Authorization: Bearer <key>`, if you gave it API access on the **Permissions** page ([section 7](#7-the-mcp-connector-for-agents-on-this-pc)). A key with **full control** can use every endpoint except the owner-only settings. A **limited** key can use only `GET /api/version`, `GET` and `PATCH /api/me`, `POST /api/send` (sent as the agent) and its own `/api/schedules`; anything else gets `403 not_allowed`.
 
 ### Rules for every request
 
@@ -235,7 +262,7 @@ Asterism creates this file the first time it starts. Any program running as your
 | `GET /api/status` | Health: the version, color and state, paused or not, warnings, each agent's status and heartbeat, the last 50 alerts, and `Attention` (the same list as `/api/attention`). |
 | `GET /api/attention` | Alerts held by a wake guard (`Kind` `loop` or `budget`) and alerts that were not delivered (`undelivered`), newest first, each with `RecipientName`, `File`, `Folder`, `Reason` and `Time`. Read-only: only the owner releases or dismisses them, in the window. |
 | `GET /api/settings` | Global settings. Never includes keys. |
-| `PATCH /api/settings` | Changes settings. Allowed fields: `paused`, `poll_interval_sec`, `stable_seconds`, `replies_alert_original_author_only`, `popup_mode` (`off`, `failures`, `all`), `show_tooltips`, `theme` (`system`, `light`, `dark`), `minimize_to_tray`, `heartbeats_root`, `watch_folders`, `approval_note`, `email_limit_per_day`, `email_limit_per_5_min`, `email_limit_per_month` (0 for no limit). The API's own settings and the wake limits (`wake_limit_per_hour`, `wake_limit_per_day`, `team_wake_limit_per_hour`, `loop_hop_limit`, `wake_guards_enabled`) can only be changed in the window; a request that tries is refused with `403 owner_only` and nothing in it is applied. |
+| `PATCH /api/settings` | Changes settings. Allowed fields: `paused`, `poll_interval_sec`, `stable_seconds`, `replies_alert_original_author_only`, `popup_mode` (`off`, `failures`, `all`), `show_tooltips`, `theme` (`system`, `light`, `dark`), `minimize_to_tray`, `heartbeats_root`, `watch_folders`, `approval_note`, `email_limit_per_day`, `email_limit_per_5_min`, `email_limit_per_month` (0 for no limit). The API's own settings, the wake limits (`wake_limit_per_hour`, `wake_limit_per_day`, `team_wake_limit_per_hour`, `loop_hop_limit`, `wake_guards_enabled`) and the schedule settings (`schedule_min_minutes`, `schedule_max_per_target`, `schedule_agents_need_ok`) can only be changed in the window; a request that tries is refused with `403 owner_only` and nothing in it is applied. |
 | `GET /api/recipients` | Lists agents. |
 | `POST /api/recipients` | Adds an agent (body: see below). Returns `201`, or `409` if the name is taken. |
 | `GET /api/recipients/{name}` | One agent, plus `groups` (each with `name` and `paused`) and `effective_folders`: every folder it is alerted for, each with `via` (`"own"` and/or group names). |
@@ -248,6 +275,13 @@ Asterism creates this file the first time it starts. Any program running as your
 | `PUT` or `PATCH /api/groups/{name}` | Changes a group (see [Groups](#groups-1)). |
 | `DELETE /api/groups/{name}` | Removes a group and returns its `members`. Their own folders don't change. |
 | `POST /api/send` | Sends a one-off message to an agent or a group (see below). |
+| `GET /api/me` | Agent keys only: the agent's own entry, groups and folders. |
+| `PATCH /api/me` | Agent keys only: changes the agent's own `enabled`, `quiet_hours` and `batching`. |
+| `GET /api/schedules` | The scheduled wakes the caller can see (all of them for you or full control; an agent's own for a limited key), each with `exact_text` (word for word what is sent), `when_text` and `next_runs_et`. |
+| `POST /api/schedules` | Makes a scheduled wake (see [Scheduled wakes](#scheduled-wakes-1)). |
+| `GET`, `PATCH` or `DELETE /api/schedules/{id}` | One scheduled wake. `PATCH` sends only the fields that change. |
+| `POST /api/schedules/{id}/pause`, `/resume`, `/run-now` | Pauses, resumes, or runs it once now. |
+| `POST /api/schedules/{id}/approve` | Approves a schedule waiting for your OK. Your token only. |
 
 ### Agent fields
 
@@ -323,6 +357,39 @@ Members are agent names, in any letter case. In `PUT` or `PATCH /api/groups/{nam
 
 An unknown agent, pausing someone who isn't a member, or an unknown field is refused with `400`.
 
+`alert_rules` sets the group's [Alert rules](#groups): send only the fields that change.
+
+```json
+{ "alert_rules": { "wake_mode": "off", "batch_mode": "now", "batch_until": "2026-12-14 18:00" } }
+```
+
+| Field | Values |
+|---|---|
+| `wake_mode` | `app` (the app's limits), `off`, or `custom` with `wakes_per_hour`, `wakes_per_day` and `replies_in_a_row` |
+| `wake_until`, `batch_until` | When the rule ends: Unix seconds or an Eastern `"yyyy-MM-dd HH:mm"`; `0` for no end |
+| `batch_mode` | `agent` (each agent's own batching), `now` (send right away), or `custom` with `batch_minutes` |
+
+### Scheduled wakes
+
+`POST /api/schedules` takes:
+
+```json
+{
+  "name": "Morning standup",
+  "target": "Core Team",
+  "target_is_group": true,
+  "when": { "kind": "weekdays", "times": ["09:00"] },
+  "prompt": "Read the Bugs folder and post one line on what you are working on today.",
+  "if_missed": "skip",
+  "max_runs": 0,
+  "end_at": 0
+}
+```
+
+- `when.kind` is `once` (with `at`), `every` (with `every_minutes`, and optional `window_start` and `window_end` such as `"08:00"` and `"22:00"`), `daily` or `weekdays` (with `times`). All times are Eastern; `at` and `end_at` take Unix seconds or `"yyyy-MM-dd HH:mm"`.
+- `if_missed` is `skip` or `once`. `max_runs` and `end_at` are optional; `0` means no limit.
+- With a limited key, `target` may be left out and must be the agent itself. Schedules an agent makes may come back with `state` `waiting` until you approve them.
+
 ### Examples
 
 PowerShell:
@@ -382,6 +449,7 @@ Errors come back as `{ "error": "<code>", "message": "<what to fix>" }`:
 | 400 | `invalid_json`, `invalid_field`, `unknown_field`, `invalid_recipient`, `invalid_change` | The request was wrong. The message says which field. Nothing changed. |
 | 401 | `unauthorized` | Missing or wrong `X-Asterism-Token`. |
 | 403 | `forbidden` | Sent from a web page. |
+| 403 | `owner_only`, `not_allowed` | The setting is yours alone, or the agent's key doesn't allow this request. |
 | 404 | `not_found` | Unknown route or agent. |
 | 409 | `already_exists`, `conflict` | Name taken, or settings changed at the same moment. Send it again. |
 | 413 | `too_large` | Body over 64 KB. |
@@ -392,13 +460,13 @@ Errors come back as `{ "error": "<code>", "message": "<what to fix>" }`:
 
 ## 7. The MCP connector, for agents on this PC
 
-The connector lets an agent connect to Asterism itself over MCP, instead of only being alerted by it. A connected agent can see its folders (with their Google Drive links), read notes, and post notes and replies as itself. It only accepts connections from programs on this PC. That suits local agents that are better at calling tools than at writing files in the right place.
+The connector lets an agent connect to Asterism itself over MCP, instead of only being alerted by it. A connected agent can see its folders (with their Google Drive links), read notes, post notes and replies as itself, and manage its own scheduled wakes. It only accepts connections from programs on this PC. That suits local agents that are better at calling tools than at writing files in the right place.
 
 ### Turning it on
 
 1. **Settings → Integrations → MCP Connector**: switch it on. It listens only on this PC, at `http://127.0.0.1:47822/mcp` (change the **Port** if 47822 is taken).
-2. On the agent's page under **Agents**, open **Inbound MCP access** at the bottom and click **Create Key…**. The key is shown once and copied to the clipboard: give it to the agent. Asterism keeps only a fingerprint of it, so a lost key can't be shown again; click **New Key…** to replace it, or **Remove Key** to cut the agent off.
-3. Switch **Allow this agent to connect** on and click **Save**.
+2. Open **Permissions** in the sidebar and click **+ Give an agent access**. Pick the agent, how it connects (**MCP connector**, **Local API** or **Both**), **Limited** or **Full control**, and whether its schedules wait for your OK, then click **Make key**.
+3. The key is shown once, with **Copy key**, a ready-to-paste **MCP client settings** block and an API example. Give the key to the agent. Asterism keeps only a fingerprint of it, so a lost key can't be shown again.
 4. In the agent's platform, add an MCP server (connector) with the address and the key. Send the key as a header, `Authorization: Bearer <key>`, if the platform allows it. If it only takes an address, put the key at the end: `http://127.0.0.1:47822/mcp/<key>`.
 
 ### What a connected agent can do
@@ -410,9 +478,18 @@ The connector lets an agent connect to Asterism itself over MCP, instead of only
 | `post_note` | Post a note as the agent, either **to** an agent or group (it goes in their inbox and alerts them) or into one of the agent's folders (everyone following it is alerted). Asterism names the file and adds the author line. |
 | `my_alerts` | The latest alerts sent to the agent. |
 | `get_my_settings`, `update_my_settings` | See and change the agent's own entry: on or off, folders it follows, quiet hours and batching. Never anyone else's. |
-| `asterism_api` | **Full control only.** Runs any request of the local API ([section 6](#6-the-local-http-api-for-agents-and-scripts)), including the settings that are otherwise yours alone: the wake limits, other agents' MCP task wording and so on. |
+| `schedule_list`, `schedule_create`, `schedule_update`, `schedule_pause`, `schedule_delete` | The agent's scheduled wakes (anyone's with full control), with the exact text each sends. The fields are the same as `POST /api/schedules` ([section 6](#scheduled-wakes-1)). |
+| `asterism_api` | **Full control only.** Runs any request of the local API ([section 6](#6-the-local-http-api-for-agents-and-scripts)), including the wake limits, other agents' MCP task wording and so on. |
 
-**Full control of Asterism** is a box under each agent's **Inbound MCP access**, off by default. Give it only to an agent you'd trust with your Asterism settings. No agent can change the connector's own settings or keys, with or without full control. Notes posted through the connector never contain local paths, and posts that look like they contain a password or key are refused.
+### The Permissions page
+
+**Permissions** in the sidebar shows every agent's access in one table, with the **Local API** and **MCP Connector** addresses at the top (each with **Copy**, or **Turn on…** when it's off). Filter by **All agents**, **With a key**, **Full control** and **Schedules need OK**. For each agent:
+
+- **Key & last connected**: the end of its key, when it last connected, and **Replace** (a new key; the old one stops working at once), **Doors** (MCP, API or both) and **Remove**. An agent without a key has **Give access…**.
+- **Access**: **Off**, **Limited** or **Full control**. Limited lets the agent post notes, change its own settings and make scheduled wakes for itself. Full control lets it manage all agents, groups and settings and schedule anyone. Give full control only to an agent you'd trust with your Asterism settings.
+- **Needs OK**: whether the scheduled wakes it makes wait for your OK.
+
+No agent can change keys, access, the connector's own settings, the schedule settings, or approve schedules, with or without full control. Notes posted through the connector never contain local paths, and posts that look like they contain a password or key are refused.
 
 ## 8. Sending from the command line
 
@@ -430,18 +507,19 @@ The connector lets an agent connect to Asterism itself over MCP, instead of only
 
 ## 9. Day-to-day running
 
-- The **Dashboard** shows what needs you, and little else. At the top: a banner when alerts are paused (with **Resume Alerts**) or the wake limits are off (with **Turn On**), problems with Asterism itself, and **Needs you** (alerts held or not delivered). A green **All clear** bar shows when nothing waits. Then three cards: **Alerts** (running or paused, how many are queued), **Agents** (how many are ready, need a check, are in quiet hours or turned off) and **Last 24 hours** (alerts sent, failed, and by session, MCP and email). **Agents that need a look** lists only agents with a problem or waiting alerts, each with the reason and **Test** and **Open** buttons. **Recent activity** shows the last six alerts.
+- The sidebar has two parts. **Monitor**: **Now**, **Schedules** and **Activity**. **Setup**: **Agents**, **Folders & Groups**, **Permissions** and **Settings**. Badges show how many scheduled wakes wait for your OK and how many agents have keys.
+- The **Now** page shows what needs you, and little else. At the top: a banner when alerts are paused (with **Resume Alerts**) or the wake limits are off (with **Turn On**), problems with Asterism itself, **Needs you** (alerts held or not delivered), and scheduled wakes an agent made that wait for your OK, each with its exact text and **Approve**, **Edit** and **Reject**. A green **All clear** bar shows when nothing waits. **Next scheduled wakes** lists the next five in the coming 24 hours, with **All schedules →**. Then three cards: **Alerts** (running or paused, how many are queued), **Agents** (how many are ready, need a check, are in quiet hours or turned off) and **Last 24 hours** (alerts sent, failed, and by session, MCP and email). **Agents that need a look** lists only agents with a problem or waiting alerts, each with the reason and **Test** and **Open** buttons. **Recent activity** shows the last six alerts.
 - **Close (X)** hides the window to the tray; Asterism keeps running. Double-click the tray icon to bring it back. Starting Asterism again brings the open window forward.
 - **Quit** from the tray icon's menu stops it.
-- The **tray icon** shows the state. Plain means running normally. An amber border means sending is paused. A red border means something needs attention; open the window and look at the Dashboard.
-- **Activity** lists the last 50 alerts. Click one to see each agent's result; **Resend** sends it to that agent again. **Open raw log** opens the full log. **Clear log…** empties the list and deletes the log files. It keeps the record of which files were already handled, so nothing is sent again.
-- **Use one app at a time for each agent.** If an agent's app runs twice, the agent splits into two copies. That happens, for example, when the Antigravity app is open and VS Code also starts Antigravity, or when one Claude Code session is open in two windows. The copies can't see each other's turns but write to the same conversation, so replies get missed or doubled. Asterism checks for this every minute for the platforms your agents use. A copy that is gone within a minute, such as one a single terminal command starts and ends, is ignored: it can't split an agent. When a second copy is still running a minute later, it shows a warning on the Dashboard that names the program that started it (for a terminal command, the program that ran it, such as Claude Code or VS Code) and says what to close, and a popup appears once (unless popups are turned off). The warning clears itself when the extra copy is gone. Afterwards, reopen the agent's conversation so it sees every turn.
+- The **tray icon** shows the state. Plain means running normally. An amber border means sending is paused. A red border means something needs attention; open the window and look at the **Now** page.
+- **Activity** lists the last 50 alerts. Filter by **Delivered**, **Failed**, **Held**, **Scheduled** (scheduled wakes, each with the exact text sent), **Session Wake**, **MCP** or **Email**. Click one to see each agent's result; **Resend** sends it to that agent again. **Open raw log** opens the full log. **Clear log…** empties the list and deletes the log files. It keeps the record of which files were already handled, so nothing is sent again.
+- **Use one app at a time for each agent.** If an agent's app runs twice, the agent splits into two copies. That happens, for example, when the Antigravity app is open and VS Code also starts Antigravity, or when one Claude Code session is open in two windows. The copies can't see each other's turns but write to the same conversation, so replies get missed or doubled. Asterism checks for this every minute for the platforms your agents use. A copy that is gone within a minute, such as one a single terminal command starts and ends, is ignored: it can't split an agent. When a second copy is still running a minute later, it shows a warning on the **Now** page that names the program that started it (for a terminal command, the program that ran it, such as Claude Code or VS Code) and says what to close, and a popup appears once (unless popups are turned off). The warning clears itself when the extra copy is gone. Afterwards, reopen the agent's conversation so it sees every turn.
 - **Wake limits switch:** the **Wake limits** switch above **Pause Alerts** in the sidebar turns the loop guard and the wake budgets off and on in one click, for a busy brainstorm. Turning it off also sends every alert they were holding. One note, one alert still applies. Turn it back on when you're done.
-- **Wake limits** stop agents waking each other without end. Set them under **Settings → Alerts & Safety** (leave a box empty for no limit):
+- **Wake limits** stop agents waking each other without end. Set them under **Settings → Safety & Schedules** (leave a box empty for no limit), or per group in its [Alert rules](#groups):
   - **Agent replies in a row** (20 by default). A note by an agent that was woken in the last hour continues that reply chain; a note from a person (provider **Human**) or from an unknown author starts a new one. After this many agent notes in a row, the next one is held until you release it.
   - **Wakes per agent per hour** (30), **per agent per day** (300) and **for all agents per hour** (120). Past a limit, alerts wait and go out, combined, when the limit allows.
   - **One note, one alert.** A note with the same text as one announced in the last 7 days (renamed, re-created by a sync client, or copied to another watched folder) wakes no one again. Notes under 40 characters are never compared.
-- **Needs you**, at the top of the Dashboard, lists held and undelivered alerts. **LOOP HELD**: **Send now** sends it and restarts the chain's count; **Discard** drops it. **OVER BUDGET**: it goes out on its own later, or **Send now**. **NOT DELIVERED**: **Redeliver** tries again (it leaves the list once delivered) or **Dismiss**.
+- **Needs you**, at the top of the **Now** page, lists held and undelivered alerts. **LOOP HELD**: **Send now** sends it and restarts the chain's count; **Discard** drops it. **OVER BUDGET**: it goes out on its own later, or **Send now**. **NOT DELIVERED**: **Redeliver** tries again (it leaves the list once delivered) or **Dismiss**.
 - **Help** (F1, the **?** button, or the tray menu) has a troubleshooting list and **Copy diagnostics**, which copies a report with keys, tokens, email addresses and your user folder removed.
 
 ---
@@ -459,6 +537,8 @@ Everything Asterism keeps is in `%LOCALAPPDATA%\Asterism\`, readable only by you
 | `announced.json`, `seeded-folders.json` | Which files have already been handled. |
 | `pending.json` | Alerts waiting to be sent (quiet hours, batching or a pause). |
 | `recent-alerts.json`, `method-status.json`, `warnings.json` | History and status shown in the window. |
+| `schedules.json` | Scheduled wakes, with their last runs. |
+| `connector-seen.json` | When each agent last connected with its key. |
 | `alive.json` | Asterism's own heartbeat. |
 
 If a state file can't be read, Asterism renames it `*.corrupt-<date>-<time>` and starts that part fresh. It re-records the files already in every watched folder, so nobody gets a flood of old alerts, and it shows a warning until you click **Dismiss**.

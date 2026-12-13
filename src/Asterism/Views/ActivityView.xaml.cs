@@ -34,6 +34,7 @@ public partial class ActivityView : System.Windows.Controls.UserControl
                 "email" => a.UsedEmail,
                 "mcp" => a.UsedMcp,
                 "held" => a.Held,
+                "scheduled" => a.Scheduled,
                 _ => true
             })
             .Where(a => q.Length == 0

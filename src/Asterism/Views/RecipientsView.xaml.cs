@@ -134,6 +134,7 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         }
         SelectInList(_selectedId);
         ShowStatus();
+        RefreshTabs();
     }
 
     private static RecipientConfig WithEnabled(RecipientConfig r, bool enabled)
@@ -222,6 +223,92 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         Editor.Visibility = Visibility.Visible;
         EmptyCard.Visibility = Visibility.Collapsed;
         FillForm();
+        _tabSignature = "";
+        RefreshTabs();
+    }
+
+    // ----- Tabs: Summary, Delivery, Folders, Schedules, Safety & Access ------------------------------------
+
+    private string _tab = "summary";
+    private string _tabSignature = "";
+
+    private void OnAgentTabChecked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.RadioButton { Tag: string tab } || SummaryHost is null) return;
+        _tab = tab;
+        ApplyTab();
+        _tabSignature = "";
+        RefreshTabs();
+    }
+
+    /// <summary>Opens one of the agent's tabs (the Summary's Edit links use this).</summary>
+    public void ShowTab(string tab)
+    {
+        var rb = tab switch { "delivery" => TabDelivery, "folders" => TabFolders, "schedules" => TabSchedules, "safety" => TabSafety, _ => TabSummary };
+        if (rb.IsChecked == true) { _tab = tab; ApplyTab(); } else rb.IsChecked = true;
+        DetailScroll.ScrollToTop();
+    }
+
+    private void ApplyTab()
+    {
+        SummaryHost.Visibility = _tab == "summary" ? Visibility.Visible : Visibility.Collapsed;
+        DeliveryTab.Visibility = _tab == "delivery" ? Visibility.Visible : Visibility.Collapsed;
+        FoldersTab.Visibility = _tab == "folders" ? Visibility.Visible : Visibility.Collapsed;
+        SchedulesHost.Visibility = _tab == "schedules" ? Visibility.Visible : Visibility.Collapsed;
+        SafetyTab.Visibility = _tab == "safety" ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>Rebuilds the Summary and Schedules tabs from the saved settings when something they show changed.</summary>
+    private void RefreshTabs()
+    {
+        if (_shell is null || _selectedId is null) return;
+        var rec = Config.Data.Recipients.FirstOrDefault(r => r.Id == _selectedId);
+        if (rec is null) return;
+        ApplyTab();
+        if (_tab is not ("summary" or "schedules")) return;
+        var schedules = _shell.Engine.Schedules.All();
+        var sig = $"{_tab}|{Config.Revision}|{System.Text.Json.JsonSerializer.Serialize(schedules)}|{_shell.Engine.LastConnected(rec.Name)}|{Math.Floor(TimeHelper.UnixNow() / 60)}";
+        if (sig == _tabSignature) return;
+        _tabSignature = sig;
+        if (_tab == "summary")
+        {
+            var top = IsDirty ? Kit.Text("The summary shows the saved settings. Save or discard your changes to see them here.", 12, "AmberBrush", wrap: true).Margin(0, 0, 0, 10) : null;
+            var body = Summaries.Agent(_shell, rec, ShowTab);
+            SummaryHost.Content = top is null ? body : Kit.Col(top, body);
+        }
+        else SchedulesHost.Content = AgentSchedules(rec, schedules);
+    }
+
+    private UIElement AgentSchedules(RecipientConfig rec, List<ScheduleConfig> all)
+    {
+        var cfg = Config.Data;
+        var mine = all.Where(s => (!s.TargetIsGroup && ScheduleTargets.Name(cfg, s).Equals(rec.Name, StringComparison.OrdinalIgnoreCase))
+                                  || (s.TargetIsGroup && ScheduleTargets.Group(cfg, s)?.HasMember(rec.Name) == true)).OrderBy(s => s.State == "ended").ThenBy(s => s.NextRun).ToList();
+        var list = new StackPanel();
+        foreach (var s in mine)
+        {
+            var edit = Kit.Btn("Edit", () => _shell.EditSchedule(s));
+            list.Children.Add(Kit.Split(Summaries.ScheduleLine(cfg, s, rec.Name), edit).Margin(0, 0, 0, 4));
+        }
+        if (mine.Count == 0) list.Children.Add(Kit.Text($"No scheduled wakes for {rec.Name}.", 12, "Text3Brush"));
+        list.Children.Add(Kit.Row(
+            Kit.Btn("+ Schedule Wake", () => _shell.NewSchedule(rec.Name, false), "BtnSmPrimary"),
+            Kit.Btn("Open Schedules page", () => _shell.Navigate("schedules"), "BtnSmGhost")).Margin(0, 10, 0, 0));
+        int count = mine.Count(s => !s.TargetIsGroup && s.State != "ended");
+        return Kit.Card(Kit.Col(
+            Kit.Section("Scheduled wakes"),
+            Kit.Desc($"Timed wakes for {rec.Name}, including group wakes it gets as a member. {count} of {cfg.Settings.ScheduleMaxPerTarget} of its own in use. Run, pause and approve them on the Schedules page.").Margin(0, 2, 0, 10),
+            list));
+    }
+
+    private void OnHeaderTestClick(object sender, RoutedEventArgs e)
+    {
+        if (_selectedId is not null) _shell.SendTestAlert(_selectedId);
+    }
+
+    private void OnScheduleWakeClick(object sender, RoutedEventArgs e)
+    {
+        if (_base is not null) _shell.NewSchedule(_base.Name, false);
     }
 
     // ----- Form <-> draft -----------------------------------------------------------------------

@@ -235,7 +235,7 @@ public sealed partial class AsterismEngine : IDisposable
             BackgroundProblem = (recipient, notice, problem) =>
             {
                 AddUndelivered(recipient, notice, new RecipientAlertOutcome { Ok = false, Outcome = "failed", Detail = $"{problem}; it may have arrived, so it was not sent again", Methods = ["mcp_task"] });
-                RaiseNotification("warning", $"{recipient.Name} may not have finished an Asterism alert: {problem}. It is under Needs you on the Dashboard.");
+                RaiseNotification("warning", $"{recipient.Name} may not have finished an Asterism alert: {problem}. It is under Needs you on the Now page.");
             }
         };
 
@@ -1178,7 +1178,7 @@ public sealed partial class AsterismEngine : IDisposable
     }
 
     /// <summary>
-    /// Once a minute, looks for agent servers running more than once. A duplicate is logged, shown on the Dashboard
+    /// Once a minute, looks for agent servers running more than once. A duplicate is logged, shown on the Now page
     /// and announced once when it first appears; its warning is cleared when it is gone. A warning the user dismissed
     /// stays dismissed until that duplicate ends and a new one starts.
     /// </summary>
@@ -1227,7 +1227,7 @@ public sealed partial class AsterismEngine : IDisposable
 
     private void HoldForBudget(RecipientConfig recipient, List<PendingItem> due, string why, double? freeAt)
     {
-        var when = freeAt is { } t ? $" They go out from about {TimeHelper.FormatShortTime(t)}, or send them now under Needs you on the Dashboard." : "";
+        var when = freeAt is { } t ? $" They go out from about {TimeHelper.FormatShortTime(t)}, or send them now under Needs you on the Now page." : "";
         bool newHold;
         lock (_sync)
         {
