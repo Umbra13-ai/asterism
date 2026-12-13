@@ -12,13 +12,6 @@ public static class ScheduleTimeline
     /// <summary>Wakes this close together (or closer) are drawn as one bar.</summary>
     public const double JoinSeconds = 30 * 60;
 
-    /// <summary>Today in Eastern time, midnight to the next midnight, as Unix seconds (23 or 25 hours on clock-change days).</summary>
-    public static (double Start, double End) Today(double now)
-    {
-        var day = TimeHelper.FromUnixSecondsEastern(now).Date;
-        return (TimeHelper.EasternToUnix(day), TimeHelper.EasternToUnix(day.AddDays(1)));
-    }
-
     /// <summary>
     /// The rows for the wakes from <paramref name="from"/> up to <paramref name="to"/>: one per platform with a wake in
     /// that time (named by <paramref name="platformName"/> from the agent's provider) and one "Groups" row for group wakes.

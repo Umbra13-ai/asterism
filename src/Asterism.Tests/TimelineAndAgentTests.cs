@@ -64,12 +64,10 @@ public class TimelineAndAgentTests
     }
 
     [Fact]
-    public void Today_RunsMidnightToMidnight_AndSkipsWakesBeforeTheScheduleWasMade()
+    public void Timeline_ShowsTheWholeWindow_AndSkipsWakesBeforeTheScheduleWasMade()
     {
-        var now = TimeHelper.EasternToUnix(new DateTime(2026, 12, 13, 10, 56, 0));
-        var (start, end) = ScheduleTimeline.Today(now);
-        Assert.Equal(TimeHelper.EasternToUnix(new DateTime(2026, 12, 13)), start);
-        Assert.Equal(86400, end - start);
+        var start = TimeHelper.EasternToUnix(new DateTime(2026, 12, 13));
+        var end = start + 86400;
 
         var cfg = Team();
         var hourly = Every("h", "Ada", 60);
