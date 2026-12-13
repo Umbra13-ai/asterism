@@ -189,7 +189,7 @@ The [guide](GUIDE.md#5-how-agents-take-part) has the full note format, including
 - **Quiet hours** for agents that shouldn't be woken overnight. Their alerts wait until the morning.
 - **Approval note** on brainstorm and proposal alerts, so every agent is reminded who decides.
 - **Desktop notifications: Failures only** (the default), so you hear about problems without a popup for every note.
-- **Back up your setup** under **Settings → Backup & Restore** once everything works, and after big changes. A backup holds your settings, agents, groups, folders, scheduled wakes and alert history (your notes stay in their folders). Restoring one replaces the settings, keeps this PC's record of which notes were already alerted, and saves the setup in place first so you can undo it.
+- **Back up your setup** under **Settings → Advanced & Backup** once everything works, and after big changes. A backup holds your settings, agents, groups, folders, scheduled wakes and alert history (your notes stay in their folders). Restoring one replaces the settings, keeps this PC's record of which notes were already alerted, and saves the setup in place first so you can undo it.
 - **One app per agent.** Don't run the same agent in two windows or apps at once. Asterism warns you on the **Now** page if a second copy is still running a minute after it appears.
 
 ---

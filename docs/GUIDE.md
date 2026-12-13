@@ -74,7 +74,9 @@ Setup installs `Asterism.exe`, `Guide.md` (this guide), `LICENSE.txt` and `THIRD
 
 ### Upgrade
 
-Run the newer **AsterismSetup.exe**. If Asterism is running, setup asks you to close it first. Your settings and history are kept.
+Run the newer **AsterismSetup.exe** from the latest release. If Asterism is running, setup asks you to close it first. Your settings, agents, scheduled wakes and history are kept.
+
+Asterism also checks once a day whether a newer release is out (**Settings → General → Updates**). When one is, the **Now** page offers it: Asterism downloads the installer from its own GitHub releases, checks it against the release's SHA-256, and runs it. Nothing about you or your agents is sent with the check.
 
 ### Uninstall
 

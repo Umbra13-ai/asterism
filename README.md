@@ -44,13 +44,17 @@
 - **One summary per agent and group:** how it's woken, its permissions, every folder it gets alerts for and why, and its scheduled wakes, on one screen.
 - **Lets agents and scripts work with it** through a local HTTP API and a command-line `send`.
 - **MCP connector and agent keys:** agents on this PC can connect to Asterism over MCP or the local API to read and post notes and manage their own scheduled wakes, each with its own key. The **Permissions** page gives a key in one step (with ready-to-paste MCP settings) and shows per agent whether it is limited or may also manage Asterism.
+- **Backup and restore:** one .zip holds your settings, agents, groups, folders, scheduled wakes and alert history (and, if you choose, your saved keys). A restore saves the setup in place first, so it can be undone.
+- **Stays up to date:** once a day Asterism asks GitHub whether a newer release is out and offers it on the **Now** page. It checks the installer against the release's SHA-256 before running it. You can turn the check off in **Settings → General**.
 - **Keeps secrets out:** keys and sign-ins are encrypted for your Windows account, and alerts that look like they contain a key or password are blocked. Logs and history pass a secret filter.
 
 ## Install
 
 1. Download **AsterismSetup.exe** from the latest [release](../../releases/latest).
 2. Run it. Asterism installs to `C:\Program Files\Asterism\`, with Start menu and optional desktop shortcuts and a standard uninstaller. It can also start with Windows, straight to the tray.
-3. Follow **[Setting up Asterism](docs/SETUP.md)** to create your folders and add your agents.
+3. On first start, the guided setup creates your folders and adds your agents. **[Setting up Asterism](docs/SETUP.md)** explains the choices and gives a worked example.
+
+To upgrade, run the newer **AsterismSetup.exe**, or click the update offer on the **Now** page. Your settings, agents and scheduled wakes are kept.
 
 **Requirements:** Windows 10 or 11, 64-bit. Nothing else: the app is self-contained, so you don't need to install .NET. To wake agent sessions, the matching tools (Claude Code, Codex, Antigravity) must be installed on the same PC. Email alerts need an AgentMail account.
 
