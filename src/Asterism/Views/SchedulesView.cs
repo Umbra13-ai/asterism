@@ -264,7 +264,7 @@ public sealed class SchedulesView : UserControl
         for (var t = firstTick; t < start.AddHours(24); t = t.AddHours(3))
         {
             double x = X(TimeHelper.EasternToUnix(t));
-            bool underNow = x - LabelWidth < 62; // the Now label at the start takes this spot
+            bool underNow = x - LabelWidth < 34; // the Now label at the start takes this spot
             var line = new Rectangle { Width = 1, Height = rowsBottom }.Brush(Shape.FillProperty, "LineBrush");
             Canvas.SetLeft(line, x);
             _timeline.Children.Add(line);
@@ -274,13 +274,16 @@ public sealed class SchedulesView : UserControl
             if (!underNow) _timeline.Children.Add(label);
         }
 
-        // The strip starts now: a line at the left edge, labelled with the time.
+        // The strip starts now: a line at the left edge with "Now" centred under it. The page redraws every minute,
+        // so the strip moves forward with the clock.
         var nowLine = new Rectangle { Width = 2, Height = rowsBottom, ToolTip = "Now" }.Brush(Shape.FillProperty, "AccentBrush");
         Canvas.SetLeft(nowLine, LabelWidth - 1);
         Panel.SetZIndex(nowLine, 1);
         _timeline.Children.Add(nowLine);
-        var nowLabel = Kit.Text("Now " + Clock(now), 10, "AccentBrush", true);
-        Canvas.SetLeft(nowLabel, LabelWidth);
+        var nowLabel = Kit.Text("Now", 10, "AccentBrush", true);
+        nowLabel.Width = 40;
+        nowLabel.TextAlignment = TextAlignment.Center;
+        Canvas.SetLeft(nowLabel, LabelWidth - 20);
         Canvas.SetTop(nowLabel, rowsBottom + 1);
         _timeline.Children.Add(nowLabel);
 
