@@ -33,7 +33,8 @@ UninstallDisplayName={#MyAppName}
 AppCopyright=Copyright (c) 2026 Umbra (Umbra13-ai)
 Compression=lzma2/max
 SolidCompression=yes
-WizardStyle=modern
+; "dynamic" follows the Windows light or dark setting.
+WizardStyle=modern dynamic
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
