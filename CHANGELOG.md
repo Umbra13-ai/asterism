@@ -25,11 +25,11 @@ A new layout, scheduled wakes, a Permissions page, and alert rules for groups.
   - The text names whoever last changed a schedule, when that isn't who set it up: *set up by Ada, changed by Bram*.
   - No run is made after a schedule's end time or past its number of runs, even as a catch-up. A schedule that would never run isn't saved, and **Resume** is refused when none are left.
   - Each run is marked as taken before it is sent, so a schedule paused or deleted at that moment isn't sent, and a run is never sent twice, even if the schedule file can't be saved.
-  - Times must be the shortest gap apart across midnight too, and an **Every N minutes** window can run past midnight. On the night the clocks go forward, a run that would come too soon after the one before runs the shortest gap after it instead.
+  - Times must be the shortest gap apart across midnight too, and an **Every N minutes** window can run past midnight. On the night the clocks go forward, a run that would come too soon after the one before is skipped that night; every other run keeps its time.
   - A run is checked against the end time at the moment it is sent, however late it is.
   - The limit on schedules per agent or group follows the agent or group itself, so renaming a group doesn't get round it.
   - The editor's preview of the text names who set the schedule up and who changed it, exactly as the saved wake will.
-  - The timeline and the next runs shown stop at a schedule's end time and number of runs.
+  - The timeline and the next runs shown stop at a schedule's end time and number of runs. The timeline is worked out in one pass and isn't worked out again as you type in the search box, so the Schedules page stays quick with many frequent schedules.
 - **Backups include scheduled wakes**, with their prompts. A restored schedule works out its next run when Asterism starts, without catch-up runs; a backup made without schedules leaves this PC's in place. A PC with no schedules is backed up as having none, so undoing a restore there takes the restored ones away again.
 - **Settings saved by a newer Asterism keep the fields this one doesn't know** when it saves them, in the settings and the schedule files, including when a schedule is saved from the editor.
 - **Welcome notes** start with a capital letter when no owner name is set ("The owner uses Asterism…").

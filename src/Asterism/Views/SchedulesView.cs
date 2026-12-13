@@ -24,6 +24,7 @@ public sealed class SchedulesView : UserControl
     private readonly WrapPanel _chips = new();
     private List<TimelineRow> _timelineRows = [];
     private int _timelineWakes;
+    private string _timelineSignature = "";
 
     public void Init(IHubShell shell)
     {
@@ -67,7 +68,9 @@ public sealed class SchedulesView : UserControl
         var cfg = engine.Config.Data;
         var all = engine.Schedules.All();
         var now = TimeHelper.UnixNow();
-        var sig = JsonSerializer.Serialize(all) + "|" + _shell.Engine.Config.Revision + "|" + _filter + "|" + _search + "|" + Math.Floor(now / 60);
+        // The timeline depends on the schedules, the settings and the minute; the list also on the filter and search.
+        var timelineSig = JsonSerializer.Serialize(all) + "|" + _shell.Engine.Config.Revision + "|" + Math.Floor(now / 60);
+        var sig = timelineSig + "|" + _filter + "|" + _search;
         if (!force && sig == _signature) return;
         _signature = sig;
 
@@ -83,8 +86,12 @@ public sealed class SchedulesView : UserControl
             _chips.Children.Add(chip);
         }
 
-        // Timeline
-        _timelineRows = ScheduleTimeline.Rows(cfg, all, now, now + 86400, p => Platforms.ForDisplay(p).Name);
+        // Timeline: worked out again only when what it shows changes, not on each key typed in the search box.
+        if (timelineSig != _timelineSignature)
+        {
+            _timelineSignature = timelineSig;
+            _timelineRows = ScheduleTimeline.Rows(cfg, all, now, now + 86400, p => Platforms.ForDisplay(p).Name);
+        }
         _timelineWakes = _timelineRows.Sum(r => r.Runs.Count);
         var targets = all.Where(s => s.State == "active").Select(s => (s.TargetIsGroup, s.Target)).Distinct().ToList();
         _timelineSub.Text = $"· {_timelineWakes} upcoming wake{(_timelineWakes == 1 ? "" : "s")}" +

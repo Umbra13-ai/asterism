@@ -128,29 +128,50 @@ public static class ScheduleClock
 
     /// <summary>
     /// The first run strictly after <paramref name="after"/>, or null when there is none (a past one-time run).
-    /// Runs are kept at least <paramref name="minGapMinutes"/> apart in real time: when clocks go forward, two times
-    /// that are far enough apart on the clock can be closer in fact (01:59 and 03:01 are 2 minutes apart that night),
-    /// and the later one then runs that minimum after the earlier one instead.
+    /// See <see cref="RunsAfter"/> for how runs are kept at least <paramref name="minGapMinutes"/> apart.
     /// </summary>
     public static double? NextAfter(ScheduleTiming t, double after, int minGapMinutes = 0)
     {
-        if (t.Kind == "once") return t.At > after ? t.At : null;
+        foreach (var run in RunsAfter(t, after, minGapMinutes)) return run;
+        return null;
+    }
+
+    /// <summary>
+    /// The runs strictly after <paramref name="after"/>, earliest first, worked out in one pass. Runs are kept at least
+    /// <paramref name="minGapMinutes"/> apart in real time: on the night the clocks go forward, two times far enough
+    /// apart on the clock can be closer in fact (01:59 and 03:01 are 2 minutes apart that night), and the later one is
+    /// skipped that night. Each run is checked against the run before it as written, so a skip never moves later runs.
+    /// A time that doesn't exist that night runs an hour later, unless a run is already at that time.
+    /// </summary>
+    public static IEnumerable<double> RunsAfter(ScheduleTiming t, double after, int minGapMinutes = 0)
+    {
+        if (t.Kind == "once")
+        {
+            if (t.At > after) yield return t.At;
+            yield break;
+        }
         double gap = Math.Max(0, minGapMinutes) * 60.0;
         // From the day before, so the run before the first one of the day is known.
         var startDay = TimeHelper.FromUnixSecondsEastern(after).Date.AddDays(-1);
         double? previous = null;
-        for (int d = 0; d < 10; d++)
+        int daysWithoutRun = 0;
+        for (int d = 0; ; d++)
         {
             var day = startDay.AddDays(d);
+            bool found = false;
             foreach (var unix in TimesOn(t, day).Select(clock => TimeHelper.EasternToUnix(day + clock)).Distinct().Order())
             {
                 if (previous is { } p && unix <= p) continue; // a time that doesn't exist, moved onto one that does
-                var run = previous is { } q ? Math.Max(unix, q + gap) : unix;
-                if (run > after) return run;
-                previous = run;
+                bool tooSoon = previous is { } q && unix - q < gap;
+                previous = unix;
+                if (tooSoon || unix <= after) continue;
+                found = true;
+                yield return unix;
             }
+            // Nine days in a row without a run: the timing has none (an empty list of times).
+            if (found) daysWithoutRun = 0;
+            else if (d > 0 && ++daysWithoutRun >= 9) yield break;
         }
-        return null;
     }
 
     /// <summary>
@@ -189,17 +210,8 @@ public static class ScheduleClock
     }
 
     /// <summary>The next <paramref name="count"/> runs after <paramref name="after"/>, for previews.</summary>
-    public static List<double> NextRuns(ScheduleTiming t, double after, int count, int minGapMinutes = 0)
-    {
-        var list = new List<double>();
-        var from = after;
-        while (list.Count < count && NextAfter(t, from, minGapMinutes) is { } next)
-        {
-            list.Add(next);
-            from = next;
-        }
-        return list;
-    }
+    public static List<double> NextRuns(ScheduleTiming t, double after, int count, int minGapMinutes = 0) =>
+        count <= 0 ? [] : RunsAfter(t, after, minGapMinutes).Take(count).ToList();
 
     private static IEnumerable<TimeSpan> TimesOn(ScheduleTiming t, DateTime day)
     {

@@ -438,10 +438,9 @@ public sealed class ScheduleSafetyTests : IDisposable
         // 14 March 2027: clocks go from 2:00 to 3:00 AM. 01:59 and 03:01 look 62 minutes apart but are really 2.
         var t = new ScheduleTiming { Kind = "daily", Times = ["01:59", "03:01"] };
         var from = TimeHelper.EasternToUnix(new DateTime(2027, 3, 14, 0, 0, 0));
-        var runs = ScheduleClock.NextRuns(t, from, 3, minGapMinutes: 15);
-        Assert.Equal(15 * 60, runs[1] - runs[0]); // moved to 15 minutes after 01:59, not 2 minutes
-        Assert.True(runs[2] - runs[1] >= 15 * 60);
-        Assert.Equal(new DateTime(2027, 3, 14, 3, 14, 0), TimeHelper.FromUnixSecondsEastern(runs[1]));
+        var runs = ScheduleClock.NextRuns(t, from, 3, minGapMinutes: 15).Select(TimeHelper.FromUnixSecondsEastern).ToList();
+        // 03:01 comes only 2 minutes after 01:59 that night, so it is skipped that night; the times stay as written.
+        Assert.Equal([new DateTime(2027, 3, 14, 1, 59, 0), new DateTime(2027, 3, 15, 1, 59, 0), new DateTime(2027, 3, 15, 3, 1, 0)], runs);
         // Every other day the times are as written.
         var normal = ScheduleClock.NextRuns(t, TimeHelper.EasternToUnix(new DateTime(2027, 3, 16, 0, 0, 0)), 2, minGapMinutes: 15)
             .Select(TimeHelper.FromUnixSecondsEastern).ToList();
@@ -505,5 +504,63 @@ public sealed class ScheduleSafetyTests : IDisposable
         var saved = JsonNode.Parse(File.ReadAllText(file))!.AsArray()[0]!;
         Assert.Equal("Renamed", saved["name"]!.ToString());
         Assert.Equal(7, saved["timing"]!["future_timing"]!.GetValue<int>());
+    }
+
+    // ----- Third review: spacing over many days, and the timeline's cost ------------------------------------
+
+    [Fact]
+    public void ClocksGoingForward_WithADayLongMinimum_NeverRunsTwoWakesCloserThanIt()
+    {
+        var t = new ScheduleTiming { Kind = "daily", Times = ["08:00"] };
+        var from = TimeHelper.EasternToUnix(new DateTime(2027, 3, 12, 12, 0, 0));
+        var runs = ScheduleClock.NextRuns(t, from, 6, minGapMinutes: 1440);
+        for (int i = 1; i < runs.Count; i++) Assert.True(runs[i] - runs[i - 1] >= 1440 * 60, $"runs {i - 1} and {i} are too close");
+        // Each run found on its own (as the engine finds the next one after a run) agrees with the list.
+        double after = from;
+        foreach (var expected in runs)
+        {
+            Assert.Equal(expected, ScheduleClock.NextAfter(t, after, 1440));
+            after = expected;
+        }
+        // The day the clocks go forward is skipped, and every other day keeps its time.
+        Assert.All(runs.Select(TimeHelper.FromUnixSecondsEastern), d => Assert.Equal(new TimeSpan(8, 0, 0), d.TimeOfDay));
+        Assert.DoesNotContain(new DateTime(2027, 3, 14, 8, 0, 0), runs.Select(TimeHelper.FromUnixSecondsEastern));
+    }
+
+    [Fact]
+    public void ClaimedRuns_WithADayLongMinimum_StayADayApart_AcrossTheClockChange()
+    {
+        Assert.True(_engine.Config.Update(c => c.Settings.ScheduleMinMinutes = 1440).Ok);
+        _clock.Now = TimeHelper.EasternToUnix(new DateTime(2027, 3, 12, 12, 0, 0));
+        var s = SaveOk(ScheduleCaller.Window, """{"name":"Daily","target":"Ada","when":{"kind":"daily","times":["08:00"]},"prompt":"p"}""");
+        var sent = new List<double>();
+        for (int i = 0; i < 5; i++)
+        {
+            var due = _engine.Schedules.Get(s.Id)!.NextRun;
+            _clock.Now = due + 1;
+            _engine.PollOnce();
+            sent.Add(due);
+        }
+        for (int i = 1; i < sent.Count; i++) Assert.True(sent[i] - sent[i - 1] >= 1440 * 60, $"wakes {i - 1} and {i} are too close");
+        Assert.Equal(5, SentCount("Daily"));
+    }
+
+    [Fact]
+    public void Timeline_OfManyOneMinuteSchedules_IsWorkedOutQuickly_AndInOrder()
+    {
+        Assert.True(_engine.Config.Update(c => c.Settings.ScheduleMinMinutes = 1).Ok);
+        var cfg = _engine.Config.Data;
+        var list = Enumerable.Range(0, 5).Select(i => new ScheduleConfig
+        {
+            Id = "s" + i, Name = "S" + i, Target = "Ada", State = "active", NextRun = _clock.Now + 60,
+            Timing = new ScheduleTiming { Kind = "every", EveryMinutes = 1 }
+        }).ToList();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var rows = ScheduleTimeline.Rows(cfg, list, _clock.Now, _clock.Now + 86400, _ => "Other");
+        watch.Stop();
+        var runs = rows.Single().Runs.Where(r => r.Schedule.Id == "s0").Select(r => r.Time).ToList();
+        Assert.Equal(_clock.Now + 60, runs[0]);
+        Assert.All(runs.Zip(runs.Skip(1)), p => Assert.Equal(60, p.Second - p.First));
+        Assert.True(watch.ElapsedMilliseconds < 1500, $"took {watch.ElapsedMilliseconds} ms");
     }
 }
