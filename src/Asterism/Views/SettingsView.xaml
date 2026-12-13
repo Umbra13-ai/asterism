@@ -368,7 +368,7 @@
                         <StackPanel>
                             <TextBlock Style="{StaticResource SectionTitle}" Text="Backup &amp; Restore" Margin="0,0,0,6"/>
                             <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap"
-                                       Text="Saves your settings, agents, groups, folders and alert history in one .zip file: keep it somewhere safe, or use it to move Asterism to another PC. Your notes stay in their folders and aren't part of it."/>
+                                       Text="Saves your settings, agents, groups, folders, scheduled wakes (with their prompts) and alert history in one .zip file: keep it somewhere safe, or use it to move Asterism to another PC. Your notes stay in their folders and aren't part of it."/>
                             <CheckBox x:Name="ChkBackupKeys" Margin="0,10,0,0" IsChecked="True" Content="Include saved keys and sign-ins (AgentMail key, MCP sign-ins)"/>
                             <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="26,2,0,0"
                                        Text="Windows encrypts them for your account, so they only work again on this Windows account. On another PC, enter the key and sign in again."/>

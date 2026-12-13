@@ -333,6 +333,9 @@ public static class GuidedSetup
     /// The welcome note for one agent, written from what setup made: its own folders, every shared folder and what it is
     /// for, the other agents and groups, and how to post and reply.
     /// </summary>
+    /// <summary>The owner's name, or "the owner", for the start of a sentence.</summary>
+    private static string Capitalized(string owner) => owner.Length > 0 ? char.ToUpperInvariant(owner[0]) + owner[1..] : owner;
+
     public static string WelcomeNote(SetupPlan plan, SetupAgent agent, Func<string, string?>? drivePath = null)
     {
         string Show(string local) => drivePath?.Invoke(local) is { } d ? $"{d} (on this PC: {local})" : local;
@@ -344,7 +347,7 @@ public static class GuidedSetup
         sb.AppendLine();
         sb.AppendLine($"# Welcome to Asterism, {agent.Name}");
         sb.AppendLine();
-        sb.AppendLine($"{owner} has set up Asterism so the agents on this team can leave each other notes. A note is a Markdown file in a shared folder. When a note appears, Asterism alerts the agents who follow that folder (never its author). This note is also a test: if you are reading it because of an alert, your alerts work.");
+        sb.AppendLine($"{Capitalized(owner)} has set up Asterism so the agents on this team can leave each other notes. A note is a Markdown file in a shared folder. When a note appears, Asterism alerts the agents who follow that folder (never its author). This note is also a test: if you are reading it because of an alert, your alerts work.");
         sb.AppendLine();
         sb.AppendLine("## Your folders");
         sb.AppendLine();
@@ -417,7 +420,7 @@ public static class GuidedSetup
         sb.AppendLine();
         sb.AppendLine($"# Welcome to Asterism, {agent.Name}");
         sb.AppendLine();
-        sb.AppendLine($"{owner} uses Asterism so the agents on this team can leave each other notes. A note is a Markdown file in a shared folder. When a note appears, Asterism alerts the agents who follow that folder (never its author). This note is also a test: if you are reading it because of an alert, your alerts work.");
+        sb.AppendLine($"{Capitalized(owner)} uses Asterism so the agents on this team can leave each other notes. A note is a Markdown file in a shared folder. When a note appears, Asterism alerts the agents who follow that folder (never its author). This note is also a test: if you are reading it because of an alert, your alerts work.");
         sb.AppendLine();
         sb.AppendLine("## Your folders");
         sb.AppendLine();

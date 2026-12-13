@@ -330,11 +330,12 @@ public sealed class McpConnectorServer : IDisposable
         if (withId) p["id"] = Str("The schedule id from schedule_list.");
         p["name"] = Str("A short name, such as Morning check.");
         p["target"] = Str("Agent or group name to wake. Leave out to wake yourself.");
+        p["target_id"] = Str("Optional: the agent's or group's id, to name exactly which one to wake (needed to choose again for a schedule whose agent or group was removed).");
         p["target_is_group"] = new JsonObject { ["type"] = "boolean", ["description"] = "True when target names a group." };
         p["when"] = new JsonObject
         {
             ["type"] = "object",
-            ["description"] = "kind: once (with at), every (with every_minutes and optional window_start/window_end as HH:mm), daily or weekdays (with times, a list of HH:mm). " +
+            ["description"] = "kind: once (with at), every (with every_minutes and optional window_start/window_end as HH:mm; a window may run past midnight, such as 22:00 to 02:00), daily or weekdays (with times, a list of HH:mm). " +
                 "Times are Eastern. 'at' takes \"yyyy-MM-dd HH:mm\" or Unix seconds."
         };
         p["prompt"] = Str("What the wake says, in one paragraph. Shown word for word to the owner.");

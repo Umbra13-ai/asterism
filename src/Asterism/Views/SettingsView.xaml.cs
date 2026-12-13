@@ -270,8 +270,8 @@ public partial class SettingsView : System.Windows.Controls.UserControl
         try
         {
             var info = await Task.Run(() => Backup.Create(dataDir, dlg.FileName, keys, AppInfo.Version, now));
-            _shell.Engine.LogLine("INFO", $"Backed up the settings to {dlg.FileName} ({info.Recipients} agent(s), {info.Groups} group(s), keys {(keys ? "included" : "left out")}).");
-            SetBackupBusy(false, $"Saved {Path.GetFileName(dlg.FileName)}: {Count(info.Recipients, "agent")}, {Count(info.Groups, "group")}.");
+            _shell.Engine.LogLine("INFO", $"Backed up the settings to {dlg.FileName} ({info.Recipients} agent(s), {info.Groups} group(s), {info.Schedules} scheduled wake(s), keys {(keys ? "included" : "left out")}).");
+            SetBackupBusy(false, $"Saved {Path.GetFileName(dlg.FileName)}: {Count(info.Recipients, "agent")}, {Count(info.Groups, "group")}, {Count(info.Schedules, "scheduled wake")}.");
             _shell.ShowToast("Backup saved");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -304,9 +304,9 @@ public partial class SettingsView : System.Windows.Controls.UserControl
         var unsaved = (_shell.Window as MainWindow)?.UnsavedRecipientName is { } n ? $"\n\nChanges to {n} are not saved and will be lost." : "";
         var question =
             $"Restore this backup?\n\nMade {made}{(info.AppVersion is { } v ? $" by Asterism {v}" : "")}\n" +
-            $"{Count(info.Recipients, "agent")}, {Count(info.Groups, "group")}, {Count(info.Folders, "watched folder")}\n" +
+            $"{Count(info.Recipients, "agent")}, {Count(info.Groups, "group")}, {Count(info.Folders, "watched folder")}, {Count(info.Schedules, "scheduled wake")}\n" +
             (info.IncludesKeys ? "Keys and sign-ins: included" : "Keys and sign-ins: not included (the ones on this PC are kept)") +
-            "\n\nIts settings, agents and groups replace the ones in place. Notes already alerted on this PC aren't alerted again." +
+            "\n\nIts settings, agents and groups (and its scheduled wakes, if it has any) replace the ones in place. Notes already alerted on this PC aren't alerted again." +
             $"\n\nAsterism restarts to restore it. Your current setup is saved first in {Path.Combine(_shell.Engine.DataDir, Backup.BackupsFolder)}, so you can undo this.{unsaved}";
         if (MessageBox.Show(owner, question, "Restore Asterism", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
 

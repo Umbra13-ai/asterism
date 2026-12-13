@@ -19,6 +19,17 @@ A new layout, scheduled wakes, a Permissions page, and alert rules for groups.
 - **What's next.** The end of setup, and a card on the Now page, list what's still worth doing (the AgentMail key, agent keys, a first scheduled wake). Each goes once it's done; **Dismiss** hides the card.
 - **Setup results:** a failed welcome-note alert has **Send again**.
 - **An agent's Session Wake card shows the session's name** and whether it is running, above the session ID, looked up on this PC; it warns if the ID matches no recent session.
+- **Scheduled wakes are kept safe from change and mistakes.**
+  - **Approve** covers the version you saw: a schedule changed again before you approve it waits for you to look again. The local API's approve needs `{"revision": N}`.
+  - A schedule keeps its agent or group by id. If that agent or group is removed, the schedule pauses and never wakes a new one that takes the same name; choose who to wake again.
+  - The text names whoever last changed a schedule, when that isn't who set it up: *set up by Ada, changed by Bram*.
+  - No run is made after a schedule's end time or past its number of runs, even as a catch-up. A schedule that would never run isn't saved, and **Resume** is refused when none are left.
+  - Each run is marked as taken before it is sent, so a schedule paused or deleted at that moment isn't sent, and a run is never sent twice, even if the schedule file can't be saved.
+  - Times must be the shortest gap apart across midnight too, and an **Every N minutes** window can run past midnight.
+  - The timeline and the next runs shown stop at a schedule's end time and number of runs.
+- **Backups include scheduled wakes**, with their prompts. A restored schedule works out its next run when Asterism starts, without catch-up runs; a backup made without schedules leaves this PC's in place.
+- **Settings saved by a newer Asterism keep the fields this one doesn't know** when it saves them, in the settings and the schedule files.
+- **Welcome notes** start with a capital letter when no owner name is set ("The owner uses Asterism…").
 
 ## 1.0.9 (December 13, 2026)
 

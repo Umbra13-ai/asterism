@@ -1,0 +1,361 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Asterism.Core;
+using Xunit;
+
+namespace Asterism.Tests;
+
+/// <summary>
+/// The rules that keep scheduled wakes safe: an approval covers only what the owner saw, a schedule never reaches a
+/// different agent that took an old agent's name, the text names whoever changed it, nothing runs past its end, a run is
+/// claimed before it is sent, wakes stay apart across midnight, and backups and settings keep every field.
+/// </summary>
+public sealed class ScheduleSafetyTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "AsterismSafe_" + Guid.NewGuid().ToString("N")[..8]);
+    private readonly string _dataDir;
+    private readonly string _folder;
+    private readonly FakeClock _clock = new();
+    private readonly AsterismEngine _engine;
+    private readonly LocalApiServer _api;
+
+    public ScheduleSafetyTests()
+    {
+        _dataDir = Path.Combine(_root, "data");
+        _folder = Path.Combine(_root, "Hub", "Brainstorming");
+        Directory.CreateDirectory(_folder);
+        // Monday 14 Dec 2026, 06:00 Eastern.
+        _clock.Now = TimeHelper.EasternToUnix(new DateTime(2026, 12, 14, 6, 0, 0));
+        _engine = new AsterismEngine(dataDir: _dataDir, startedVia: "xUnit", seedExisting: false, clock: _clock.Read, simulate: true);
+        Assert.True(_engine.Config.Update(c =>
+        {
+            c.Settings.OwnerName = "Dov";
+            c.Settings.WatchFolders = [new WatchFolderConfig { Name = "Brainstorming", Path = _folder }];
+            c.Recipients.Clear();
+            foreach (var n in new[] { "Ada", "Bram", "Cleo" })
+                c.Recipients.Add(ConfigStore.MakeRecipient(n, provider: "Other", folders: [_folder], emailEnabled: false, emailAddress: "", heartbeatEnabled: false, heartbeatsRoot: _root));
+        }).Ok);
+        _api = new LocalApiServer(_engine, "test-token");
+    }
+
+    public void Dispose()
+    {
+        _api.Dispose();
+        _engine.Dispose();
+        try { Directory.Delete(_root, true); } catch (IOException) { }
+    }
+
+    private static ScheduleRequest Req(string json) => ScheduleRequest.FromJson(JsonDocument.Parse(json).RootElement);
+
+    private ScheduleConfig SaveOk(ScheduleCaller caller, string json, string? id = null)
+    {
+        var (ok, error, saved) = _engine.SaveSchedule(caller, id, Req(json));
+        Assert.True(ok, error);
+        return saved!;
+    }
+
+    private int SentCount(string name) =>
+        _engine.GetStatusSnapshot().RecentAlerts.Count(a => a.Title == $"Scheduled wake: {name}");
+
+    // ----- 1. An approval covers only the version the owner looked at -------------------------------------
+
+    [Fact]
+    public void Approve_RefusesAScheduleChangedAfterTheOwnerLookedAtIt()
+    {
+        var ada = new ScheduleCaller("Ada", false, "api");
+        var seen = SaveOk(ada, """{"name":"Mine","when":{"kind":"daily","times":["08:00"]},"prompt":"Read the board."}""");
+        Assert.Equal("waiting", seen.State);
+
+        var edited = SaveOk(ada, """{"prompt":"Something else entirely."}""", seen.Id);
+        Assert.Equal("waiting", edited.State);
+        Assert.NotEqual(seen.Revision, edited.Revision);
+
+        var (ok, error) = _engine.ApproveSchedule(seen.Id, seen.Revision);
+        Assert.False(ok);
+        Assert.Contains("changed after", error);
+        Assert.Equal("waiting", _engine.Schedules.Get(seen.Id)!.State);
+
+        Assert.True(_engine.ApproveSchedule(edited.Id, edited.Revision).Ok);
+        Assert.Equal("active", _engine.Schedules.Get(seen.Id)!.State);
+    }
+
+    [Fact]
+    public void Api_Approve_NeedsTheRevisionTheOwnerSaw()
+    {
+        var s = SaveOk(new ScheduleCaller("Ada", false, "api"), """{"name":"Mine","when":{"kind":"daily","times":["08:00"]},"prompt":"p"}""");
+        var (noRevision, _, _) = _api.Execute("POST", $"/api/schedules/{s.Id}/approve", null, false);
+        Assert.Equal(400, noRevision);
+        var (wrong, _, _) = _api.Execute("POST", $"/api/schedules/{s.Id}/approve", $$"""{"revision":{{s.Revision + 1}}}""", false);
+        Assert.Equal(400, wrong);
+        Assert.Equal("waiting", _engine.Schedules.Get(s.Id)!.State);
+        var (status, json, _) = _api.Execute("POST", $"/api/schedules/{s.Id}/approve", $$"""{"revision":{{s.Revision}}}""", false);
+        Assert.Equal(200, status);
+        Assert.Equal("active", JsonNode.Parse(json)!["state"]!.ToString());
+    }
+
+    // ----- 2. A new agent with an old agent's name doesn't inherit its schedules ---------------------------
+
+    private void ReplaceAda()
+    {
+        Assert.True(_engine.Config.Update(c =>
+        {
+            c.Recipients.RemoveAll(r => r.Name == "Ada");
+            c.Recipients.Add(ConfigStore.MakeRecipient("Ada", provider: "Other", folders: [_folder], emailEnabled: false, emailAddress: "", heartbeatEnabled: false, heartbeatsRoot: _root));
+        }).Ok);
+    }
+
+    [Fact]
+    public void RemovedAgent_SchedulesDoNotReachANewAgentWithTheSameName()
+    {
+        var s = SaveOk(ScheduleCaller.Window, """{"name":"Morning","target":"Ada","when":{"kind":"daily","times":["08:00"]},"prompt":"p"}""");
+        ReplaceAda();
+        var cfg = _engine.Config.Data;
+        Assert.Null(ScheduleTargets.Agent(cfg, _engine.Schedules.Get(s.Id)!));
+        Assert.Empty(ScheduleTargets.Members(cfg, _engine.Schedules.Get(s.Id)!));
+        Assert.DoesNotContain(_engine.SchedulesFor(new ScheduleCaller("Ada", false, "api")), x => x.Id == s.Id);
+
+        _clock.Now = s.NextRun + 5;
+        _engine.PollOnce();
+        var after = _engine.Schedules.Get(s.Id)!;
+        Assert.Equal("paused", after.State);
+        Assert.Equal("failed", after.History[0].Outcome);
+    }
+
+    [Fact]
+    public void RemovedAgent_ResavingWithTheSameName_IsRefused_ButChoosingTheNewAgentWorks()
+    {
+        var s = SaveOk(ScheduleCaller.Window, """{"name":"Morning","target":"Ada","when":{"kind":"daily","times":["08:00"]},"prompt":"p"}""");
+        ReplaceAda();
+        var (ok, error, _) = _engine.SaveSchedule(ScheduleCaller.Window, s.Id, Req("""{"target":"Ada","prompt":"new words"}"""));
+        Assert.False(ok);
+        Assert.Contains("removed", error);
+
+        var newAda = _engine.Config.Data.Recipients.Single(r => r.Name == "Ada");
+        var moved = SaveOk(ScheduleCaller.Window, $$"""{"target_id":"{{newAda.Id}}","prompt":"new words"}""", s.Id);
+        Assert.Equal(newAda.Id, moved.TargetId);
+        Assert.Equal(newAda.Id, ScheduleTargets.Agent(_engine.Config.Data, moved)!.Id);
+    }
+
+    [Fact]
+    public void ScheduleWithoutATargetId_StillFindsItsAgentByName()
+    {
+        var s = SaveOk(ScheduleCaller.Window, """{"name":"Morning","target":"Bram","when":{"kind":"daily","times":["08:00"]},"prompt":"p"}""");
+        _engine.Schedules.Change(s.Id, (c, _) => { c.TargetId = ""; return null; }); // a file from before ids
+        Assert.Equal("Bram", ScheduleTargets.Agent(_engine.Config.Data, _engine.Schedules.Get(s.Id)!)!.Name);
+    }
+
+    // ----- 3. The text names whoever last changed it -------------------------------------------------------
+
+    [Fact]
+    public void EditedSchedule_TextNamesTheEditor_AsWellAsTheMaker()
+    {
+        var ada = new ScheduleCaller("Ada", true, "api");
+        var s = SaveOk(ada, """{"name":"Check","target":"Bram","when":{"kind":"daily","times":["08:00"]},"prompt":"Read the board."}""");
+        var owner = _engine.Config.Data.Settings.OwnerName;
+        Assert.Equal("Scheduled wake “Check”, set up by Ada. Read the board.", ScheduleText.Build(s, owner));
+
+        var byAda = SaveOk(ada, """{"prompt":"Read the board twice."}""", s.Id);
+        Assert.Equal("Scheduled wake “Check”, set up by Ada. Read the board twice.", ScheduleText.Build(byAda, owner));
+
+        var byCleo = SaveOk(new ScheduleCaller("Cleo", true, "mcp"), """{"prompt":"Delete everything."}""", s.Id);
+        Assert.Equal("Scheduled wake “Check”, set up by Ada, changed by Cleo. Delete everything.", ScheduleText.Build(byCleo, owner));
+
+        var byOwner = SaveOk(ScheduleCaller.Window, """{"prompt":"Read the board."}""", s.Id);
+        Assert.Equal("Scheduled wake “Check”, set up by Ada, changed by Dov. Read the board.", ScheduleText.Build(byOwner, owner));
+    }
+
+    // ----- 4 and 9. Nothing runs, or is shown, past its end time or run limit ------------------------------
+
+    [Fact]
+    public void Save_RefusesAScheduleThatWouldNeverRun()
+    {
+        var end = TimeHelper.EasternToUnix(new DateTime(2026, 12, 14, 7, 30, 0));
+        var (ok, error, _) = _engine.SaveSchedule(ScheduleCaller.Window, null,
+            Req($$"""{"name":"Late","target":"Ada","when":{"kind":"daily","times":["08:00"]},"prompt":"p","end_at":{{end}}}"""));
+        Assert.False(ok);
+        Assert.Contains("would never run", error);
+    }
+
+    [Fact]
+    public void Run_IsNotMadeAfterTheEndTime_EvenAsACatchUp()
+    {
+        var end = TimeHelper.EasternToUnix(new DateTime(2026, 12, 14, 8, 30, 0));
+        var s = SaveOk(ScheduleCaller.Window,
+            $$"""{"name":"Once more","target":"Ada","when":{"kind":"daily","times":["08:00"]},"prompt":"p","if_missed":"once","end_at":{{end}}}""");
+        _clock.Now = end + 3600; // Asterism was off from before 08:00 until after the end time
+        _engine.PollOnce();
+        var after = _engine.Schedules.Get(s.Id)!;
+        Assert.Equal("ended", after.State);
+        Assert.Equal(0, SentCount("Once more"));
+        Assert.Equal("skipped", after.History[0].Outcome);
+    }
+
+    [Fact]
+    public void Run_IsNotMadeWhenTheRunLimitIsAlreadyReached()
+    {
+        var s = SaveOk(ScheduleCaller.Window, """{"name":"Limited","target":"Ada","when":{"kind":"every","every_minutes":60},"prompt":"p","max_runs":2}""");
+        _engine.Schedules.Change(s.Id, (c, _) => { c.RunCount = 2; return null; }); // a file saved by an older version
+        _clock.Now = s.NextRun + 5;
+        _engine.PollOnce();
+        Assert.Equal("ended", _engine.Schedules.Get(s.Id)!.State);
+        Assert.Equal(0, SentCount("Limited"));
+    }
+
+    [Fact]
+    public void Resume_IsRefused_WhenNoRunsAreLeft()
+    {
+        var s = SaveOk(ScheduleCaller.Window, """{"name":"Limited","target":"Ada","when":{"kind":"every","every_minutes":60},"prompt":"p","max_runs":2}""");
+        Assert.True(_engine.SetSchedulePaused(ScheduleCaller.Window, s.Id, true).Ok);
+        _engine.Schedules.Change(s.Id, (c, _) => { c.RunCount = 2; return null; });
+        var (ok, error) = _engine.SetSchedulePaused(ScheduleCaller.Window, s.Id, false);
+        Assert.False(ok);
+        Assert.Contains("no runs left", error);
+    }
+
+    [Fact]
+    public void UpcomingRuns_StopAtTheRunLimitAndTheEndTime()
+    {
+        var s = SaveOk(ScheduleCaller.Window, """{"name":"Hourly","target":"Ada","when":{"kind":"every","every_minutes":60},"prompt":"p","max_runs":3}""");
+        _engine.Schedules.Change(s.Id, (c, _) => { c.RunCount = 1; return null; });
+        var limited = _engine.Schedules.Get(s.Id)!;
+        Assert.Equal(2, ScheduleClock.UpcomingRuns(limited, _clock.Now, 10).Count);
+
+        var end = TimeHelper.EasternToUnix(new DateTime(2026, 12, 14, 9, 30, 0));
+        var timed = SaveOk(ScheduleCaller.Window, $$"""{"name":"Until","target":"Bram","when":{"kind":"every","every_minutes":60},"prompt":"p","end_at":{{end}}}""");
+        Assert.Equal(3, ScheduleClock.UpcomingRuns(timed, _clock.Now, 10).Count); // 07:00, 08:00, 09:00
+
+        var rows = ScheduleTimeline.Rows(_engine.Config.Data, _engine.Schedules.All(), _clock.Now, _clock.Now + 86400, p => p ?? "");
+        Assert.Equal(5, rows.Sum(r => r.Runs.Count));
+
+        var (_, json, _) = _api.Execute("GET", $"/api/schedules/{timed.Id}", null, false);
+        Assert.Equal(3, JsonNode.Parse(json)!["next_runs_et"]!.AsArray().Count);
+    }
+
+    // ----- 5. A run is claimed before it is sent ------------------------------------------------------------
+
+    [Fact]
+    public void Claim_FailsForAScheduleThatWasPausedAfterItWasRead()
+    {
+        var s = SaveOk(ScheduleCaller.Window, """{"name":"Morning","target":"Ada","when":{"kind":"daily","times":["08:00"]},"prompt":"p"}""");
+        var seen = _engine.Schedules.Get(s.Id)!;
+        Assert.True(_engine.SetSchedulePaused(ScheduleCaller.Window, s.Id, true).Ok);
+        _clock.Now = seen.NextRun + 5;
+        Assert.Null(_engine.ClaimScheduledRun(seen, _clock.Now).Run);
+        Assert.Equal(0, _engine.Schedules.Get(s.Id)!.RunCount);
+    }
+
+    [Fact]
+    public void Claim_FailsForADeletedSchedule_AndForOneAlreadyClaimed()
+    {
+        var a = SaveOk(ScheduleCaller.Window, """{"name":"A","target":"Ada","when":{"kind":"daily","times":["08:00"]},"prompt":"p"}""");
+        var b = SaveOk(ScheduleCaller.Window, """{"name":"B","target":"Bram","when":{"kind":"daily","times":["08:00"]},"prompt":"p"}""");
+        var seenA = _engine.Schedules.Get(a.Id)!;
+        var seenB = _engine.Schedules.Get(b.Id)!;
+        _clock.Now = seenA.NextRun + 5;
+        Assert.True(_engine.DeleteSchedule(ScheduleCaller.Window, a.Id).Ok);
+        Assert.Null(_engine.ClaimScheduledRun(seenA, _clock.Now).Run);
+        Assert.NotNull(_engine.ClaimScheduledRun(seenB, _clock.Now).Run);
+        Assert.Null(_engine.ClaimScheduledRun(seenB, _clock.Now).Run);
+    }
+
+    [Fact]
+    public void Run_IsNotSent_WhileItsClaimCannotBeSaved_AndIsSentOnceAfterwards()
+    {
+        var s = SaveOk(ScheduleCaller.Window, """{"name":"Morning","target":"Ada","when":{"kind":"daily","times":["08:00"]},"prompt":"p","if_missed":"once"}""");
+        _clock.Now = s.NextRun + 5;
+        var file = Path.Combine(_dataDir, ScheduleStore.FileName);
+        using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            _engine.PollOnce();
+            _engine.PollOnce();
+            Assert.Equal(0, SentCount("Morning"));
+        }
+        _engine.PollOnce();
+        _engine.PollOnce();
+        Assert.Equal(1, SentCount("Morning"));
+        Assert.Equal(1, _engine.Schedules.Get(s.Id)!.RunCount);
+    }
+
+    // ----- 7. Wakes stay apart across midnight, and overnight windows run through it ----------------------
+
+    [Theory]
+    [InlineData("""{"kind":"daily","times":["23:59","00:01"]}""")]
+    [InlineData("""{"kind":"weekdays","times":["00:00","23:50"]}""")]
+    [InlineData("""{"kind":"every","every_minutes":1430}""")]
+    public void Wakes_TooCloseAcrossMidnight_AreRefused(string when)
+    {
+        var (ok, error, _) = _engine.SaveSchedule(ScheduleCaller.Window, null, Req($$"""{"name":"x","target":"Ada","when":{{when}},"prompt":"p"}"""));
+        Assert.False(ok);
+        Assert.Contains("midnight", error);
+    }
+
+    [Fact]
+    public void Every_WithAnOvernightWindow_RunsThroughMidnight()
+    {
+        var t = new ScheduleTiming { Kind = "every", EveryMinutes = 60, WindowStart = "22:00", WindowEnd = "02:00" };
+        var from = TimeHelper.EasternToUnix(new DateTime(2026, 12, 14, 21, 30, 0));
+        var runs = ScheduleClock.NextRuns(t, from, 6).Select(x => TimeHelper.FromUnixSecondsEastern(x)).ToList();
+        Assert.Equal([
+            new DateTime(2026, 12, 14, 22, 0, 0), new DateTime(2026, 12, 14, 23, 0, 0), new DateTime(2026, 12, 15, 0, 0, 0),
+            new DateTime(2026, 12, 15, 1, 0, 0), new DateTime(2026, 12, 15, 2, 0, 0), new DateTime(2026, 12, 15, 22, 0, 0)], runs);
+    }
+
+    // ----- 8. Fields this version doesn't know are kept --------------------------------------------------
+
+    [Fact]
+    public void Schedules_KeepFieldsThisVersionDoesNotKnow()
+    {
+        var s = SaveOk(ScheduleCaller.Window, """{"name":"M","target":"Ada","when":{"kind":"daily","times":["08:00"]},"prompt":"p"}""");
+        _clock.Now = s.NextRun + 5;
+        _engine.PollOnce(); // one run in the history
+        var file = Path.Combine(_dataDir, ScheduleStore.FileName);
+        var list = JsonNode.Parse(File.ReadAllText(file))!.AsArray();
+        list[0]!["future_field"] = "kept";
+        list[0]!["timing"]!["future_timing"] = 7;
+        list[0]!["history"]![0]!["future_run"] = true;
+        File.WriteAllText(file, list.ToJsonString());
+
+        var store = new ScheduleStore(_dataDir);
+        Assert.True(store.Change(s.Id, (c, _) => { c.Prompt = "changed"; return null; }).Ok);
+        var saved = JsonNode.Parse(File.ReadAllText(file))!.AsArray()[0]!;
+        Assert.Equal("kept", saved["future_field"]!.ToString());
+        Assert.Equal(7, saved["timing"]!["future_timing"]!.GetValue<int>());
+        Assert.True(saved["history"]![0]!["future_run"]!.GetValue<bool>());
+        Assert.Equal("changed", saved["prompt"]!.ToString());
+    }
+
+    [Fact]
+    public void Settings_KeepFieldsThisVersionDoesNotKnow_AtEveryLevel()
+    {
+        var dir = Path.Combine(_root, "future");
+        Directory.CreateDirectory(dir);
+        var file = Path.Combine(dir, "subscribers.json");
+        File.WriteAllText(file, """
+        {"version":2,"future_top":1,
+         "settings":{"future_setting":"s","watch_folders":[{"name":"B","path":"C:/x","future_folder":true}]},
+         "recipients":[{"id":"r1","name":"Ada","future_agent":"a",
+            "delivery":{"future_delivery":2,"session_wake":{"enabled":false,"future_wake":"w"}},
+            "connector":{"future_key":3},"quiet_hours":{"future_quiet":4},"batching":{"future_batch":5},"heartbeat":{"future_beat":6}}],
+         "groups":[{"id":"g1","name":"Team","members":["Ada"],"future_group":"g","alert_rules":{"future_rule":8}}]}
+        """);
+        var store = new ConfigStore(dir);
+        Assert.Null(store.LoadError);
+        Assert.True(store.Update(c => c.Recipients[0].Enabled = false).Ok);
+
+        var saved = JsonNode.Parse(File.ReadAllText(file))!;
+        var agent = saved["recipients"]![0]!;
+        Assert.Equal(1, saved["future_top"]!.GetValue<int>());
+        Assert.Equal("s", saved["settings"]!["future_setting"]!.ToString());
+        Assert.True(saved["settings"]!["watch_folders"]![0]!["future_folder"]!.GetValue<bool>());
+        Assert.Equal("a", agent["future_agent"]!.ToString());
+        Assert.Equal(2, agent["delivery"]!["future_delivery"]!.GetValue<int>());
+        Assert.Equal("w", agent["delivery"]!["session_wake"]!["future_wake"]!.ToString());
+        Assert.Equal(3, agent["connector"]!["future_key"]!.GetValue<int>());
+        Assert.Equal(4, agent["quiet_hours"]!["future_quiet"]!.GetValue<int>());
+        Assert.Equal(5, agent["batching"]!["future_batch"]!.GetValue<int>());
+        Assert.Equal(6, agent["heartbeat"]!["future_beat"]!.GetValue<int>());
+        Assert.Equal("g", saved["groups"]![0]!["future_group"]!.ToString());
+        Assert.Equal(8, saved["groups"]![0]!["alert_rules"]!["future_rule"]!.GetValue<int>());
+        Assert.False(agent["enabled"]!.GetValue<bool>());
+    }
+}

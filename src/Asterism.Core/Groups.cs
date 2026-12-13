@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Asterism.Core;
@@ -8,6 +9,8 @@ namespace Asterism.Core;
 /// </summary>
 public sealed class GroupConfig
 {
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
     [JsonPropertyName("id")] public string Id { get; set; } = "";
     [JsonPropertyName("name")] public string Name { get; set; } = "";
     /// <summary>Recipient names. Renames and deletes of recipients are carried here when the configuration is saved.</summary>
@@ -136,6 +139,8 @@ public static class GroupRouting
 /// </summary>
 public sealed class GroupAlertRules
 {
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
     /// <summary>app (the app's limits), off (no wake limits for this group's folders) or custom.</summary>
     [JsonPropertyName("wake_mode")] public string WakeMode { get; set; } = "app";
     [JsonPropertyName("wakes_per_hour")] public int WakesPerHour { get; set; } = 60;

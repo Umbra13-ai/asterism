@@ -168,12 +168,13 @@ public sealed class SchedulesView : UserControl
             _ => Kit.Pill("Ended")
         });
         pills.Add(Kit.Pill("Set up by " + ScheduleText.MakerLabel(s, owner) + (s.MadeVia is "api" or "mcp" ? $" ({s.MadeVia.ToUpperInvariant()})" : "")));
+        if (ScheduleText.EditorLabel(s, owner) is { } editor) pills.Add(Kit.Pill("Changed by " + editor));
         if (s.State == "active" && s.NextRun > 0) pills.Add(Kit.Pill($"Next: {Kit.When(s.NextRun)} ({Kit.Relative(s.NextRun, now)})", "accent"));
 
         var actions = new List<UIElement>();
         if (s.State == "waiting")
         {
-            actions.Add(Kit.Btn("Approve", () => Act(engine.ApproveSchedule(s.Id), "Approved: it is active now."), "BtnSmPrimary"));
+            actions.Add(Kit.Btn("Approve", () => Act(engine.ApproveSchedule(s.Id, s.Revision), "Approved: it is active now."), "BtnSmPrimary"));
             actions.Add(Kit.Btn("Edit", () => Edit(s, false)));
             actions.Add(Kit.Btn("Reject", () => Delete(s, reject: true), "BtnSmDanger"));
         }

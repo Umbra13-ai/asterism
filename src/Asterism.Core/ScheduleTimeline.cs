@@ -24,7 +24,9 @@ public static class ScheduleTimeline
         // Enough runs to cover the time at the shortest allowed spacing (at least one a minute).
         var maxRuns = (int)((to - from) / 60 / Math.Max(1, cfg.Settings.ScheduleMinMinutes)) + 2;
         return schedules.Where(s => s.State == "active")
-            .SelectMany(s => ScheduleClock.NextRuns(s.Timing, from - 1, maxRuns)
+            // From the schedule's recorded next run: a run due now that hasn't been made yet is shown, and a time
+            // its timing allows but that it already moved past is not.
+            .SelectMany(s => ScheduleClock.UpcomingRuns(s, Math.Max(from, s.NextRun) - 1, maxRuns)
                 .Where(t => t >= from && t < to && (s.Created <= 0 || t >= s.Created))
                 .Select(t => (Schedule: s, Time: t)))
             .GroupBy(r => r.Schedule.TargetIsGroup ? "" : platformName(ScheduleTargets.Agent(cfg, r.Schedule)?.Provider))

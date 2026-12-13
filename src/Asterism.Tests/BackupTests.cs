@@ -84,6 +84,68 @@ public sealed class BackupTests : IDisposable
         Assert.Null(Backup.ApplyPendingRestore(target, "1.0.6", Now)); // nothing staged any more
     }
 
+    private static void WriteSchedule(string dir, string name, double nextRun) =>
+        File.WriteAllText(Path.Combine(dir, ScheduleStore.FileName),
+            $$"""[{"id":"s1","name":"{{name}}","target":"Ada","timing":{"kind":"daily","times":["08:00"]},"prompt":"Read the board.","state":"active","next_run":{{nextRun}},"run_count":4}]""");
+
+    [Fact]
+    public void Backup_HoldsTheScheduledWakes_AndARestoreToANewPcBringsThemBack()
+    {
+        var source = DataDir("old", ["Ada"], "{}", "k");
+        WriteSchedule(source, "Morning", 1234);
+        var zip = Path.Combine(_root, "b.zip");
+        var info = Backup.Create(source, zip, includeKeys: false, "1.1.0", Now);
+        Assert.Equal(1, info.Schedules);
+        using (var z = ZipFile.OpenRead(zip))
+            Assert.Contains(ScheduleStore.FileName, z.Entries.Select(e => e.FullName));
+
+        var target = Path.Combine(_root, "new-pc");
+        Directory.CreateDirectory(target);
+        Backup.StageRestore(zip, target);
+        Backup.ApplyPendingRestore(target, "1.1.0", Now);
+
+        var store = new ScheduleStore(target);
+        Assert.Null(store.LoadError);
+        var s = Assert.Single(store.All());
+        Assert.Equal("Morning", s.Name);
+        Assert.Equal("Read the board.", s.Prompt);
+        Assert.Equal(4, s.RunCount);
+        Assert.Equal(0, s.NextRun); // worked out again from the time Asterism starts, with no catch-up run
+    }
+
+    [Fact]
+    public void Restore_ReplacesThisPcsScheduledWakes_ButABackupWithoutThemKeepsThem()
+    {
+        var source = DataDir("old", ["Ada"], "{}", "k");
+        WriteSchedule(source, "From the backup", 1);
+        var withSchedules = Path.Combine(_root, "with.zip");
+        Backup.Create(source, withSchedules, includeKeys: false, "1.1.0", Now);
+        var older = DataDir("older", ["Ada"], "{}", "k"); // made by a version without scheduled wakes
+        var withoutSchedules = Path.Combine(_root, "without.zip");
+        Backup.Create(older, withoutSchedules, includeKeys: false, "1.0.9", Now);
+
+        var target = DataDir("pc", ["Ada"], "{}", "k");
+        WriteSchedule(target, "This PC's own", 1);
+        Backup.StageRestore(withoutSchedules, target);
+        Backup.ApplyPendingRestore(target, "1.1.0", Now);
+        Assert.Equal("This PC's own", new ScheduleStore(target).All().Single().Name);
+
+        Backup.StageRestore(withSchedules, target);
+        Backup.ApplyPendingRestore(target, "1.1.0", Now);
+        Assert.Equal("From the backup", new ScheduleStore(target).All().Single().Name);
+    }
+
+    [Fact]
+    public void Inspect_RefusesABackupWhoseScheduledWakesDoNotLoad()
+    {
+        var source = DataDir("old", ["Ada"], "{}", "k");
+        File.WriteAllText(Path.Combine(source, ScheduleStore.FileName), "{ not json");
+        var zip = Path.Combine(_root, "bad.zip");
+        var info = Backup.Create(source, zip, includeKeys: false, "1.1.0", Now);
+        Assert.NotNull(info.Error);
+        Assert.Contains("scheduled wakes", info.Error);
+    }
+
     [Fact]
     public void Restore_ThatFailsPartWay_PutsEverythingBack_AndIsNotRetried()
     {

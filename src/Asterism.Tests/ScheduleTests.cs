@@ -155,7 +155,7 @@ public sealed class ScheduleTests : IDisposable
         var (ok, _, _) = _engine.SaveSchedule(AgentCaller("Ada"), null, Req("""{"name":"Other","target":"Bram","when":{"kind":"daily","times":["08:00"]},"prompt":"p"}"""));
         Assert.False(ok);
 
-        Assert.True(_engine.ApproveSchedule(mine.Id).Ok);
+        Assert.True(_engine.ApproveSchedule(mine.Id, mine.Revision).Ok);
         Assert.Equal("active", _engine.Schedules.Get(mine.Id)!.State);
     }
 
@@ -297,7 +297,7 @@ public sealed class ScheduleTests : IDisposable
         var (status, _, _) = _api.Execute("POST", $"/api/schedules/{s.Id}/approve", null, true, AgentCaller("Ada", full: true));
         Assert.Equal(400, status);
         Assert.Equal("waiting", _engine.Schedules.Get(s.Id)!.State);
-        var (ok, _, _) = _api.Execute("POST", $"/api/schedules/{s.Id}/approve", null, false);
+        var (ok, _, _) = _api.Execute("POST", $"/api/schedules/{s.Id}/approve", $$"""{"revision":{{s.Revision}}}""", false);
         Assert.Equal(200, ok);
     }
 

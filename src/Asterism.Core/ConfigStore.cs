@@ -6,6 +6,9 @@ namespace Asterism.Core;
 
 public sealed class HubConfig
 {
+    /// <summary>Fields this version doesn't know (saved by a newer one): kept as they are when the file is saved.</summary>
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
     public const int CurrentVersion = 2;
 
     [JsonPropertyName("version")] public int Version { get; set; } = CurrentVersion;
@@ -16,6 +19,8 @@ public sealed class HubConfig
 
 public sealed class WatchFolderConfig
 {
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
     [JsonPropertyName("name")] public string Name { get; set; } = "";
     [JsonPropertyName("path")] public string Path { get; set; } = "";
     [JsonPropertyName("drive_url")] public string DriveUrl { get; set; } = "";
@@ -25,6 +30,8 @@ public sealed class WatchFolderConfig
 
 public sealed class HubSettings
 {
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
     /// <summary>The hub folder: the folder that holds the shared folders, chosen in guided setup or in Settings.</summary>
     [JsonPropertyName("feedback_root")] public string FeedbackRoot { get; set; } = "";
     /// <summary>Where new agents' home folders are made. Empty: the hub folder's Mailboxes folder.</summary>
@@ -83,6 +90,8 @@ public sealed class HubSettings
 
 public sealed class RecipientConfig
 {
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
     [JsonPropertyName("id")] public string Id { get; set; } = "";
     [JsonPropertyName("name")] public string Name { get; set; } = "";
     [JsonPropertyName("provider")] public string Provider { get; set; } = ""; // e.g. Claude Code, ChatGPT Codex, Human
@@ -127,6 +136,8 @@ public sealed class RecipientConfig
 /// </summary>
 public sealed class ConnectorAccess
 {
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
     [JsonPropertyName("enabled")] public bool Enabled { get; set; } = false;
     [JsonPropertyName("key_hash")] public string KeyHash { get; set; } = "";
     /// <summary>The key's last four characters, so the owner can tell keys apart.</summary>
@@ -151,6 +162,8 @@ public sealed class ConnectorAccess
 
 public sealed class DeliveryConfig
 {
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
     /// <summary>Box files are written only by one-off sends (CLI and API), never by the folder watcher.</summary>
     [JsonPropertyName("box_file")] public BoxFileConfig BoxFile { get; set; } = new();
     [JsonPropertyName("session_wake")] public SessionWakeConfig SessionWake { get; set; } = new();
@@ -160,11 +173,15 @@ public sealed class DeliveryConfig
 
 public sealed class BoxFileConfig
 {
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
     [JsonPropertyName("folder")] public string Folder { get; set; } = "";
 }
 
 public sealed class SessionWakeConfig
 {
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
     [JsonPropertyName("enabled")] public bool Enabled { get; set; } = false;
     [JsonPropertyName("kind")] public string Kind { get; set; } = "codex_thread"; // codex_thread | claude_code | antigravity | email_only
     [JsonPropertyName("target")] public string Target { get; set; } = "";
@@ -179,6 +196,8 @@ public sealed class SessionWakeConfig
 /// </summary>
 public sealed class McpTaskConfig
 {
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
     [JsonPropertyName("enabled")] public bool Enabled { get; set; } = false;
     [JsonPropertyName("server_url")] public string ServerUrl { get; set; } = "";
     [JsonPropertyName("tool")] public string Tool { get; set; } = "";
@@ -197,6 +216,8 @@ public sealed class McpTaskConfig
 
 public sealed class EmailDeliveryConfig
 {
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
     [JsonPropertyName("enabled")] public bool Enabled { get; set; } = false;
     [JsonPropertyName("address")] public string Address { get; set; } = "";
     [JsonPropertyName("drive_url")] public string DriveUrl { get; set; } = "";
@@ -205,6 +226,8 @@ public sealed class EmailDeliveryConfig
 
 public sealed class HeartbeatConfig
 {
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
     [JsonPropertyName("enabled")] public bool? Enabled { get; set; }
     [JsonPropertyName("path")] public string Path { get; set; } = "";
     [JsonPropertyName("stale_seconds")] public int StaleSeconds { get; set; } = 120;
@@ -215,6 +238,8 @@ public sealed class HeartbeatConfig
 
 public sealed class QuietHoursConfig
 {
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
     [JsonPropertyName("enabled")] public bool Enabled { get; set; } = false;
     [JsonPropertyName("start")] public string Start { get; set; } = "23:00";
     [JsonPropertyName("end")] public string End { get; set; } = "07:00";
@@ -222,6 +247,8 @@ public sealed class QuietHoursConfig
 
 public sealed class BatchingConfig
 {
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
     [JsonPropertyName("enabled")] public bool Enabled { get; set; } = false;
     [JsonPropertyName("minutes")] public int Minutes { get; set; } = 10;
 }

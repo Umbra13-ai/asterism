@@ -41,7 +41,7 @@ public sealed class ScheduleEditorWindow : Window
         _draft = existing is null
             ? new ScheduleConfig
             {
-                Target = target ?? cfg.Recipients.FirstOrDefault()?.Name ?? "",
+                Target = target ?? (targetIsGroup ? cfg.Groups.FirstOrDefault()?.Name : cfg.Recipients.FirstOrDefault()?.Name) ?? "",
                 TargetIsGroup = targetIsGroup,
                 Timing = new ScheduleTiming { Kind = "daily", Times = ["09:00"] }
             }
@@ -49,7 +49,10 @@ public sealed class ScheduleEditorWindow : Window
             {
                 Name = duplicate ? existing.Name + " (copy)" : existing.Name,
                 Target = ScheduleTargets.Name(cfg, existing),
+                TargetId = existing.TargetId,
                 TargetIsGroup = existing.TargetIsGroup,
+                // A changed schedule keeps counting its runs; an ended one starts again from zero.
+                RunCount = duplicate || existing.State == "ended" ? 0 : existing.RunCount,
                 Timing = new ScheduleTiming
                 {
                     Kind = existing.Timing.Kind, At = existing.Timing.At, EveryMinutes = existing.Timing.EveryMinutes,
@@ -168,6 +171,7 @@ public sealed class ScheduleEditorWindow : Window
         var cfg = _engine.Config.Data;
         _draft.TargetIsGroup = group;
         _draft.Target = group ? cfg.Groups.FirstOrDefault()?.Name ?? "" : cfg.Recipients.FirstOrDefault()?.Name ?? "";
+        _draft.TargetId = "";
         RefreshTargetPick();
         UpdatePreview();
     }
@@ -175,14 +179,31 @@ public sealed class ScheduleEditorWindow : Window
     private void RefreshTargetPick()
     {
         var cfg = _engine.Config.Data;
-        var names = _draft.TargetIsGroup ? cfg.Groups.Select(g => g.Name).ToList() : cfg.Recipients.Select(r => r.Name).ToList();
-        if (names.Count == 0)
+        // Chosen by id, so a new agent or group that took a removed one's name is never picked for it without asking.
+        var items = _draft.TargetIsGroup ? cfg.Groups.Select(g => (Value: g.Id, Label: g.Name)).ToList()
+                                         : cfg.Recipients.Select(r => (Value: r.Id, Label: r.Name)).ToList();
+        if (items.Count == 0)
         {
             _targetPick.Content = Kit.Text(_draft.TargetIsGroup ? "No groups yet" : "No agents yet", 12, "Text3Brush");
             return;
         }
-        if (!names.Contains(_draft.Target, StringComparer.OrdinalIgnoreCase)) _draft.Target = names[0];
-        _targetPick.Content = Kit.Pick(names.Select(n => (n, n)).ToList(), _draft.Target, v => { _draft.Target = v; UpdatePreview(); }, 180);
+        if (_draft.TargetId.Length == 0) // a new schedule, or one saved before ids were kept: found by name
+            _draft.TargetId = items.FirstOrDefault(i => i.Label.Equals(_draft.Target, StringComparison.OrdinalIgnoreCase)).Value ?? items[0].Value;
+        if (items.All(i => i.Value != _draft.TargetId))
+        {
+            // The agent or group it woke was removed: nothing is chosen until the owner picks one.
+            items.Insert(0, ("", $"{_draft.Target} (removed): choose"));
+            _draft.TargetId = "";
+            _draft.Target = "";
+        }
+        else _draft.Target = items.First(i => i.Value == _draft.TargetId).Label;
+        _targetPick.Content = Kit.Pick(items, _draft.TargetId, v =>
+        {
+            _draft.TargetId = v;
+            _draft.Target = items.First(i => i.Value == v).Label;
+            if (v.Length == 0) _draft.Target = "";
+            UpdatePreview();
+        }, 180);
     }
 
     private void SetKind(string kind)
@@ -238,7 +259,7 @@ public sealed class ScheduleEditorWindow : Window
         }
         return (new ScheduleRequest
         {
-            Name = _name.Text, Target = _draft.Target, TargetIsGroup = _draft.TargetIsGroup, Timing = t,
+            Name = _name.Text, Target = _draft.Target, TargetId = _draft.TargetId, TargetIsGroup = _draft.TargetIsGroup, Timing = t,
             Prompt = _prompt.Text, IfMissed = _draft.IfMissed, MaxRuns = maxRuns, EndAt = endAt
         }, "");
     }
@@ -255,7 +276,7 @@ public sealed class ScheduleEditorWindow : Window
             _preview.Children.Add(Kit.Text(readError, 12, "AmberBrush", wrap: true));
             return;
         }
-        var candidate = new ScheduleConfig { Id = _id ?? "", Name = "", Target = "" };
+        var candidate = new ScheduleConfig { Id = _id ?? "", Name = "", Target = "", RunCount = _draft.RunCount };
         req.ApplyTo(candidate);
         var others = _engine.Schedules.All().Where(s => s.Id != _id).ToList();
         var problem = ScheduleStore.Problem(candidate, others, cfg, now);
@@ -284,7 +305,7 @@ public sealed class ScheduleEditorWindow : Window
         var fixedPart = text[..(text.Length - candidate.Prompt.Length)].TrimEnd();
         _preview.Children.Add(Kit.ExactText(fixedPart, candidate.Prompt.Length > 0 ? candidate.Prompt : "(your prompt)"));
 
-        var runs = ScheduleClock.NextRuns(candidate.Timing, now, 3);
+        var runs = ScheduleClock.UpcomingRuns(candidate, now, 3);
         _preview.Children.Add(Kit.Text(runs.Count == 0 ? "No upcoming runs." : "Next runs: " + string.Join("  ·  ", runs.Select(Kit.When)) + " (Eastern)",
             12, "Text2Brush", wrap: true).Margin(0, 8, 0, 0));
         if (problem is not null) _preview.Children.Add(Kit.Text(problem, 12, "AmberBrush", wrap: true).Margin(0, 6, 0, 0));

@@ -15,6 +15,9 @@ public sealed partial class AsterismEngine
 {
     public ScheduleStore Schedules { get; private set; } = null!;
 
+    /// <summary>The engine's own clock (a test's fake clock in the tests).</summary>
+    internal double Now() => _clock();
+
     /// <summary>A run more than this late counts as missed (Asterism wasn't running, or the PC was asleep).</summary>
     private const double MissedAfterSeconds = 180;
 
@@ -28,15 +31,18 @@ public sealed partial class AsterismEngine
     {
         if (caller.FullControl) return true;
         if (s.MadeBy.Equals(caller.Agent, StringComparison.OrdinalIgnoreCase)) return true;
-        if (!s.TargetIsGroup) return ScheduleTargets.Name(cfg, s).Equals(caller.Agent, StringComparison.OrdinalIgnoreCase);
+        if (!s.TargetIsGroup) return IsFor(cfg, s, caller.Agent);
         return ScheduleTargets.Group(cfg, s)?.HasMember(caller.Agent) == true;
     }
 
+    /// <summary>Whether the schedule wakes the agent named <paramref name="agent"/> itself (found by id, not by an old name).</summary>
+    private static bool IsFor(HubConfig cfg, ScheduleConfig s, string agent) =>
+        !s.TargetIsGroup && ScheduleTargets.Agent(cfg, s)?.Name.Equals(agent, StringComparison.OrdinalIgnoreCase) == true;
+
     /// <summary>Whether <paramref name="caller"/> may change, pause, run or delete it: an agent without full control
     /// only the schedules it made for itself.</summary>
-    private static bool CanChange(ScheduleCaller caller, ScheduleConfig s) =>
-        caller.FullControl || (!s.TargetIsGroup && s.Target.Equals(caller.Agent, StringComparison.OrdinalIgnoreCase)
-                               && s.MadeBy.Equals(caller.Agent, StringComparison.OrdinalIgnoreCase));
+    private static bool CanChange(ScheduleCaller caller, ScheduleConfig s, HubConfig cfg) =>
+        caller.FullControl || (IsFor(cfg, s, caller.Agent) && s.MadeBy.Equals(caller.Agent, StringComparison.OrdinalIgnoreCase));
 
     private bool NeedsOwnerOk(ScheduleCaller caller, HubConfig cfg)
     {
@@ -106,22 +112,32 @@ public sealed partial class AsterismEngine
                 s.MadeBy = caller.Agent;
                 s.MadeVia = caller.Via;
                 s.State = "active";
-                if (req.Target is null && !caller.IsOwner) s.Target = caller.Agent;
+                if (req.Target is null && req.TargetId is null && !caller.IsOwner) s.Target = caller.Agent;
             }
-            else if (!CanChange(caller, s))
+            else if (!CanChange(caller, s, cfg))
                 return "You can change only the schedules you made for yourself.";
+            else
+                s.ChangedBy = caller.Agent;
+            var (oldTarget, oldIsGroup) = (s.Target, s.TargetIsGroup);
             req.ApplyTo(s);
-            if (!caller.FullControl && (s.TargetIsGroup || !s.Target.Equals(caller.Agent, StringComparison.OrdinalIgnoreCase)))
-                return "Without full control you can schedule wakes for yourself only.";
-            // Kept by id as well as by its exact name, so a rename is followed.
-            if (req.Target is not null) s.TargetId = "";
+            // Found by id from now on: a rename is followed, and a new agent that takes a removed one's name doesn't
+            // get its schedules. Naming a different agent or group (or sending its id) chooses it afresh.
+            if (req.TargetId is null && (s.TargetIsGroup != oldIsGroup || !s.Target.Equals(oldTarget, StringComparison.OrdinalIgnoreCase)))
+                s.TargetId = "";
             if (s.TargetIsGroup && ScheduleTargets.Group(cfg, s) is { } tg) { s.Target = tg.Name; s.TargetId = tg.Id; }
             else if (!s.TargetIsGroup && ScheduleTargets.Agent(cfg, s) is { } ta) { s.Target = ta.Name; s.TargetId = ta.Id; }
+            if (!caller.FullControl && !IsFor(cfg, s, caller.Agent))
+                return "Without full control you can schedule wakes for yourself only.";
             s.Updated = now;
-            if (s.State == "ended" && id is not null) s.State = "active"; // an edited ended schedule starts again
+            if (s.State == "ended" && id is not null)
+            {
+                s.State = "active"; // an edited ended schedule starts again, its runs counted afresh
+                s.RunCount = 0;
+            }
             if (NeedsOwnerOk(caller, cfg)) s.State = "waiting";
             if (ScheduleStore.Problem(s, others, cfg, now) is { } problem) return problem;
-            s.NextRun = ScheduleClock.NextAfter(s.Timing, now) ?? 0;
+            s.NextRun = ScheduleClock.NextEligible(s, now) ?? 0;
+            if (s.NextRun == 0) return "With its times, end time and run limit, this schedule would never run. Change one of them.";
             return null;
         });
         if (!result.Ok) return (false, result.Error, null);
@@ -135,16 +151,21 @@ public sealed partial class AsterismEngine
     }
 
     /// <summary>The owner approves a waiting schedule: it becomes active.</summary>
-    public (bool Ok, string Error) ApproveSchedule(string id)
+    /// <summary>
+    /// The owner approves a waiting schedule: it becomes active. <paramref name="revision"/> is the revision the owner
+    /// looked at; a schedule changed since then is refused, so an OK never covers text the owner hasn't seen.
+    /// </summary>
+    public (bool Ok, string Error) ApproveSchedule(string id, int revision)
     {
         var now = _clock();
         var cfg = Config.Data;
         var r = Schedules.Change(id, (s, others) =>
         {
             if (s.State != "waiting") return "This schedule isn't waiting for an OK.";
+            if (s.Revision != revision) return "This schedule was changed after you looked at it. Look at the new version, then approve it.";
             s.State = "active";
             if (ScheduleStore.Problem(s, others, cfg, now) is { } problem) return problem;
-            s.NextRun = ScheduleClock.NextAfter(s.Timing, now) ?? 0;
+            s.NextRun = ScheduleClock.NextEligible(s, now) ?? 0;
             if (s.NextRun == 0) s.State = "ended";
             return null;
         });
@@ -155,13 +176,19 @@ public sealed partial class AsterismEngine
     public (bool Ok, string Error) SetSchedulePaused(ScheduleCaller caller, string id, bool paused)
     {
         var now = _clock();
+        var cfg = Config.Data;
         var r = Schedules.Change(id, (s, _) =>
         {
-            if (!CanChange(caller, s)) return "You can change only the schedules you made for yourself.";
+            if (!CanChange(caller, s, cfg)) return "You can change only the schedules you made for yourself.";
             if (s.State is "waiting") return "This schedule waits for the owner's OK first.";
             if (s.State is "ended" && !paused) return "This schedule has ended. Edit it to set it up again.";
+            if (!paused)
+            {
+                if (ScheduleClock.NextEligible(s, now) is not { } next)
+                    return "This schedule has no runs left (its end time or run limit was reached). Edit it to set it up again.";
+                s.NextRun = next;
+            }
             s.State = paused ? "paused" : "active";
-            s.NextRun = paused ? s.NextRun : ScheduleClock.NextAfter(s.Timing, now) ?? 0;
             s.Updated = now;
             return null;
         });
@@ -173,7 +200,7 @@ public sealed partial class AsterismEngine
     {
         var s = Schedules.Get(id);
         if (s is null) return (false, "There is no schedule with that id.");
-        if (!CanChange(caller, s)) return (false, "You can delete only the schedules you made for yourself.");
+        if (!CanChange(caller, s, Config.Data)) return (false, "You can delete only the schedules you made for yourself.");
         var r = Schedules.Delete(id);
         if (r.Ok) Log.Write("INFO", $"Schedule '{s.Name}' for {s.Target} deleted{(caller.IsOwner ? "" : $" by {caller.Agent}")}.");
         return r;
@@ -184,78 +211,135 @@ public sealed partial class AsterismEngine
     {
         var s = Schedules.Get(id);
         if (s is null) return (false, "There is no schedule with that id.");
-        if (!CanChange(caller, s)) return (false, "You can run only the schedules you made for yourself.");
+        var cfg = Config.Data;
+        if (!CanChange(caller, s, cfg)) return (false, "You can run only the schedules you made for yourself.");
         if (s.State == "waiting") return (false, "This schedule waits for the owner's OK first.");
-        var run = RunSchedule(Config.Data, s, _clock(), manual: caller.IsOwner, ownerRun: caller.IsOwner, _cts.Token);
-        Schedules.Change(id, (c, _) =>
+        var run = RunSchedule(cfg, s, _clock(), manual: caller.IsOwner, ownerRun: caller.IsOwner, _cts.Token);
+        RecordScheduleRun(id, run, pause: false);
+        return (run.Outcome is "delivered" or "partly", $"{run.Outcome}: {run.Detail}");
+    }
+
+    /// <summary>Adds a run to the schedule's history (and pauses it if asked). A history that can't be saved is
+    /// reported: the run itself was already claimed, so it is not made again.</summary>
+    private void RecordScheduleRun(string id, ScheduleRun run, bool pause)
+    {
+        var r = Schedules.Change(id, (c, _) =>
         {
             c.History.Insert(0, run);
             if (c.History.Count > ScheduleConfig.MaxHistory) c.History.RemoveRange(ScheduleConfig.MaxHistory, c.History.Count - ScheduleConfig.MaxHistory);
+            if (pause) c.State = "paused";
             return null;
         });
-        return (run.Outcome is "delivered" or "partly", $"{run.Outcome}: {run.Detail}");
+        if (!r.Ok && r.Error != ScheduleStore.NoSuchSchedule)
+            WarnScheduleSave($"The record of a run of schedule {id} could not be saved ({r.Error}).");
+    }
+
+    private double _scheduleSaveWarnedAt;
+
+    /// <summary>Logs and shows a schedules.json save failure, at most once every ten minutes.</summary>
+    private void WarnScheduleSave(string why)
+    {
+        var now = _clock();
+        if (now - _scheduleSaveWarnedAt < 600) return;
+        _scheduleSaveWarnedAt = now;
+        Log.Write("WARN", "Scheduled wakes: " + why);
+        RaiseNotification("warning", "Asterism couldn't save its scheduled wakes (schedules.json). Runs that are due wait until it can, so none is sent twice. " + why);
     }
 
     private static string FormatRun(double t) => t > 0 ? TimeHelper.FormatDateTime(t) : "none";
 
     // ----- Running -----------------------------------------------------------------------------------------
 
-    /// <summary>Runs every active schedule that is due. A run missed by more than three minutes follows its "if missed" choice.</summary>
+    /// <summary>
+    /// Runs every active schedule that is due. Each run is first claimed in schedules.json (its next run moved on and
+    /// counted), and only then sent: a schedule paused, changed or deleted after this pass read it is not sent, and a
+    /// run is never sent twice, even when the file can't be saved. A run missed by more than three minutes follows
+    /// its "if missed" choice, and none is made after the schedule's end time.
+    /// </summary>
     private void RunDueSchedules(HubConfig cfg, double now, CancellationToken cancel)
     {
-        foreach (var s in Schedules.All())
+        foreach (var seen in Schedules.All())
         {
             if (cancel.IsCancellationRequested) return;
-            if (s.State == "active" && s.NextRun <= 0)
+            if (seen.State == "active" && seen.NextRun <= 0)
             {
                 // No next run recorded (a restored or hand-edited file): work it out from now, without a catch-up run.
-                Schedules.Change(s.Id, (c, _) =>
+                var set = Schedules.Change(seen.Id, (c, _) =>
                 {
-                    c.NextRun = ScheduleClock.NextAfter(c.Timing, now) ?? 0;
+                    if (c.State != "active" || c.NextRun > 0) return NotClaimed;
+                    c.NextRun = ScheduleClock.NextEligible(c, now) ?? 0;
                     if (c.NextRun == 0) c.State = "ended";
                     return null;
                 });
+                if (!set.Ok && set.Error is not (NotClaimed or ScheduleStore.NoSuchSchedule))
+                    WarnScheduleSave($"Schedule '{seen.Name}' has no next run, and the one worked out could not be saved ({set.Error}).");
                 continue;
             }
-            if (s.State != "active" || s.NextRun <= 0 || s.NextRun > now) continue;
+            if (seen.State != "active" || seen.NextRun > now) continue;
+
+            var claim = ClaimScheduledRun(seen, now);
+            if (claim.SaveError is not null)
+                WarnScheduleSave($"A run of '{seen.Name}' was not sent, because it could not be marked as taken ({claim.SaveError}). It is sent once the file can be saved.");
+            if (claim.Run is not { } s) continue;
 
             ScheduleRun run;
-            bool counted = true;
-            if (now - s.NextRun > MissedAfterSeconds && s.IfMissed == "skip")
+            bool pause = false;
+            if (claim.NotSent is { } notSent)
             {
-                run = new ScheduleRun
-                {
-                    Time = now,
-                    Outcome = "skipped",
-                    Detail = $"missed while Asterism wasn't running (was due {TimeHelper.FormatShortTime(s.NextRun)}); this schedule skips missed runs",
-                    Text = ScheduleText.Build(s, cfg.Settings.OwnerName)
-                };
-                counted = false;
-                Log.Write("INFO", $"Schedule '{s.Name}': {run.Detail}.");
+                run = new ScheduleRun { Time = now, Outcome = "skipped", Detail = notSent, Text = ScheduleText.Build(s, cfg.Settings.OwnerName) };
+                Log.Write("INFO", $"Schedule '{s.Name}': {notSent}.");
             }
             else
             {
                 run = RunSchedule(cfg, s, now, manual: false, ownerRun: false, cancel);
-            }
-
-            Schedules.Change(s.Id, (c, _) =>
-            {
-                c.History.Insert(0, run);
-                if (c.History.Count > ScheduleConfig.MaxHistory) c.History.RemoveRange(ScheduleConfig.MaxHistory, c.History.Count - ScheduleConfig.MaxHistory);
-                if (counted) c.RunCount++;
-                var next = ScheduleClock.NextAfter(c.Timing, now);
-                c.NextRun = next ?? 0;
-                if (run.Outcome == "failed" && (run.Detail.StartsWith("no agent", StringComparison.Ordinal) || run.Detail.StartsWith("no group", StringComparison.Ordinal)))
-                    c.State = "paused";
-                else if (next is null || (c.MaxRuns > 0 && c.RunCount >= c.MaxRuns) || (c.EndAt > 0 && next > c.EndAt))
+                if (TargetGone(cfg, s))
                 {
-                    c.State = "ended";
-                    c.NextRun = 0;
+                    pause = true;
+                    run.Detail += "; the schedule was paused";
                 }
-                return null;
-            });
+            }
+            RecordScheduleRun(s.Id, run, pause);
         }
     }
+
+    private const string NotClaimed = "not claimed";
+
+    /// <summary>What claiming a due run found: the schedule as claimed (null when it was not claimed), why the run is
+    /// not sent (null to send it), and a save failure (null when there was none).</summary>
+    internal sealed record ScheduleClaim(ScheduleConfig? Run, string? NotSent, string? SaveError);
+
+    /// <summary>
+    /// Claims the run <paramref name="seen"/> was due for, under schedules.json's lock: only if the schedule is still
+    /// active and still due at that time. The claim moves its next run on (and counts the run when it will be sent)
+    /// before anything is sent.
+    /// </summary>
+    internal ScheduleClaim ClaimScheduledRun(ScheduleConfig seen, double now)
+    {
+        var due = seen.NextRun;
+        string? notSent = null;
+        var r = Schedules.Change(seen.Id, (c, _) =>
+        {
+            if (c.State != "active" || due <= 0 || c.NextRun != due || due > now) return NotClaimed;
+            bool late = now - due > MissedAfterSeconds;
+            notSent = null;
+            if (c.MaxRuns > 0 && c.RunCount >= c.MaxRuns)
+                notSent = "its run limit was already reached";
+            else if (c.EndAt > 0 && (due > c.EndAt || (late && now > c.EndAt)))
+                notSent = $"was due {TimeHelper.FormatShortTime(due)}, but its end time ({TimeHelper.FormatDateTime(c.EndAt)}) has passed";
+            else if (late && c.IfMissed == "skip")
+                notSent = $"missed while Asterism wasn't running (was due {TimeHelper.FormatShortTime(due)}); this schedule skips missed runs";
+            else
+                c.RunCount++;
+            c.NextRun = ScheduleClock.NextEligible(c, now) ?? 0;
+            if (c.NextRun == 0) c.State = "ended";
+            return null;
+        });
+        if (r.Ok) return new(r.Saved, notSent, null);
+        return new(null, null, r.Error is NotClaimed or ScheduleStore.NoSuchSchedule ? null : r.Error);
+    }
+
+    private static bool TargetGone(HubConfig cfg, ScheduleConfig s) =>
+        s.TargetIsGroup ? ScheduleTargets.Group(cfg, s) is null : ScheduleTargets.Agent(cfg, s) is null;
 
     /// <summary>
     /// Sends one run of a schedule to its agent, or to each active member of its group that is turned on. Quiet hours,
@@ -271,11 +355,10 @@ public sealed partial class AsterismEngine
         List<RecipientConfig> targets;
         if (s.TargetIsGroup)
         {
-            var g = ScheduleTargets.Group(cfg, s);
-            if (g is null)
+            if (ScheduleTargets.Group(cfg, s) is null)
             {
                 run.Outcome = "failed";
-                run.Detail = $"no group named {s.Target}; the schedule was paused";
+                run.Detail = s.TargetId.Length > 0 ? $"the group it wakes ({s.Target}) was removed" : $"no group named {s.Target}";
                 Log.Write("WARN", $"Schedule '{s.Name}': {run.Detail}.");
                 return run;
             }
@@ -287,7 +370,7 @@ public sealed partial class AsterismEngine
             if (r is null)
             {
                 run.Outcome = "failed";
-                run.Detail = $"no agent named {s.Target}; the schedule was paused";
+                run.Detail = s.TargetId.Length > 0 ? $"the agent it wakes ({s.Target}) was removed" : $"no agent named {s.Target}";
                 Log.Write("WARN", $"Schedule '{s.Name}': {run.Detail}.");
                 return run;
             }

@@ -289,9 +289,11 @@ public partial class DashboardView : System.Windows.Controls.UserControl
                 var text = ScheduleText.Build(s, cfg.Settings.OwnerName);
                 var head = Kit.Split(
                     Kit.Col(Kit.Text($"{s.Name} → {(s.TargetIsGroup ? "group " : "")}{ScheduleTargets.Name(cfg, s)}", 12.5, bold: true),
-                        Kit.Text($"Set up by {s.MadeBy} ({s.MadeVia.ToUpperInvariant()}) · {ScheduleClock.Describe(s.Timing)} Eastern", 11.5, "Text3Brush")),
+                        Kit.Text($"Set up by {ScheduleText.MakerLabel(s, cfg.Settings.OwnerName)} ({s.MadeVia.ToUpperInvariant()})"
+                                 + (ScheduleText.EditorLabel(s, cfg.Settings.OwnerName) is { } editor ? $", changed by {editor}" : "")
+                                 + $" · {ScheduleClock.Describe(s.Timing)} Eastern", 11.5, "Text3Brush")),
                     Kit.Row(
-                        Kit.Btn("Approve", () => { var r = engine.ApproveSchedule(s.Id); _shell.ShowToast(r.Ok ? "Approved: it is active now." : r.Error); _shell.RefreshNow(); }, "BtnSmPrimary"),
+                        Kit.Btn("Approve", () => { var r = engine.ApproveSchedule(s.Id, s.Revision); _shell.ShowToast(r.Ok ? "Approved: it is active now." : r.Error); _shell.RefreshNow(); }, "BtnSmPrimary"),
                         Kit.Btn("Edit", () => _shell.EditSchedule(s)),
                         Kit.Btn("Reject", () =>
                         {
@@ -306,7 +308,7 @@ public partial class DashboardView : System.Windows.Controls.UserControl
         }
 
         var upcoming = all.Where(s => s.State == "active" && s.NextRun > 0)
-            .SelectMany(s => ScheduleClock.NextRuns(s.Timing, now, 3).Where(t => t <= now + 86400 && (s.EndAt <= 0 || t <= s.EndAt)).Select(t => (Time: t, S: s)))
+            .SelectMany(s => ScheduleClock.UpcomingRuns(s, now, 3).Where(t => t <= now + 86400).Select(t => (Time: t, S: s)))
             .OrderBy(x => x.Time).Take(5).ToList();
         var body = new StackPanel();
         foreach (var (t, s) in upcoming)

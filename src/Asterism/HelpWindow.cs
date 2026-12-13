@@ -151,7 +151,7 @@ public sealed class HelpWindow : Window
 
     private void TopicBackup()
     {
-        P("**Settings → Advanced & Backup** keeps a copy of your setup in one .zip file: settings, agents, groups, folders and alert history. Your notes stay in their folders and aren't part of it.");
+        P("**Settings → Advanced & Backup** keeps a copy of your setup in one .zip file: settings, agents, groups, folders, scheduled wakes (with their prompts) and alert history. Your notes stay in their folders and aren't part of it.");
         Steps(
             "Click **Back up…** and choose where to save the file. Tick **Include saved keys and sign-ins** to add the AgentMail key and MCP sign-ins; Windows encrypts them for your account, so they only work again on this Windows account.",
             "To restore, click **Restore…** and choose a backup. Asterism shows what it holds and asks before going ahead.",
@@ -264,7 +264,11 @@ public sealed class HelpWindow : Window
         Bullets(
             "**Schedules** lists every scheduled wake with a timeline of the next 24 hours (starting at **Now**, a row per platform in its colour, plus a row for group wakes; hover a mark for details, click it to edit), the exact text each sends, and **Run now**, **Pause**, **Edit**, **Duplicate** and **Delete**.",
             "A scheduled wake follows the agent's quiet hours and the wake limits; **Run now** skips both. Every run appears in **Activity** under **Scheduled**.",
-            "Agents with a key can make their own. At first, the ones agents with limited access make or change wait for your OK, on **Schedules** and in **Needs you**, with **Approve**, **Edit** and **Reject**, and the ones agents with full control make start at once. Change either in **Settings → Safety & Schedules**, or per agent with **Needs OK** on **Permissions**.");
+            "A schedule keeps waking the agent or group it was made for, even after a rename. If that agent or group is removed, the schedule pauses at its next run and never wakes another one that takes the same name; edit it and choose who to wake.",
+            "Once a schedule reaches its end time or its number of runs, it stops: a run missed while the PC was off isn't made after the end time. A schedule that would never run isn't saved. Editing a schedule that has ended starts it again, counting its runs from zero.",
+            "If someone other than whoever set it up changes it, its first line says so: *set up by Ada, changed by Bram*.",
+            "Times must be at least the **Shortest gap between runs** apart, across midnight too. An **Every N minutes** window can run past midnight, such as 22:00 to 02:00.",
+            "Agents with a key can make their own. At first, the ones agents with limited access make or change wait for your OK, on **Schedules** and in **Needs you**, with **Approve**, **Edit** and **Reject**, and the ones agents with full control make start at once. **Approve** covers the version you see: if the agent changes it again first, Asterism asks you to look again. Change either in **Settings → Safety & Schedules**, or per agent with **Needs OK** on **Permissions**.");
     }
 
     private void TopicFiles()

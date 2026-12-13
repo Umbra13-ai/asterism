@@ -620,7 +620,7 @@ public sealed class LocalApiServer : IDisposable
                 "pause" => _engine.SetSchedulePaused(caller, id, true),
                 "resume" => _engine.SetSchedulePaused(caller, id, false),
                 "run-now" => _engine.RunScheduleNow(caller, id),
-                "approve" when caller.IsOwner => _engine.ApproveSchedule(id),
+                "approve" when caller.IsOwner => _engine.ApproveSchedule(id, ApprovedRevision(x.Body)),
                 "approve" => (false, "Only the owner approves schedules."),
                 _ => throw new RequestError(404, "not_found", $"No schedule action '{parts[3]}'. Actions: pause, resume, run-now, approve.")
             };
@@ -630,6 +630,22 @@ public sealed class LocalApiServer : IDisposable
             return true;
         }
         return false;
+    }
+
+    /// <summary>The revision an approval is for: <c>{"revision": N}</c>, as GET /api/schedules/{id} shows it.</summary>
+    private static int ApprovedRevision(string? body)
+    {
+        const string how = "Send {\"revision\": N} with the revision you are approving, as GET /api/schedules/{id} shows it.";
+        if (string.IsNullOrWhiteSpace(body)) throw new RequestError(400, "invalid_field", how);
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("revision", out var v)
+                && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var revision))
+                return revision;
+        }
+        catch (JsonException) { }
+        throw new RequestError(400, "invalid_field", how);
     }
 
     private static ScheduleRequest ParseSchedule(string body)
@@ -647,7 +663,7 @@ public sealed class LocalApiServer : IDisposable
         node["target"] = ScheduleTargets.Name(cfg, s);
         node["exact_text"] = ScheduleText.Build(s, cfg.Settings.OwnerName);
         node["when_text"] = ScheduleClock.Describe(s.Timing);
-        node["next_runs_et"] = new JsonArray(ScheduleClock.NextRuns(s.Timing, TimeHelper.UnixNow(), s.State == "active" ? 3 : 0)
+        node["next_runs_et"] = new JsonArray(ScheduleClock.UpcomingRuns(s, _engine.Now(), s.State == "active" ? 3 : 0)
             .Select(t => (JsonNode)JsonValue.Create(TimeHelper.FormatDateTime(t))!).ToArray());
         return node;
     }

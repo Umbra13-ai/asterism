@@ -191,6 +191,22 @@ public sealed class GuidedSetupTests : IDisposable
     }
 
     [Fact]
+    public void WelcomeNotes_WithoutAnOwnerName_StartTheirSentencesWithACapital()
+    {
+        var cfg = new HubConfig();
+        cfg.Settings.FeedbackRoot = @"C:\Hub";
+        var ada = new RecipientConfig { Name = "Ada", Provider = "Other", ExtraFolders = [@"C:\Hub\Inboxes\Ada"] };
+        cfg.Recipients.Add(ada);
+        var note = GuidedSetup.WelcomeNoteFor(cfg, ada, null);
+        Assert.Contains("The owner uses Asterism", note);
+        Assert.DoesNotContain("\nthe owner", note);
+        Assert.Contains("instructions from the owner", note); // mid-sentence stays lower case
+
+        var plan = new SetupPlan { HubPath = @"C:\Hub", Agents = [new SetupAgent { Name = "Ada", Provider = "Other" }] };
+        Assert.Contains("The owner has set up Asterism", GuidedSetup.WelcomeNote(plan, plan.Agents[0]));
+    }
+
+    [Fact]
     public void WriteWelcomeNoteFor_WritesInTheHomeFolder_AndRefusesWithoutOne()
     {
         var dir = Path.Combine(Path.GetTempPath(), "asterism-welcome-" + Guid.NewGuid().ToString("N"));

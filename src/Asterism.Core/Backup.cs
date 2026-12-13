@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace Asterism.Core;
@@ -12,11 +13,12 @@ public sealed record BackupInfo(
     int Groups,
     int Folders,
     bool IncludesKeys,
-    string? Error);
+    string? Error,
+    int Schedules = 0);
 
 /// <summary>
-/// Backs up and restores Asterism's settings. A backup is a zip of the data folder's settings, keys (optional)
-/// and alert history, with a manifest. A restore is staged into <c>restore-pending</c> and applied by
+/// Backs up and restores Asterism's settings. A backup is a zip of the data folder's settings and scheduled wakes,
+/// keys (optional) and alert history, with a manifest. A restore is staged into <c>restore-pending</c> and applied by
 /// <see cref="ApplyPendingRestore"/> when Asterism next starts, before the engine opens any file, so nothing
 /// running can write over the restored files. The setup in place is always saved first, so a restore can be undone.
 /// </summary>
@@ -27,8 +29,11 @@ public static class Backup
     public const string ReadyMarker = "ready";
     public const string BackupsFolder = "Backups";
 
-    /// <summary>Settings: always replaced by a restore.</summary>
-    public static readonly string[] SettingsFiles = ["subscribers.json", "recipient-names.json"];
+    /// <summary>
+    /// Settings and scheduled wakes (with their prompts and run history): replaced by a restore when the backup has
+    /// them. A backup made before scheduled wakes existed leaves this PC's schedules as they are.
+    /// </summary>
+    public static readonly string[] SettingsFiles = ["subscribers.json", "recipient-names.json", ScheduleStore.FileName];
 
     /// <summary>Saved keys and sign-ins. Windows encrypts them for the Windows account that saved them.</summary>
     // Not the local API token: it is plain text, and a missing one is simply made again.
@@ -116,9 +121,22 @@ public static class Backup
             settings.ExtractToFile(Path.Combine(tempDir, "subscribers.json"));
             var store = ConfigStore.OpenReadOnly(tempDir);
             if (store.LoadError is not null) return Fail("The backup's settings don't load: " + store.LoadError);
+            int schedules = 0;
+            if (zip.GetEntry(ScheduleStore.FileName) is { } scheduleEntry)
+            {
+                try
+                {
+                    using var s = scheduleEntry.Open();
+                    schedules = JsonSerializer.Deserialize<List<ScheduleConfig>>(s)?.Count ?? 0;
+                }
+                catch (JsonException ex)
+                {
+                    return Fail($"The backup's scheduled wakes ({ScheduleStore.FileName}) don't load: {ex.Message}");
+                }
+            }
             var d = store.Data;
             return new BackupInfo(manifest.CreatedUtc, manifest.AppVersion, d.Recipients.Count, d.Groups.Count,
-                d.Settings.WatchFolders.Count, manifest.IncludesKeys, null);
+                d.Settings.WatchFolders.Count, manifest.IncludesKeys, null, schedules);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or NotSupportedException)
         {
@@ -185,6 +203,7 @@ public static class Backup
         bool hasKeys = false;
         using (var s = File.OpenRead(Path.Combine(staging, ManifestName)))
             hasKeys = JsonSerializer.Deserialize<Manifest>(s)?.IncludesKeys == true;
+        ClearNextRuns(Path.Combine(staging, ScheduleStore.FileName));
 
         // Work out every copy first, then make them all or none: a copy that fails part-way puts back what was
         // already replaced, so the settings are never half from the backup and half from before.
@@ -254,6 +273,16 @@ public static class Backup
         try { Directory.Delete(staging, recursive: true); } catch (IOException) { }
         return $"Restored a backup: {replaced} settings and key file(s) replaced, {filledIn} history file(s) filled in"
              + $" (this PC's own alert history was kept). The setup before the restore is saved in {undo}.";
+
+        // Restored schedules work out their next run from the time Asterism starts, so runs missed while the backup
+        // sat in a file are not made as catch-up runs. Every other field is kept as it is.
+        static void ClearNextRuns(string path)
+        {
+            if (!File.Exists(path)) return;
+            if (JsonNode.Parse(File.ReadAllText(path)) is not JsonArray list) return;
+            foreach (var item in list.OfType<JsonObject>()) item["next_run"] = 0;
+            File.WriteAllText(path, list.ToJsonString(JsonOpts));
+        }
 
         // A spare copy keeps the original's attributes, so a read-only file's spare is read-only too.
         static void DeleteSpare(string path)
