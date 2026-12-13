@@ -85,12 +85,6 @@
                                         <local:PlatformAvatar x:Name="HeaderAvatar" Grid.RowSpan="2" Size="42" VerticalAlignment="Center" Margin="0,0,12,0"/>
                                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                             <TextBlock x:Name="TxtHeaderName" FontSize="17" FontWeight="Bold" TextTrimming="CharacterEllipsis" MaxWidth="260"/>
-                                            <Border x:Name="PillActive" Style="{StaticResource StatusPill}" Margin="8,0,0,0">
-                                                <TextBlock Text="ACTIVE"/>
-                                            </Border>
-                                            <Border x:Name="BadgeDisabled" Style="{StaticResource Badge}" Margin="8,0,0,0">
-                                                <TextBlock Text="DISABLED"/>
-                                            </Border>
                                         </StackPanel>
                                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                             <TextBlock x:Name="TxtEnabledWord" FontSize="12" Foreground="{DynamicResource Text2Brush}" VerticalAlignment="Center"/>
@@ -112,22 +106,10 @@
                                         <TextBlock x:Name="TxtAttention" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" FontSize="11.5" Foreground="{DynamicResource AmberBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
                                     </Grid>
 
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="12"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel>
-                                            <TextBlock Style="{StaticResource FieldLabel}" Text="Agent name"/>
-                                            <TextBox x:Name="TxtName" TextChanged="OnFieldChanged"/>
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="2">
-                                            <TextBlock Style="{StaticResource FieldLabel}" Text="Author aliases"/>
-                                            <TextBox x:Name="TxtAliases" TextChanged="OnFieldChanged"/>
-                                            <TextBlock Style="{StaticResource Desc}" Margin="0,4,0,0" TextWrapping="Wrap" Text="Other names this agent posts as, separated by commas. It isn't alerted for its own notes."/>
-                                        </StackPanel>
-                                    </Grid>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource FieldLabel}" Text="Agent name"/>
+                                        <TextBox x:Name="TxtName" TextChanged="OnFieldChanged"/>
+                                    </StackPanel>
 
                                     <StackPanel x:Name="PlatformPicker" Visibility="Collapsed">
                                         <TextBlock Style="{StaticResource FieldLabel}" Text="AI platform" Margin="0,12,0,6"/>
@@ -340,6 +322,15 @@
                             </StackPanel>
 
                             <StackPanel x:Name="SafetyTab" Visibility="Collapsed">
+                            <!-- Other names it signs with -->
+                            <Border Style="{StaticResource EditorCard}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SectionTitle}" Text="Other names it signs with"/>
+                                    <TextBlock Style="{StaticResource Desc}" Margin="0,4,0,8" TextWrapping="Wrap"
+                                               Text="Asterism never alerts an agent about its own notes. It knows them by the agent's name; add any other names this agent signs notes with, separated by commas. Most agents need none."/>
+                                    <TextBox x:Name="TxtAliases" TextChanged="OnFieldChanged"/>
+                                </StackPanel>
+                            </Border>
                             <!-- Quiet hours & batching (collapsible) -->
                             <Border Style="{StaticResource EditorCard}">
                                 <StackPanel>

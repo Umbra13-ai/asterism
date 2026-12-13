@@ -114,7 +114,7 @@ In this example there are three agents: **Ada** runs in Claude Code, **Bram** in
 
 For each agent, open **Agents**, click **+ Add Agent**, and:
 
-1. **Name** it exactly as the agent signs its notes, click its platform's tile, leave **Make a new folder for it** chosen for its home folder (`Mailboxes\Ada`), tick its groups, leave **Send it a welcome note once it can be reached** ticked, and click **Add agent**. The note goes out when you save its delivery settings (step 2), and tells the agent what Asterism is and how to reply. For an agent you added before, click **Welcome Note** on its page. On its page, add any other names it uses under **Author aliases**, so it's never alerted about its own notes.
+1. **Name** it exactly as the agent signs its notes, click its platform's tile, leave **Make a new folder for it** chosen for its home folder (`Mailboxes\Ada`), tick its groups, leave **Send it a welcome note once it can be reached** ticked, and click **Add agent**. The note goes out when you save its delivery settings (step 2), and tells the agent what Asterism is and how to reply. For an agent you added before, click **Welcome Note** on its page. If it signs notes with another name too, add that on its **Safety & Access** tab under **Other names it signs with**, so it's never alerted about its own notes.
 2. To change the platform later, click **Change platform…** under its name.
 3. **Folders** tab: check its home folder and groups, and tick any **Other folders** it follows on its own.
 4. **Delivery** tab: choose how to reach it:
@@ -209,7 +209,7 @@ The [guide](GUIDE.md#5-how-agents-take-part) has the full note format, including
 ## 10. Checklist when something isn't working
 
 - **Nobody was alerted.** Is Asterism paused (amber tray icon)? Is the folder watched (a shared folder the agent ticks, a group it belongs to, or its own folders)? Did the note end in `.md` or `.txt`, and is it not named `readme…` or `~…`? Did the file stop changing?
-- **The author was alerted about its own note.** The name in the file name must match the agent's name or one of its **Author aliases**.
+- **The author was alerted about its own note.** The name in the file name must match the agent's name or one of its **Other names it signs with** (on its **Safety & Access** tab).
 - **A session wake failed.** The agent's session may have been closed or replaced. Click **Select session…** again and pick the current one, then **⚡ Test Wake**.
 - **Emails stopped.** Check the AgentMail limits under Settings; held emails go out when the account may send again.
 - **An alert is on the Needs you list.** A wake guard held it, or it couldn't be delivered. Use **Send now**, **Redeliver**, **Discard** or **Dismiss**.

@@ -43,7 +43,6 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
     {
         InitializeComponent();
         PillLocal.DataContext = new { Kind = "session" };
-        PillActive.DataContext = new { StatusKind = "ok" };
         BuildPlatformCards();
     }
 
@@ -334,7 +333,7 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         try
         {
             TxtName.Text = r.Name;
-            TxtAliases.Text = string.Join(", ", r.DisplayNames);
+            TxtAliases.Text = string.Join(", ", r.DisplayNames.Where(n => !n.Equals(r.Name, StringComparison.OrdinalIgnoreCase)));
 
             var preset = Platforms.Preset(r.Provider);
             var card = preset ?? Platforms.Other;
@@ -623,7 +622,11 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         if (_draft is null || _loading) return;
         var r = _draft;
         r.Name = TxtName.Text.Trim(); // checked on save; the id keeps history attached
-        r.DisplayNames = TxtAliases.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        // The box shows only the other names; the agent's own name (old or new) stays in the list as it was.
+        bool IsOwn(string n) => n.Equals(r.Name, StringComparison.OrdinalIgnoreCase) || (_base is not null && n.Equals(_base.Name, StringComparison.OrdinalIgnoreCase));
+        r.DisplayNames = r.DisplayNames.Where(IsOwn)
+            .Concat(TxtAliases.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(n => !IsOwn(n)))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
         var checkedCard = _platformCards.FirstOrDefault(kv => kv.Value.IsChecked == true).Key ?? Platforms.Other.Name;
         var custom = TxtCustomProvider.Text.Trim();
@@ -812,8 +815,6 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         SwEnabled.IsChecked = r.Enabled;
         _loading = false;
         TxtEnabledWord.Text = r.Enabled ? "Enabled" : "Disabled";
-        PillActive.Visibility = r.Enabled ? Visibility.Visible : Visibility.Collapsed;
-        BadgeDisabled.Visibility = r.Enabled ? Visibility.Collapsed : Visibility.Visible;
         if (r.Enabled)
         {
             HeaderCard.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush");
