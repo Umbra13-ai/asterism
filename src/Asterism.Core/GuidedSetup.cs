@@ -68,6 +68,20 @@ public sealed record NextStep(string Action, string Title, string Detail);
 public static class GuidedSetup
 {
     /// <summary>
+    /// Settings that need a choice from the owner and have no safe default, such as ones added by an update to a copy
+    /// set up before they existed. Shown on the Now page until done, whether or not guided setup was run, and not
+    /// hidden by Dismiss. Add a step here whenever a new setting can't simply start from a default.
+    /// </summary>
+    public static List<NextStep> SettingsToFinish(HubConfig cfg)
+    {
+        var steps = new List<NextStep>();
+        if (string.IsNullOrWhiteSpace(cfg.Settings.FeedbackRoot))
+            steps.Add(new NextStep("hub", "Choose your hub folder",
+                "The folder that holds your shared folders. New agents get their home folder in it (Settings → General → Folders)."));
+        return steps;
+    }
+
+    /// <summary>
     /// The things still worth doing after setup, each gone once it's done: the AgentMail key when an agent gets
     /// email, a key for an agent that would rather use tools, and a first scheduled wake.
     /// </summary>
@@ -170,6 +184,21 @@ public static class GuidedSetup
         if (Path.GetPathRoot(full)?.TrimEnd('\\').Equals(full, StringComparison.OrdinalIgnoreCase) == true) return "Choose a folder, not a whole drive.";
         return null;
     }
+
+    /// <summary>
+    /// The folder new agents' home folders (mailboxes) go in: the one set in Settings, or the hub folder's Mailboxes
+    /// folder, as guided setup makes them. Null when no hub folder is set.
+    /// </summary>
+    public static string? MailboxesParent(HubConfig cfg)
+    {
+        var s = cfg.Settings;
+        if (!string.IsNullOrWhiteSpace(s.MailboxesRoot)) return s.MailboxesRoot.Trim();
+        return string.IsNullOrWhiteSpace(s.FeedbackRoot) ? null : Path.Combine(s.FeedbackRoot.Trim(), MailboxesFolder);
+    }
+
+    /// <summary>The home folder to suggest for a new agent, or null when its name isn't usable or no place is known.</summary>
+    public static string? SuggestedHomeFolder(HubConfig cfg, string name) =>
+        ConfigStore.IsValidRecipientName(name, out _) && MailboxesParent(cfg) is { } parent ? Path.Combine(parent, name) : null;
 
     /// <summary>
     /// An agent name made from a session's name, for setup to suggest: characters a folder name can't hold become

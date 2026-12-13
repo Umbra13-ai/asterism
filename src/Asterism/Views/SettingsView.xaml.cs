@@ -149,6 +149,7 @@ public partial class SettingsView : System.Windows.Controls.UserControl
 
             TxtApproval.Text = s.ApprovalNote;
             TxtOwnerName.Text = s.OwnerName;
+            ShowFolders(s);
         }
         finally
         {
@@ -161,6 +162,38 @@ public partial class SettingsView : System.Windows.Controls.UserControl
     {
         bool on = ChkSchedOk.IsChecked == true;
         Save(x => x.ScheduleAgentsNeedOk = on, on ? "Limited agents' schedules wait for your OK" : "Limited agents' schedules start at once");
+    }
+
+    private void ShowFolders(HubSettings s)
+    {
+        TxtHubPath.Text = s.FeedbackRoot.Length > 0 ? s.FeedbackRoot : "Not set. Choose the folder that holds your shared folders.";
+        var parent = GuidedSetup.MailboxesParent(Config.Data);
+        TxtMailboxesPath.Text = s.MailboxesRoot.Length > 0 ? s.MailboxesRoot
+            : parent is not null ? parent + "  (default: the hub folder's Mailboxes folder)"
+            : "Not set. Choose a folder, or set the hub folder first.";
+        BtnMailboxesDefault.Visibility = s.MailboxesRoot.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnHubBrowseClick(object sender, RoutedEventArgs e)
+    {
+        var picked = InputDialogs.BrowseFolder("Choose the hub folder: the folder that holds Asterism's shared folders", Config.Data.Settings.FeedbackRoot);
+        if (string.IsNullOrEmpty(picked)) return;
+        Save(x => x.FeedbackRoot = picked, "Hub folder saved");
+        ShowFolders(Config.Data.Settings);
+    }
+
+    private void OnMailboxesBrowseClick(object sender, RoutedEventArgs e)
+    {
+        var picked = InputDialogs.BrowseFolder("Choose the folder that holds the agents' home folders", GuidedSetup.MailboxesParent(Config.Data) ?? "");
+        if (string.IsNullOrEmpty(picked)) return;
+        Save(x => x.MailboxesRoot = picked, "Agents' home folder location saved");
+        ShowFolders(Config.Data.Settings);
+    }
+
+    private void OnMailboxesDefaultClick(object sender, RoutedEventArgs e)
+    {
+        Save(x => x.MailboxesRoot = "", "Agents' home folders go in the hub folder's Mailboxes folder");
+        ShowFolders(Config.Data.Settings);
     }
 
     private void OnSchedOkFullClick(object sender, RoutedEventArgs e)

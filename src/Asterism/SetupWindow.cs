@@ -1193,6 +1193,7 @@ public sealed class SetupWindow : Window
     internal static string NextStepButton(string action) => action switch
     {
         "email" => "Open Settings → Email",
+        "hub" => "Open Settings → Folders",
         "keys" => "Open Permissions",
         "schedule" => "New scheduled wake",
         _ => "Open"
@@ -1211,6 +1212,7 @@ public sealed class SetupWindow : Window
         switch (action)
         {
             case "email": shell.ShowSettings("email"); break;
+            case "hub": shell.ShowSettings("general"); break;
             case "keys": shell.Navigate("permissions"); break;
             case "schedule": shell.NewSchedule(GuidedSetup.AllGroup, true); break;
         }

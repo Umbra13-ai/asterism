@@ -330,8 +330,7 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
             foreach (var (name, rb) in _platformCards) rb.IsChecked = name == card.Name;
             TxtCustomProvider.Text = preset is null ? r.Provider : "";
 
-            FillExtraFolders();
-            FillGroupFolders();
+            FillFolders();
 
             SwWake.IsChecked = r.Delivery.SessionWake.Enabled;
             TxtWakeTarget.Text = r.Delivery.SessionWake.Target;
@@ -380,77 +379,232 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         AfterChange();
     }
 
-    private void FillExtraFolders()
+    /// <summary>
+    /// The Folders tab: the agent's home folder first, then the groups it is in (joining a group is how it follows the
+    /// group's folders), then any other folders it follows on its own.
+    /// </summary>
+    private void FillFolders()
+    {
+        if (_base is null || _draft is null) return;
+        HomeFolderHost.Content = HomeFolderCard();
+        GroupsHost.Content = GroupsCard();
+        OtherFoldersHost.Content = OtherFoldersCard();
+    }
+
+    private static Border FolderRow(UIElement left, UIElement? right) =>
+        new Border { Child = Kit.Split(left, right), Margin = new Thickness(0, 0, 0, 6) }.Styled("FolderItem");
+
+    private UIElement FolderText(string path)
+    {
+        var name = Kit.Text(Path.GetFileName(path.TrimEnd('\\', '/')) is { Length: > 0 } n ? n : path, 13, bold: true);
+        var full = Kit.Mono(path, 11, "Text3Brush", wrap: false);
+        var col = Kit.Col(name, full);
+        col.ToolTip = path;
+        return col;
+    }
+
+    private Button? CopyDriveButton(string path) =>
+        GoogleDriveResolver.ResolveFolderUrl(path) is { Length: > 0 } url
+            ? Kit.Btn("Copy Drive link", () => _shell.CopyToClipboard(url, "Copied Google Drive link"), tip: url)
+            : null;
+
+    private static void OpenInExplorer(string path)
+    {
+        if (Directory.Exists(path)) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+    }
+
+    private Border HomeFolderCard()
+    {
+        var r = _draft!;
+        var cfg = Config.Data;
+        var col = Kit.Col(Kit.Section("Home folder").Margin(0, 0, 0, 4),
+            Kit.Desc($"Where notes sent straight to {(r.Name.Length > 0 ? r.Name : "this agent")} land: messages from other agents, the local API and MCP.").Margin(0, 0, 0, 10));
+        if (r.ExtraFolders.Count > 0)
+        {
+            var home = r.ExtraFolders[0];
+            var buttons = Kit.Row();
+            if (CopyDriveButton(home) is { } copy) buttons.Children.Add(copy);
+            buttons.Children.Add(Kit.Btn("Open", () => OpenInExplorer(home), tip: "Open the folder in File Explorer"));
+            buttons.Children.Add(Kit.Btn("Change…", ChooseHomeFolder));
+            buttons.Children.Add(Kit.Btn("Remove", RemoveHomeFolder, "BtnSmGhost", "Stop using this folder as the home folder (the folder itself is kept)"));
+            var row = FolderRow(FolderText(home), buttons);
+            row.SetResourceReference(Border.BackgroundProperty, "AccentBgBrush");
+            row.SetResourceReference(Border.BorderBrushProperty, "AccentLineBrush");
+            if (!Directory.Exists(home)) col.Children.Add(Kit.Text("This folder doesn't exist right now.", 12, "AmberBrush").Margin(0, 0, 0, 6));
+            col.Children.Add(row);
+        }
+        else
+        {
+            col.Children.Add(Kit.Text("No home folder yet, so notes sent straight to this agent have nowhere to land.", 12.5, "AmberBrush", wrap: true).Margin(0, 0, 0, 8));
+            var suggested = GuidedSetup.SuggestedHomeFolder(cfg, _base!.Name);
+            var buttons = Kit.Row();
+            if (suggested is not null) buttons.Children.Add(Kit.Btn("Make a home folder", () => MakeHomeFolder(suggested), "BtnSmPrimary", suggested));
+            buttons.Children.Add(Kit.Btn("Use an existing folder…", ChooseHomeFolder));
+            col.Children.Add(buttons);
+            col.Children.Add(suggested is not null
+                ? Kit.Mono("Makes " + suggested, 11, "Text3Brush").Margin(0, 6, 0, 0)
+                : Kit.Text("To make one, set the hub folder in Settings → General → Folders first.", 12, "Text3Brush", wrap: true).Margin(0, 6, 0, 0));
+        }
+        return new Border { Child = col }.Styled("EditorCard");
+    }
+
+    private void MakeHomeFolder(string path)
     {
         if (_draft is null) return;
-        var extras = _draft.ExtraFolders;
-        ExtraList.ItemsSource = extras.Select((path, i) => new FolderVm
+        if (Directory.Exists(path))
         {
-            Path = path,
-            DriveUrl = GoogleDriveResolver.ResolveFolderUrl(path) ?? "",
-            IsPrimary = i == 0,
-            IsFirst = i == 0,
-            IsLast = i == extras.Count - 1,
-            Index = i
-        }).ToList();
-        TxtNoExtra.Visibility = extras.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            var use = System.Windows.MessageBox.Show(Window.GetWindow(this), $"The folder {path} already exists.\n\nUse it as {_draft.Name}'s home folder? Anything already in it stays.",
+                "Home folder", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (use != MessageBoxResult.Yes) return;
+        }
+        else
+        {
+            try { Directory.CreateDirectory(path); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _shell.ShowToast($"Couldn't make {path}: {ex.Message}");
+                return;
+            }
+        }
+        SetHomeFolder(path, replace: false);
+    }
+
+    private void ChooseHomeFolder()
+    {
+        if (_draft is null) return;
+        var start = _draft.ExtraFolders.FirstOrDefault() ?? GuidedSetup.MailboxesParent(Config.Data) ?? "";
+        var picked = InputDialogs.BrowseFolder($"Choose {_draft.Name}'s home folder", start);
+        if (!string.IsNullOrEmpty(picked)) SetHomeFolder(picked, replace: true);
     }
 
     /// <summary>
-    /// The groups this recipient is in and the folders they add, labelled "via Group", so anyone can see why it got an
-    /// alert. Group membership is edited on the Groups page and saved there, so this shows the saved recipient.
+    /// Makes the folder the agent's home folder (first in its own folders), replacing the current one or going in
+    /// front of the others. Saved with Save changes.
     /// </summary>
-    private void FillGroupFolders()
+    private void SetHomeFolder(string path, bool replace)
     {
-        if (_base is null || _draft is null) return;
-        var cfg = Config.Data;
-        var root = cfg.Settings.FeedbackRoot;
-        var groups = GroupRouting.GroupsOf(cfg, _base.Name).ToList();
-        TxtGroups.Text = groups.Count == 0
-            ? "Groups: none. A group shares its folders with all its members."
-            : "Groups: " + string.Join(", ", groups.Select(g => g.IsPaused(_base.Name) ? $"{g.Name} (paused here)" : g.Name)) + ".";
-        var saved = cfg.Recipients.FirstOrDefault(r => r.Id == _base.Id) ?? _base;
-        var viaGroups = GroupRouting.EffectiveFolders(cfg, saved).Where(f => f.Groups.Any()).ToList();
-        string? GroupsFor(string path)
-        {
-            var norm = ConfigStore.NormalizeFolderPath(path, root);
-            var hit = viaGroups.FirstOrDefault(f => f.Path.Equals(norm, StringComparison.OrdinalIgnoreCase));
-            return hit is null ? null : string.Join(", ", hit.Groups);
-        }
-
-        // A global folder is ticked when its alerts reach the recipient, whether it follows the folder itself or through a group.
-        var globals = cfg.Settings.WatchFolders.Select(w =>
-        {
-            bool own = _draft.Folders.Any(f => f.Equals(w.Path, StringComparison.OrdinalIgnoreCase));
-            var groupNames = GroupsFor(w.Path);
-            return new FolderVm
-            {
-                Path = w.Path,
-                DriveUrl = w.DriveUrl,
-                IsChecked = own || groupNames is not null,
-                CanToggle = own || groupNames is null,
-                Via = groupNames is null ? "" : "via " + groupNames,
-                Tooltip = groupNames is null ? w.Path
-                    : own ? $"{w.Path}\nFollowed here and through the group {groupNames}. Unticking leaves the group's alerts on."
-                    : $"{w.Path}\nAlerts come through the group {groupNames}. Change it on the Groups page."
-            };
-        }).ToList();
-        GlobalList.ItemsSource = globals;
-        TxtNoGlobal.Visibility = globals.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-
-        // Group folders that aren't global folders are listed under the groups line.
-        var shown = globals.Select(g => ConfigStore.NormalizeFolderPath(g.Path, root)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var fromGroups = viaGroups.Where(f => !shown.Contains(f.Path)).Select(f => new
-        {
-            f.Path,
-            Via = "via " + string.Join(", ", f.Groups) + (f.IsOwn ? " · also own" : "")
-        }).ToList();
-        if (fromGroups.Count > 0) TxtGroups.Text += " Other folders from groups:";
-        GroupFolderList.ItemsSource = fromGroups;
-        GroupFolderList.Visibility = fromGroups.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_draft is null) return;
+        var norm = ConfigStore.NormalizeFolderPath(path, Config.Data.Settings.FeedbackRoot);
+        var list = _draft.ExtraFolders;
+        if (replace && list.Count > 0) list.RemoveAt(0);
+        list.RemoveAll(f => f.Equals(norm, StringComparison.OrdinalIgnoreCase));
+        list.Insert(0, norm);
+        FillFolders();
+        AfterChange();
     }
 
-    private void OnOpenGroupsClick(object sender, RoutedEventArgs e) => _shell.Navigate("groups");
+    private void RemoveHomeFolder()
+    {
+        if (_draft is null || _draft.ExtraFolders.Count == 0) return;
+        _draft.ExtraFolders.RemoveAt(0);
+        if (_draft.ExtraFolders.Count > 0) _shell.ShowToast($"{_draft.ExtraFolders[0]} is now the home folder");
+        FillFolders();
+        AfterChange();
+    }
+
+    private Border GroupsCard()
+    {
+        var cfg = Config.Data;
+        var name = _base!.Name;
+        var col = Kit.Col(Kit.Split(Kit.Section("Groups"), Kit.Btn("Open Folders & Groups", () => _shell.Navigate("groups"), "BtnSmGhost")).Margin(0, 0, 0, 4),
+            Kit.Desc("A group shares its folders with every member: joining one is how an agent follows them. Ticking or clearing a group applies at once.").Margin(0, 0, 0, 10));
+        if (cfg.Groups.Count == 0)
+            col.Children.Add(Kit.Desc("No groups yet. Make one on the Folders & Groups page."));
+        foreach (var g in cfg.Groups.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            bool member = g.Members.Any(m => m.Equals(name, StringComparison.OrdinalIgnoreCase));
+            var folders = g.Folders.Count == 0 ? "No folders yet"
+                : string.Join(", ", g.Folders.Select(f => Summaries.FolderName(cfg, ConfigStore.NormalizeFolderPath(f, cfg.Settings.FeedbackRoot))));
+            var box = new CheckBox
+            {
+                IsChecked = member,
+                Content = Kit.Col(Kit.Text(g.Name, 13, bold: true), Kit.Text(folders, 11.5, "Text3Brush")),
+                ToolTip = member ? $"Leave {g.Name}" : $"Join {g.Name}",
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var group = g.Name;
+            box.Click += (_, _) => SetGroupMember(group, box.IsChecked == true);
+            var right = Kit.Row(Kit.Text($"{g.Members.Count} member{(g.Members.Count == 1 ? "" : "s")}", 12, "Text3Brush"));
+            if (member && g.IsPaused(name)) right.Children.Insert(0, Kit.Pill("paused here", "amber", "Alerts from this group are paused for this agent (Folders & Groups).").Margin(0, 0, 8, 0));
+            col.Children.Add(FolderRow(box, right));
+        }
+        return new Border { Child = col }.Styled("EditorCard");
+    }
+
+    private void SetGroupMember(string group, bool join)
+    {
+        if (_base is null) return;
+        var name = _base.Name;
+        bool ok = _shell.UpdateConfig(c =>
+        {
+            var g = c.Groups.FirstOrDefault(x => x.Name.Equals(group, StringComparison.Ordinal));
+            if (g is null) return;
+            g.Members.RemoveAll(m => m.Equals(name, StringComparison.OrdinalIgnoreCase));
+            g.PausedMembers.RemoveAll(m => m.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (join) g.Members.Add(name);
+        });
+        if (ok) _shell.ShowToast(join ? $"{name} joined {group}" : $"{name} left {group}");
+        FillFolders();
+    }
+
+    private Border OtherFoldersCard()
+    {
+        var r = _draft!;
+        var cfg = Config.Data;
+        var root = cfg.Settings.FeedbackRoot;
+        var col = Kit.Col(Kit.Split(Kit.Section("Other folders"), Kit.Btn("+ Add Folder…", AddOwnFolder)).Margin(0, 0, 0, 4),
+            Kit.Desc("Folders it follows on its own, outside any group.").Margin(0, 0, 0, 10));
+
+        // Shared folders no group uses can be followed one by one; a group's folders are followed by joining the group.
+        var groupFolders = cfg.Groups.SelectMany(g => g.Folders).Select(f => ConfigStore.NormalizeFolderPath(f, root)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        bool Follows(string path) => r.Folders.Any(f => f.Equals(path, StringComparison.OrdinalIgnoreCase));
+        int rows = 0;
+        foreach (var w in cfg.Settings.WatchFolders.Where(w => !groupFolders.Contains(ConfigStore.NormalizeFolderPath(w.Path, root)) || Follows(w.Path)))
+        {
+            var path = w.Path;
+            var box = new CheckBox { IsChecked = Follows(path), Content = FolderText(path), VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = groupFolders.Contains(ConfigStore.NormalizeFolderPath(path, root)) ? $"{path}\nA group also uses this folder: joining the group is the usual way to follow it." : path };
+            box.Click += (_, _) =>
+            {
+                r.Folders.RemoveAll(f => f.Equals(path, StringComparison.OrdinalIgnoreCase));
+                if (box.IsChecked == true) r.Folders.Add(path);
+                AfterChange();
+            };
+            col.Children.Add(FolderRow(box, CopyDriveButton(path)));
+            rows++;
+        }
+
+        for (int i = 1; i < r.ExtraFolders.Count; i++)
+        {
+            var path = r.ExtraFolders[i];
+            var index = i;
+            var buttons = Kit.Row();
+            if (CopyDriveButton(path) is { } copy) buttons.Children.Add(copy);
+            buttons.Children.Add(Kit.Btn("Make home", () => { r.ExtraFolders.RemoveAt(index); r.ExtraFolders.Insert(0, path); FillFolders(); AfterChange(); },
+                tip: "Make this the agent's home folder"));
+            buttons.Children.Add(Kit.Btn("Remove", () => { r.ExtraFolders.RemoveAt(index); FillFolders(); AfterChange(); }, "BtnSmGhost", "Stop following this folder (the folder itself is kept)"));
+            col.Children.Add(FolderRow(FolderText(path), buttons));
+            rows++;
+        }
+        if (rows == 0) col.Children.Add(Kit.Desc("None."));
+        return new Border { Child = col }.Styled("EditorCard");
+    }
+
+    private void AddOwnFolder()
+    {
+        if (_draft is null) return;
+        var picked = InputDialogs.BrowseFolder($"Choose a folder for {_draft.Name} to follow on its own");
+        if (string.IsNullOrEmpty(picked)) return;
+        var norm = ConfigStore.NormalizeFolderPath(picked, Config.Data.Settings.FeedbackRoot);
+        if (_draft.ExtraFolders.Any(f => f.Equals(norm, StringComparison.OrdinalIgnoreCase)))
+        {
+            _shell.ShowToast("That folder is already in the list.");
+            return;
+        }
+        _draft.ExtraFolders.Add(norm); // with no home folder yet, the first one added becomes it
+        FillFolders();
+        AfterChange();
+    }
 
     /// <summary>Copies the text fields and check boxes into the draft.</summary>
     private void ReadForm()
@@ -642,7 +796,7 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         var providerText = string.IsNullOrWhiteSpace(r.Provider) ? Platforms.ForDisplay(r.Provider).Name : r.Provider;
         TxtHeaderSub.Text = $"{providerText} · {(session ? "Session wake and email" : McpPlatforms.For(r.Provider) is not null ? "MCP task and email" : "Email only")}";
         PlatformPicker.Visibility = _platformExpanded ? Visibility.Visible : Visibility.Collapsed;
-        BtnChangePlatform.Content = _platformExpanded ? "Done" : "Change…";
+        BtnChangePlatform.Content = _platformExpanded ? "Done" : "Change platform…";
         _loading = true;
         SwEnabled.IsChecked = r.Enabled;
         _loading = false;
@@ -792,62 +946,6 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
     private void OnAddClick(object sender, RoutedEventArgs e)
     {
         if (ConfirmLeave()) _shell.AddRecipient();
-    }
-
-    // ----- Folders --------------------------------------------------------------------------------
-
-    private void OnGlobalFolderClick(object sender, RoutedEventArgs e)
-    {
-        if (_draft is null || sender is not System.Windows.Controls.CheckBox { Tag: string path } cb) return;
-        _draft.Folders.RemoveAll(f => f.Equals(path, StringComparison.OrdinalIgnoreCase));
-        if (cb.IsChecked == true) _draft.Folders.Add(path);
-        AfterChange();
-        FillGroupFolders(); // a folder a group still sends stays ticked, marked via the group
-    }
-
-    private void OnAddExtraClick(object sender, RoutedEventArgs e)
-    {
-        if (_draft is null) return;
-        var picked = InputDialogs.BrowseFolder($"Choose an extra folder to watch for {_draft.Name} only");
-        if (string.IsNullOrEmpty(picked)) return;
-        var norm = ConfigStore.NormalizeFolderPath(picked, Config.Data.Settings.FeedbackRoot);
-        if (_draft.ExtraFolders.Any(f => f.Equals(norm, StringComparison.OrdinalIgnoreCase)))
-        {
-            _shell.ShowToast("That folder is already in the list.");
-            return;
-        }
-        _draft.ExtraFolders.Add(norm);
-        FillExtraFolders();
-        AfterChange();
-        _shell.ShowToast("Added extra watched folder");
-    }
-
-    private void MoveExtra(object sender, int delta)
-    {
-        if (_draft is null || sender is not FrameworkElement { Tag: int i }) return;
-        int j = i + delta;
-        var list = _draft.ExtraFolders;
-        if (i < 0 || j < 0 || i >= list.Count || j >= list.Count) return;
-        (list[i], list[j]) = (list[j], list[i]);
-        FillExtraFolders();
-        AfterChange();
-        if (i == 0 || j == 0) _shell.ShowToast($"Primary alert folder is now {list[0]}");
-    }
-
-    private void OnMoveUpClick(object sender, RoutedEventArgs e) => MoveExtra(sender, -1);
-    private void OnMoveDownClick(object sender, RoutedEventArgs e) => MoveExtra(sender, 1);
-
-    private void OnRemoveExtraClick(object sender, RoutedEventArgs e)
-    {
-        if (_draft is null || sender is not FrameworkElement { Tag: int i } || i < 0 || i >= _draft.ExtraFolders.Count) return;
-        _draft.ExtraFolders.RemoveAt(i);
-        FillExtraFolders();
-        AfterChange();
-    }
-
-    private void OnCopyDriveClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement { Tag: string url } && url.Length > 0) _shell.CopyToClipboard(url, "Copied Google Drive link");
     }
 
     // ----- Session target -------------------------------------------------------------------------

@@ -25,7 +25,10 @@ public sealed class WatchFolderConfig
 
 public sealed class HubSettings
 {
+    /// <summary>The hub folder: the folder that holds the shared folders, chosen in guided setup or in Settings.</summary>
     [JsonPropertyName("feedback_root")] public string FeedbackRoot { get; set; } = "";
+    /// <summary>Where new agents' home folders are made. Empty: the hub folder's Mailboxes folder.</summary>
+    [JsonPropertyName("mailboxes_root")] public string MailboxesRoot { get; set; } = "";
     [JsonPropertyName("watch_folders")] public List<WatchFolderConfig> WatchFolders { get; set; } = [];
     [JsonPropertyName("alerts_root")] public string AlertsRoot { get; set; } = "";
     [JsonPropertyName("heartbeats_root")] public string HeartbeatsRoot { get; set; } = "";
@@ -450,6 +453,7 @@ public sealed class ConfigStore
         var s = cfg.Settings;
         s.WatchFolders ??= [];
         s.FeedbackRoot ??= "";
+        s.MailboxesRoot ??= "";
         s.AlertsRoot ??= "";
         s.AgentMailInbox ??= "";
         s.AgentMailKeyFile ??= "";

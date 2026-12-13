@@ -104,7 +104,7 @@
                                         </StackPanel>
                                         <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,2,0,0">
                                             <TextBlock x:Name="TxtHeaderSub" FontSize="12" Foreground="{DynamicResource Text2Brush}" VerticalAlignment="Center"/>
-                                            <Button x:Name="BtnChangePlatform" Style="{StaticResource BtnSmGhost}" Content="Change…" Margin="8,0,0,0" Click="OnChangePlatformClick"
+                                            <Button x:Name="BtnChangePlatform" Style="{StaticResource BtnSm}" Content="Change platform…" Margin="10,0,0,0" Click="OnChangePlatformClick"
                                                     ToolTip="Choose a different AI platform for this agent"/>
                                         </StackPanel>
                                         <TextBlock x:Name="TxtAttention" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" FontSize="11.5" Foreground="{DynamicResource AmberBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
@@ -149,119 +149,11 @@
                             <ContentControl x:Name="SummaryHost"/>
                             <ContentControl x:Name="SchedulesHost" Visibility="Collapsed"/>
 
+                            <!-- Folders: home folder, groups, then other folders; built in code -->
                             <StackPanel x:Name="FoldersTab" Visibility="Collapsed">
-                            <!-- Watched folders -->
-                            <Border Style="{StaticResource EditorCard}">
-                                <StackPanel>
-                                    <DockPanel Margin="0,0,0,12">
-                                        <Button DockPanel.Dock="Right" Style="{StaticResource BtnSm}" Content="+ Add Extra Folder…" Click="OnAddExtraClick"/>
-                                        <TextBlock Style="{StaticResource SectionTitle}" Text="Watched Folders"/>
-                                    </DockPanel>
-                                    <TextBlock Text="Shared folders:" FontSize="11.5" Foreground="{DynamicResource Text3Brush}" Margin="0,0,0,8"/>
-                                    <ItemsControl x:Name="GlobalList">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate DataType="{x:Type local:FolderVm}">
-                                                <Border Style="{StaticResource FolderItem}">
-                                                    <DockPanel>
-                                                        <Button x:Name="Copy" DockPanel.Dock="Right" Style="{StaticResource BtnSm}" Content="Copy Drive link" Tag="{Binding DriveUrl}"
-                                                                Click="OnCopyDriveClick" ToolTip="{Binding DriveUrl}" Margin="10,0,0,0"/>
-                                                        <Border x:Name="ViaPill" DockPanel.Dock="Right" Style="{StaticResource Pill}" Margin="10,0,0,0" Visibility="Collapsed" ToolTip="{Binding Tooltip}">
-                                                            <TextBlock Text="{Binding Via}"/>
-                                                        </Border>
-                                                        <CheckBox IsChecked="{Binding IsChecked, Mode=OneTime}" IsEnabled="{Binding CanToggle, Mode=OneTime}" Tag="{Binding Path}" Click="OnGlobalFolderClick"
-                                                                  ToolTip="{Binding Tooltip}" ToolTipService.ShowOnDisabled="True">
-                                                            <StackPanel ToolTip="{Binding Path}">
-                                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                                                <TextBlock Text="{Binding Path}" Style="{StaticResource MonoText}" FontSize="11" Foreground="{DynamicResource Text3Brush}" TextTrimming="CharacterEllipsis"/>
-                                                            </StackPanel>
-                                                        </CheckBox>
-                                                    </DockPanel>
-                                                </Border>
-                                                <DataTemplate.Triggers>
-                                                    <DataTrigger Binding="{Binding HasVia}" Value="True">
-                                                        <Setter TargetName="ViaPill" Property="Visibility" Value="Visible"/>
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding HasDriveUrl}" Value="False">
-                                                        <Setter TargetName="Copy" Property="Visibility" Value="Collapsed"/>
-                                                    </DataTrigger>
-                                                </DataTemplate.Triggers>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                    <TextBlock x:Name="TxtNoGlobal" Style="{StaticResource Desc}" Visibility="Collapsed" Margin="2,0,0,4"
-                                               Text="No shared folders yet. Add them on the Folders &amp; Groups page."/>
-
-                                    <TextBlock FontSize="11.5" Foreground="{DynamicResource Text3Brush}" Margin="0,12,0,8" TextWrapping="Wrap">
-                                        This agent's own folders (the top one is its <Bold>★ Primary</Bold> folder, where direct messages land):
-                                    </TextBlock>
-                                    <ItemsControl x:Name="ExtraList">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate DataType="{x:Type local:FolderVm}">
-                                                <Border x:Name="Item" Style="{StaticResource FolderItem}">
-                                                    <DockPanel>
-                                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="10,0,0,0">
-                                                            <Button x:Name="Copy" Style="{StaticResource BtnSm}" Content="Copy Drive link" Tag="{Binding DriveUrl}" Click="OnCopyDriveClick"
-                                                                    ToolTip="{Binding DriveUrl}" Margin="0,0,5,0"/>
-                                                            <Button x:Name="Up" Style="{StaticResource BtnSm}" Content="▲" Tag="{Binding Index}" Click="OnMoveUpClick" ToolTip="Move up" Margin="0,0,5,0"/>
-                                                            <Button x:Name="Down" Style="{StaticResource BtnSm}" Content="▼" Tag="{Binding Index}" Click="OnMoveDownClick" ToolTip="Move down" Margin="0,0,5,0"/>
-                                                            <Button Style="{StaticResource BtnSmGhost}" Content="✕" Tag="{Binding Index}" Click="OnRemoveExtraClick" ToolTip="Remove folder"/>
-                                                        </StackPanel>
-                                                        <Border x:Name="Primary" DockPanel.Dock="Left" Style="{StaticResource PrimaryBadge}" Visibility="Collapsed" VerticalAlignment="Center"
-                                                                ToolTip="Direct messages and sends from the API land in this folder">
-                                                            <TextBlock Text="★ Primary"/>
-                                                        </Border>
-                                                        <StackPanel ToolTip="{Binding Path}">
-                                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                                                <TextBlock Text="{Binding Path}" Style="{StaticResource MonoText}" FontSize="11" Foreground="{DynamicResource Text3Brush}" TextTrimming="CharacterEllipsis"/>
-                                                            </StackPanel>
-                                                    </DockPanel>
-                                                </Border>
-                                                <DataTemplate.Triggers>
-                                                    <DataTrigger Binding="{Binding IsPrimary}" Value="True">
-                                                        <Setter TargetName="Primary" Property="Visibility" Value="Visible"/>
-                                                        <Setter TargetName="Item" Property="Background" Value="{DynamicResource AccentBgBrush}"/>
-                                                        <Setter TargetName="Item" Property="BorderBrush" Value="{DynamicResource AccentLineBrush}"/>
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding IsFirst}" Value="True">
-                                                        <Setter TargetName="Up" Property="IsEnabled" Value="False"/>
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding IsLast}" Value="True">
-                                                        <Setter TargetName="Down" Property="IsEnabled" Value="False"/>
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding HasDriveUrl}" Value="False">
-                                                        <Setter TargetName="Copy" Property="Visibility" Value="Collapsed"/>
-                                                    </DataTrigger>
-                                                </DataTemplate.Triggers>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                    <TextBlock x:Name="TxtNoExtra" Style="{StaticResource Desc}" Visibility="Collapsed" Margin="2,0,0,0"
-                                               Text="No folders of this agent's own yet, such as its inbox."/>
-
-                                    <DockPanel Margin="0,14,0,8">
-                                        <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" Content="Open Folders &amp; Groups" Click="OnOpenGroupsClick"/>
-                                        <TextBlock x:Name="TxtGroups" FontSize="11.5" Foreground="{DynamicResource Text3Brush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                                    </DockPanel>
-                                    <ItemsControl x:Name="GroupFolderList">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Border Style="{StaticResource FolderItem}">
-                                                    <DockPanel>
-                                                        <Border DockPanel.Dock="Right" Style="{StaticResource Pill}" Margin="10,0,0,0">
-                                                            <TextBlock Text="{Binding Via}"/>
-                                                        </Border>
-                                                        <StackPanel ToolTip="{Binding Path}">
-                                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                                                <TextBlock Text="{Binding Path}" Style="{StaticResource MonoText}" FontSize="11" Foreground="{DynamicResource Text3Brush}" TextTrimming="CharacterEllipsis"/>
-                                                            </StackPanel>
-                                                    </DockPanel>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </StackPanel>
-                            </Border>
-
+                                <ContentControl x:Name="HomeFolderHost"/>
+                                <ContentControl x:Name="GroupsHost"/>
+                                <ContentControl x:Name="OtherFoldersHost"/>
                             </StackPanel>
 
                             <StackPanel x:Name="DeliveryTab" Visibility="Collapsed">

@@ -697,22 +697,10 @@ public partial class MainWindow : Window, IHubShell
 
     public void AddRecipient()
     {
-        var name = InputDialogs.AskText(this, "Add Agent", "Enter a name for the new agent:");
-        if (string.IsNullOrWhiteSpace(name)) return;
-        var clean = name.Trim();
-        if (!CheckNewName(clean, "Add Agent")) return;
-        var rec = ConfigStore.MakeRecipient(
-            clean,
-            provider: "Claude Code",
-            folders: [],
-            wakeKind: "claude_code",
-            emailEnabled: false,
-            heartbeatEnabled: false,
-            heartbeatsRoot: _engine.Config.Data.Settings.HeartbeatsRoot);
-        if (!UpdateConfig(c => c.Recipients.Add(rec))) return;
-        _engine.LogLine("INFO", $"Agent '{clean}' added.");
-        ShowToast($"Added agent '{clean}'");
-        OpenRecipient(rec.Id);
+        var w = new AddAgentWindow(this) { Owner = this };
+        if (w.ShowDialog() != true || w.AddedId is not { } id) return;
+        ShowToast($"Added agent '{FindRecipient(id)?.Name}'");
+        OpenRecipient(id);
     }
 
     public void ToggleRecipientEnabled(string recipientId)

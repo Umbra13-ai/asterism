@@ -59,6 +59,34 @@
                         <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Margin="0,2,0,14" Text="How Asterism looks and behaves on this PC."/>
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="Folders"/>
+                            <Border Style="{StaticResource SettingRow}">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource BtnSm}" Content="Browse…" Click="OnHubBrowseClick" VerticalAlignment="Center"/>
+                                    <StackPanel Margin="0,0,16,0">
+                                        <TextBlock Text="Hub folder" FontWeight="SemiBold"/>
+                                        <TextBlock x:Name="TxtHubPath" Style="{StaticResource MonoText}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,2"/>
+                                        <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Text="The folder that holds the shared folders, chosen in guided setup."/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Style="{StaticResource SettingRow}" BorderThickness="0">
+                                <DockPanel>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button x:Name="BtnMailboxesDefault" Style="{StaticResource BtnSmGhost}" Content="Use default" Click="OnMailboxesDefaultClick" Margin="0,0,6,0"/>
+                                        <Button Style="{StaticResource BtnSm}" Content="Browse…" Click="OnMailboxesBrowseClick"/>
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,16,0">
+                                        <TextBlock Text="Agents' home folders" FontWeight="SemiBold"/>
+                                        <TextBlock x:Name="TxtMailboxesPath" Style="{StaticResource MonoText}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,2"/>
+                                        <TextBlock Style="{StaticResource Desc}" TextWrapping="Wrap" Text="Where Asterism makes a home folder for each agent you add, named after the agent. Notes sent straight to an agent land in its home folder."/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
                             <TextBlock Style="{StaticResource SectionTitle}" Text="Look and feel"/>
                             <Border Style="{StaticResource SettingRow}">
                                 <DockPanel>

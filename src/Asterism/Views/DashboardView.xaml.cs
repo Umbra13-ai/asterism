@@ -27,9 +27,12 @@ public partial class DashboardView : System.Windows.Controls.UserControl
     {
         var s = cfg.Settings;
         bool mailKey = !string.IsNullOrWhiteSpace(s.AgentMailKeyFile) && System.IO.File.Exists(s.AgentMailKeyFile);
-        var steps = s.GuidedSetupDone && !s.WhatsNextDismissed && cfg.Recipients.Count > 0
+        // Settings still to finish show until done; the optional suggestions follow guided setup and Dismiss.
+        var finish = cfg.Recipients.Count > 0 ? GuidedSetup.SettingsToFinish(cfg) : [];
+        var optional = s.GuidedSetupDone && !s.WhatsNextDismissed && cfg.Recipients.Count > 0
             ? GuidedSetup.WhatsNext(cfg, _shell.Engine.Schedules.All().Count, mailKey)
             : [];
+        var steps = finish.Concat(optional).ToList();
         var signature = string.Join("|", steps.Select(x => x.Action + x.Detail));
         if (signature == _whatsNextSignature) return;
         _whatsNextSignature = signature;
@@ -49,9 +52,11 @@ public partial class DashboardView : System.Windows.Controls.UserControl
             item.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
             row.Children.Add(item);
         }
-        var dismiss = Kit.Btn("Dismiss", () => _shell.UpdateConfig(c => c.Settings.WhatsNextDismissed = true), "BtnSmGhost", "Hide this card. Each item also goes by itself once it's done.");
-        var head = Kit.Split(Kit.Col(Kit.Text("What's next in Asterism", 14, bold: true),
-            Kit.Text("A few things worth setting up now that your agents are in.", 12, "Text2Brush").Margin(0, 2, 0, 10)), dismiss);
+        var dismiss = optional.Count == 0 ? null
+            : Kit.Btn("Dismiss", () => _shell.UpdateConfig(c => c.Settings.WhatsNextDismissed = true), "BtnSmGhost",
+                finish.Count > 0 ? "Hide the suggestions. Settings still to finish stay until they're done." : "Hide this card. Each item also goes by itself once it's done.");
+        var head = Kit.Split(Kit.Col(Kit.Text(optional.Count == 0 ? "Finish setting up Asterism" : "What's next in Asterism", 14, bold: true),
+            Kit.Text(optional.Count == 0 ? "A setting that needs a choice from you, such as one added by an update." : "A few things worth setting up now that your agents are in.", 12, "Text2Brush").Margin(0, 2, 0, 10)), dismiss);
         WhatsNextHost.Content = Kit.Card(Kit.Col(head, row));
     }
 

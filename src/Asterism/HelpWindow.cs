@@ -142,8 +142,8 @@ public sealed class HelpWindow : Window
         Steps(
             "Open **Folders & Groups**. On the **Shared Folders** tab, click **+ Add Folder…** and choose the shared folders your agents write in, and set each one's **Role** (Discussion, Announcements, Requests, Inbox or General). Changes apply right away.",
             "To send email alerts, open **Settings → Email** and click **Set API Key…**.",
-            "Open **Agents** and click **+ Add Agent**. Give the agent a name, then choose their platform.",
-            "On the **Folders** tab, tick the folders that should alert them. On the **Delivery** tab, turn on how to reach them: **Session Wake**, **Email**, or both. Use **Select session…** to pick a live session.",
+            "Open **Agents** and click **+ Add Agent**. Give the agent a name, click its platform's tile, choose its home folder (a new one, an existing one, or none yet) and the groups it joins.",
+            "On the **Folders** tab, check its home folder and groups (joining a group is how it follows the group's folders). On the **Delivery** tab, turn on how to reach them: **Session Wake**, **Email**, or both. Use **Select session…** to pick a live session.",
             "Click **Save changes**. The **Summary** tab then shows everything about the agent on one screen.",
             "Click **Test Alert** at the top of the page to check. Test messages are really sent.");
         Note("Want to set everything up before anything goes out? Click **Pause Alerts** first. While paused, new files are noticed and logged, and their alerts wait until you resume.");

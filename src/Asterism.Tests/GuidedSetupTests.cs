@@ -139,4 +139,28 @@ public sealed class GuidedSetupTests : IDisposable
         Assert.Equal(64, name.Length);
         Assert.True(ConfigStore.IsValidRecipientName(name, out _));
     }
+
+    [Fact]
+    public void SuggestedHomeFolder_IsInTheHubsMailboxes_OrTheFolderSetInSettings()
+    {
+        var cfg = new HubConfig();
+        cfg.Recipients.Add(new RecipientConfig { Name = "Ada", ExtraFolders = [@"D:\Elsewhere\Ada"] });
+        Assert.Null(GuidedSetup.SuggestedHomeFolder(cfg, "Bram")); // no hub folder: nothing is guessed from other agents
+
+        cfg.Settings.FeedbackRoot = @"C:\Hub";
+        Assert.Equal(Path.Combine(@"C:\Hub", GuidedSetup.MailboxesFolder, "Bram"), GuidedSetup.SuggestedHomeFolder(cfg, "Bram"));
+
+        cfg.Settings.MailboxesRoot = @"C:\Hub\Inboxes";
+        Assert.Equal(@"C:\Hub\Inboxes\Bram", GuidedSetup.SuggestedHomeFolder(cfg, "Bram"));
+        Assert.Null(GuidedSetup.SuggestedHomeFolder(cfg, "bad/name"));
+    }
+
+    [Fact]
+    public void SettingsToFinish_AsksForTheHubFolder_UntilItIsSet()
+    {
+        var cfg = new HubConfig();
+        Assert.Equal("hub", Assert.Single(GuidedSetup.SettingsToFinish(cfg)).Action);
+        cfg.Settings.FeedbackRoot = @"C:\Hub";
+        Assert.Empty(GuidedSetup.SettingsToFinish(cfg));
+    }
 }

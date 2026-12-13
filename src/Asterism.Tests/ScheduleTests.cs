@@ -372,5 +372,9 @@ public sealed class ScheduleTests : IDisposable
         Assert.True(cfg.Recipients[0].Connector.UseMcp);
         Assert.False(cfg.Recipients[0].Connector.UseApi);
         Assert.Equal(15, cfg.Settings.ScheduleMinMinutes);
+        Assert.False(cfg.Settings.ScheduleFullControlNeedOk);
+        Assert.Null(cfg.Recipients[0].Connector.SchedulesNeedOk);
+        Assert.Equal("", cfg.Settings.MailboxesRoot);
+        Assert.Null(GuidedSetup.MailboxesParent(cfg)); // no hub folder set: the Now page asks for one
     }
 }
