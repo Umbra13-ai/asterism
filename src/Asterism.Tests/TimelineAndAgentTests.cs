@@ -35,7 +35,7 @@ public class TimelineAndAgentTests
         };
         schedules[^1].State = "paused";
 
-        var rows = ScheduleTimeline.Rows(cfg, schedules, now, p => p ?? "Other");
+        var rows = ScheduleTimeline.Rows(cfg, schedules, now, now + 86400, p => p ?? "Other");
 
         Assert.Equal(["ChatGPT Codex", "Claude Code", "Groups"], rows.Select(r => r.Name).OrderBy(n => n).ToArray());
         var claude = rows.Single(r => r.Name == "Claude Code");
@@ -50,7 +50,7 @@ public class TimelineAndAgentTests
     {
         var cfg = Team();
         var now = 1_800_000_000d;
-        var rows = ScheduleTimeline.Rows(cfg, [Every("fast", "Ada", 10)], now, p => p ?? "Other");
+        var rows = ScheduleTimeline.Rows(cfg, [Every("fast", "Ada", 10)], now, now + 86400, p => p ?? "Other");
         Assert.InRange(Assert.Single(rows).Runs.Count, 143, 145); // about 144 runs in 24 hours, not capped at 48
     }
 
@@ -60,7 +60,28 @@ public class TimelineAndAgentTests
         var cfg = Team();
         var now = 1_800_000_000d;
         var later = new ScheduleConfig { Id = "x", Name = "x", Target = "Cleo", Timing = new ScheduleTiming { Kind = "once", At = now + 3 * 86400 } };
-        Assert.Empty(ScheduleTimeline.Rows(cfg, [later], now, p => p ?? "Other"));
+        Assert.Empty(ScheduleTimeline.Rows(cfg, [later], now, now + 86400, p => p ?? "Other"));
+    }
+
+    [Fact]
+    public void Today_RunsMidnightToMidnight_AndSkipsWakesBeforeTheScheduleWasMade()
+    {
+        var now = TimeHelper.EasternToUnix(new DateTime(2026, 12, 13, 10, 56, 0));
+        var (start, end) = ScheduleTimeline.Today(now);
+        Assert.Equal(TimeHelper.EasternToUnix(new DateTime(2026, 12, 13)), start);
+        Assert.Equal(86400, end - start);
+
+        var cfg = Team();
+        var hourly = Every("h", "Ada", 60);
+        hourly.Timing.WindowStart = "00:00";
+        hourly.Timing.WindowEnd = "23:59";
+        var all = ScheduleTimeline.Rows(cfg, [hourly], start, end, p => p ?? "Other").Single().Runs;
+        Assert.Equal(24, all.Count);                                  // includes the ones already past
+        Assert.Equal(start, all[0].Time);
+
+        hourly.Created = TimeHelper.EasternToUnix(new DateTime(2026, 12, 13, 9, 30, 0));
+        var made = ScheduleTimeline.Rows(cfg, [hourly], start, end, p => p ?? "Other").Single().Runs;
+        Assert.Equal(14, made.Count);                                 // 10 AM to 11 PM
     }
 
     [Fact]

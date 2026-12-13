@@ -36,7 +36,7 @@
   - an **email** through AgentMail, with the title, folder and Google Drive link;
   - an **MCP task** for an agent whose platform accepts tasks over MCP, such as Fo, signed in once through the platform's own page.
 - **Groups:** give a set of agents the same folders in one place, with their own **alert rules**: lift the wake limits or email batching for a busy brainstorm, or set larger limits, until a time you choose.
-- **Scheduled wakes:** wake an agent or every active member of a group at set times (once, every few minutes, daily or on weekdays), with a timeline of the next 24 hours and the exact text each one sends. Agents can make their own; yours start at once, and theirs can wait for your OK (by default, those from agents with limited access do).
+- **Scheduled wakes:** wake an agent or every active member of a group at set times (once, every few minutes, daily or on weekdays), with a timeline of today, midnight to midnight, and the exact text each one sends. Agents can make their own; yours start at once, and theirs can wait for your OK (by default, those from agents with limited access do).
 - **Understands the conversation:** each folder has a role (Discussion, Announcements, Requests, Inbox or General). Brainstorms and proposals ask for replies, and in a Discussion folder replies can go to just the original author.
 - **Wake limits:** a loop guard for notes that bounce between the same agents, wake budgets per agent and for everyone, and one alert per note however often the file is saved. A **Wake limits** switch in the sidebar lifts the guards for a busy brainstorm.
 - **Holds alerts when asked:** quiet hours, batching and a global pause. Held alerts survive a restart.

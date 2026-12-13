@@ -24,6 +24,7 @@ public sealed class SchedulesView : UserControl
     private readonly WrapPanel _chips = new();
     private List<TimelineRow> _timelineRows = [];
     private int _timelineWakes;
+    private double _dayStart, _dayEnd;
 
     public void Init(IHubShell shell)
     {
@@ -34,7 +35,7 @@ public sealed class SchedulesView : UserControl
 
         _timeline.SizeChanged += (_, _) => DrawTimeline();
         var timelineCard = Kit.Card(Kit.Col(
-            Kit.Split(Kit.Row(Kit.Text("Next 24 hours", 13.5, bold: true), _timelineSub.Margin(8, 0, 0, 0)), _nowText),
+            Kit.Split(Kit.Row(Kit.Text("Today", 13.5, bold: true), _timelineSub.Margin(8, 0, 0, 0)), _nowText),
             _timeline.Margin(0, 10, 0, 0)));
 
         var content = Kit.Col(
@@ -84,10 +85,11 @@ public sealed class SchedulesView : UserControl
         }
 
         // Timeline
-        _timelineRows = ScheduleTimeline.Rows(cfg, all, now, p => Platforms.ForDisplay(p).Name);
-        _timelineWakes = _timelineRows.Sum(r => r.Runs.Count);
+        (_dayStart, _dayEnd) = ScheduleTimeline.Today(now);
+        _timelineRows = ScheduleTimeline.Rows(cfg, all, _dayStart, _dayEnd, p => Platforms.ForDisplay(p).Name);
+        _timelineWakes = _timelineRows.Sum(r => r.Runs.Count(x => x.Time > now));
         var targets = all.Where(s => s.State == "active").Select(s => (s.TargetIsGroup, s.Target)).Distinct().ToList();
-        _timelineSub.Text = $"· {_timelineWakes} upcoming wake{(_timelineWakes == 1 ? "" : "s")}" +
+        _timelineSub.Text = $"· {_timelineWakes} wake{(_timelineWakes == 1 ? "" : "s")} left today" +
                             (targets.Count > 0 ? " (" + Plural(targets.Count(t => t.TargetIsGroup), "group") + ", " + Plural(targets.Count(t => !t.TargetIsGroup), "agent") + ")" : "");
         _nowText.Text = "Now: " + TimeHelper.FromUnixSecondsEastern(now).ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture) + " Eastern";
         DrawTimeline();
@@ -243,7 +245,7 @@ public sealed class SchedulesView : UserControl
     private const double RowHeight = 20, LabelWidth = 124, AxisHeight = 16;
 
     /// <summary>
-    /// The next 24 hours, one compact row per platform with a wake coming up, in the platform's colour, and one row
+    /// Today, midnight to midnight, one compact row per platform with a wake today, in the platform's colour, and one row
     /// for group wakes (green). A single wake is a tick; wakes 30 minutes or less apart are drawn as a comb (a faint bar with a tick per wake). Hover for details,
     /// click to edit the schedule.
     /// </summary>
@@ -255,13 +257,14 @@ public sealed class SchedulesView : UserControl
         if (w < LabelWidth + 50) return;
         double plot = w - LabelWidth - 4;
         var now = TimeHelper.UnixNow();
-        var start = TimeHelper.FromUnixSecondsEastern(now);
-        double X(double t) => LabelWidth + Math.Clamp((t - now) / 86400, 0, 1) * plot;
+        if (_dayEnd <= _dayStart) (_dayStart, _dayEnd) = ScheduleTimeline.Today(now);
+        double span = _dayEnd - _dayStart;
+        double X(double t) => LabelWidth + Math.Clamp((t - _dayStart) / span, 0, 1) * plot;
         double rowsBottom = Math.Max(1, _timelineRows.Count) * RowHeight;
 
-        // Hour grid: faint lines through every row, labels once at the bottom.
-        var firstTick = start.Date.AddHours(Math.Ceiling(start.TimeOfDay.TotalHours / 3) * 3);
-        for (var t = firstTick; t < start.AddHours(24); t = t.AddHours(3))
+        // Hour grid, midnight to midnight: faint lines through every row, labels once at the bottom.
+        var midnight = TimeHelper.FromUnixSecondsEastern(_dayStart).Date;
+        for (var t = midnight; t < midnight.AddDays(1); t = t.AddHours(3))
         {
             double x = X(TimeHelper.EasternToUnix(t));
             var line = new Rectangle { Width = 1, Height = rowsBottom }.Brush(Shape.FillProperty, "LineBrush");
@@ -273,9 +276,18 @@ public sealed class SchedulesView : UserControl
             _timeline.Children.Add(label);
         }
 
+        // Now: a line down through every row; wakes before it have already happened and are dimmed.
+        if (now >= _dayStart && now < _dayEnd)
+        {
+            var nowLine = new Rectangle { Width = 2, Height = rowsBottom, ToolTip = "Now" }.Brush(Shape.FillProperty, "AccentBrush");
+            Canvas.SetLeft(nowLine, X(now) - 1);
+            Panel.SetZIndex(nowLine, 1);
+            _timeline.Children.Add(nowLine);
+        }
+
         if (_timelineRows.Count == 0)
         {
-            var none = Kit.Text("No wakes in the next 24 hours.", 11.5, "Text3Brush");
+            var none = Kit.Text("No wakes today.", 11.5, "Text3Brush");
             Canvas.SetTop(none, 2);
             _timeline.Children.Add(none);
             return;
@@ -329,7 +341,7 @@ public sealed class SchedulesView : UserControl
                         _timeline.Children.Add(spine);
                         foreach (var t in times.Where(t => t >= seg.Start && t <= seg.End))
                         {
-                            var tooth = new Border { Width = 2, Height = 10, CornerRadius = new CornerRadius(1), Background = color, IsHitTestVisible = false };
+                            var tooth = new Border { Width = 2, Height = 10, CornerRadius = new CornerRadius(1), Background = color, IsHitTestVisible = false, Opacity = t <= now ? 0.35 : 1 };
                             Canvas.SetLeft(tooth, X(t) - 1);
                             Canvas.SetTop(tooth, top + RowHeight / 2 - 5);
                             _timeline.Children.Add(tooth);
@@ -342,7 +354,8 @@ public sealed class SchedulesView : UserControl
                     else
                     {
                         tip = $"{Who(s)} · {s.Name}\n{Kit.When(seg.Start)}";
-                        mk = new Border { Width = 3, Height = 12, CornerRadius = new CornerRadius(1.5), Background = color };
+                        mk = new Border { Width = 3, Height = 12, CornerRadius = new CornerRadius(1.5), Background = color, Opacity = seg.Start <= now ? 0.35 : 1 };
+                        if (seg.Start <= now) tip += " (done)";
                         Canvas.SetLeft(mk, x1 - 1.5);
                         Canvas.SetTop(mk, top + RowHeight / 2 - 6);
                     }

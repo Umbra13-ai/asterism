@@ -12,19 +12,28 @@ public static class ScheduleTimeline
     /// <summary>Wakes this close together (or closer) are drawn as one bar.</summary>
     public const double JoinSeconds = 30 * 60;
 
-    /// <summary>
-    /// The rows for the <paramref name="hours"/> after <paramref name="now"/>: one per platform with a wake coming up
-    /// (named by <paramref name="platformName"/> from the agent's provider) and one "Groups" row for group wakes.
-    /// Only active schedules count; rows without a wake in the window are left out. Rows are ordered by their first wake.
-    /// </summary>
-    public static List<TimelineRow> Rows(HubConfig cfg, IEnumerable<ScheduleConfig> schedules, double now,
-        Func<string?, string> platformName, double hours = 24)
+    /// <summary>Today in Eastern time, midnight to the next midnight, as Unix seconds (23 or 25 hours on clock-change days).</summary>
+    public static (double Start, double End) Today(double now)
     {
-        var end = now + hours * 3600;
-        // Enough runs to cover the window at the shortest allowed spacing (at least one a minute).
-        var maxRuns = (int)(hours * 60 / Math.Max(1, cfg.Settings.ScheduleMinMinutes)) + 2;
+        var day = TimeHelper.FromUnixSecondsEastern(now).Date;
+        return (TimeHelper.EasternToUnix(day), TimeHelper.EasternToUnix(day.AddDays(1)));
+    }
+
+    /// <summary>
+    /// The rows for the wakes from <paramref name="from"/> up to <paramref name="to"/>: one per platform with a wake in
+    /// that time (named by <paramref name="platformName"/> from the agent's provider) and one "Groups" row for group wakes.
+    /// Only active schedules count, and none before the schedule was made; rows without a wake are left out.
+    /// Rows are ordered by their first wake.
+    /// </summary>
+    public static List<TimelineRow> Rows(HubConfig cfg, IEnumerable<ScheduleConfig> schedules, double from, double to,
+        Func<string?, string> platformName)
+    {
+        // Enough runs to cover the time at the shortest allowed spacing (at least one a minute).
+        var maxRuns = (int)((to - from) / 60 / Math.Max(1, cfg.Settings.ScheduleMinMinutes)) + 2;
         return schedules.Where(s => s.State == "active")
-            .SelectMany(s => ScheduleClock.NextRuns(s.Timing, now, maxRuns).Where(t => t <= end).Select(t => (Schedule: s, Time: t)))
+            .SelectMany(s => ScheduleClock.NextRuns(s.Timing, from - 1, maxRuns)
+                .Where(t => t >= from && t < to && (s.Created <= 0 || t >= s.Created))
+                .Select(t => (Schedule: s, Time: t)))
             .GroupBy(r => r.Schedule.TargetIsGroup ? "" : platformName(ScheduleTargets.Agent(cfg, r.Schedule)?.Provider))
             .Select(g => new TimelineRow(g.Key.Length == 0 ? "Groups" : g.Key, g.Key.Length == 0, g.OrderBy(r => r.Time).ToList()))
             .OrderBy(r => r.Runs[0].Time)
