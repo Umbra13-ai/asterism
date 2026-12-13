@@ -264,25 +264,31 @@ public sealed class SchedulesView : UserControl
 
         // Hour grid, midnight to midnight: faint lines through every row, labels once at the bottom.
         var midnight = TimeHelper.FromUnixSecondsEastern(_dayStart).Date;
+        bool nowShown = now >= _dayStart && now < _dayEnd;
         for (var t = midnight; t < midnight.AddDays(1); t = t.AddHours(3))
         {
             double x = X(TimeHelper.EasternToUnix(t));
+            bool underNow = nowShown && Math.Abs(x - X(now)) < 34; // the Now label takes this spot
             var line = new Rectangle { Width = 1, Height = rowsBottom }.Brush(Shape.FillProperty, "LineBrush");
             Canvas.SetLeft(line, x);
             _timeline.Children.Add(line);
             var label = Kit.Text(t.ToString("h tt", System.Globalization.CultureInfo.InvariantCulture), 10, "Text3Brush");
             Canvas.SetLeft(label, Math.Min(Math.Max(LabelWidth, x - 12), w - 34));
             Canvas.SetTop(label, rowsBottom + 1);
-            _timeline.Children.Add(label);
+            if (!underNow) _timeline.Children.Add(label);
         }
 
         // Now: a line down through every row; wakes before it have already happened and are dimmed.
-        if (now >= _dayStart && now < _dayEnd)
+        if (nowShown)
         {
             var nowLine = new Rectangle { Width = 2, Height = rowsBottom, ToolTip = "Now" }.Brush(Shape.FillProperty, "AccentBrush");
             Canvas.SetLeft(nowLine, X(now) - 1);
             Panel.SetZIndex(nowLine, 1);
             _timeline.Children.Add(nowLine);
+            var nowLabel = Kit.Text("Now " + Clock(now), 10, "AccentBrush", true);
+            Canvas.SetLeft(nowLabel, Math.Min(Math.Max(LabelWidth, X(now) - 26), w - 60));
+            Canvas.SetTop(nowLabel, rowsBottom + 1);
+            _timeline.Children.Add(nowLabel);
         }
 
         if (_timelineRows.Count == 0)
