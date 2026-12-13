@@ -193,8 +193,17 @@ public sealed class LocalApiServer : IDisposable
                 return;
             }
 
+            // The owner's token, or an agent's own key (from the Permissions page) with API access turned on.
+            RecipientConfig? agent = null;
             if (!HasValidToken(req))
-                throw new RequestError(401, "unauthorized", $"Send the token from the {ApiToken.FileName} file in Asterism's data folder in header {ApiToken.HeaderName}.");
+            {
+                var bearer = req.Headers["Authorization"] ?? "";
+                var key = bearer.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? bearer[7..].Trim() : req.Headers[ApiToken.HeaderName];
+                agent = ConnectorKeys.Find(_engine.Config.Data, key, "api");
+                if (agent is null)
+                    throw new RequestError(401, "unauthorized", $"Send the owner's token from the {ApiToken.FileName} file in Asterism's data folder in header {ApiToken.HeaderName}, or your own agent key as 'Authorization: Bearer <key>'.");
+                _engine.NoteConnectorUse(agent.Name);
+            }
 
             if (method is "POST" or "PUT" or "PATCH")
             {
@@ -203,8 +212,22 @@ public sealed class LocalApiServer : IDisposable
                     throw new RequestError(415, "unsupported_media_type", "Send the body as Content-Type: application/json.");
             }
 
-            var x = new ApiExchange(method is "POST" or "PUT" or "PATCH" ? ReadBody(req) : "", fullControl: false);
-            Route(x, method, path);
+            var body = method is "POST" or "PUT" or "PATCH" ? ReadBody(req) : "";
+            ApiExchange x;
+            if (agent is null)
+            {
+                x = new ApiExchange(body, fullControl: false, ScheduleCaller.OwnerApi);
+                Route(x, method, path);
+            }
+            else
+            {
+                bool full = agent.Connector.FullControl;
+                x = new ApiExchange(body, full, new ScheduleCaller(agent.Name, full, "api"));
+                if (full) Route(x, method, path);
+                else RouteLimited(x, agent, method, path);
+                if (method != "GET")
+                    _engine.LogLine("INFO", $"Local API: {agent.Name} ({(full ? "full control" : "limited")}) ran {method} {path} -> {(x.Answered ? x.Status : 404)}.");
+            }
             if (!x.Answered) throw new RequestError(404, "not_found", $"No endpoint {method} {path}. See GET /api/docs.");
             if (x.Warning is not null) ctx.Response.AddHeader(WarningHeader, x.Warning);
             WriteJson(ctx.Response, x.Status, x.Payload!);
@@ -229,7 +252,10 @@ public sealed class LocalApiServer : IDisposable
         app = "Asterism",
         version = AsterismEngine.AppVersion,
         base_url = $"http://127.0.0.1:{Port}",
-        authentication = $"Every endpoint below except /api/docs needs header {ApiToken.HeaderName} with the contents of the {ApiToken.FileName} file in Asterism's data folder. Bodies must be application/json, at most {MaxBodyBytes / 1024} KB.",
+        authentication = $"Every endpoint below except /api/docs needs either the owner's token (header {ApiToken.HeaderName} with the contents of the {ApiToken.FileName} file in Asterism's data folder) " +
+            "or an agent's own key, given on the Permissions page with API access turned on, sent as 'Authorization: Bearer <key>'. " +
+            "An agent key with full control can use every endpoint; a limited key can use GET /api/version, GET|PATCH /api/me, POST /api/send (as itself) and its own /api/schedules. " +
+            $"Bodies must be application/json, at most {MaxBodyBytes / 1024} KB.",
         endpoints = new[]
         {
             "GET /api/docs - this endpoint list",
@@ -248,10 +274,17 @@ public sealed class LocalApiServer : IDisposable
             "POST /api/groups - create a group { name, members?, paused_members?, folders? }",
             "GET /api/groups/{name} - one group",
             "PUT|PATCH /api/groups/{name} - change a group: name, members, paused_members, folders (each replaces the list), " +
-                "or add_members, remove_members, pause_members, resume_members, add_folders, remove_folders (each changes only the names or folders given)",
+                "or add_members, remove_members, pause_members, resume_members, add_folders, remove_folders (each changes only the names or folders given), " +
+                "or alert_rules {wake_mode: app|off|custom, wakes_per_hour, wakes_per_day, replies_in_a_row, wake_until, batch_mode: agent|now|custom, batch_minutes, batch_until} for alerts from the group's folders",
             "DELETE /api/groups/{name} - remove a group; its members keep their own folders",
             "POST /api/send - one-off alert written as a box file { recipient, topic, message, sender?, needs_reply? }. " +
-                "recipient may be a group name: the alert goes once to each member that is turned on and not paused, except the sender"
+                "recipient may be a group name: the alert goes once to each member that is turned on and not paused, except the sender",
+            "GET /api/me - (agent keys) your own entry, groups and folders; PATCH /api/me changes your enabled, quiet_hours and batching",
+            "GET /api/schedules - the scheduled wakes you can see, each with exact_text (word for word what is sent), when_text and next_runs_et",
+            "POST /api/schedules - make a scheduled wake { name, target?, target_is_group?, when: {kind: once|every|daily|weekdays, at?, every_minutes?, window_start?, window_end?, times?}, prompt, if_missed?: skip|once, max_runs?, end_at? }. " +
+                "Times are Eastern; at and end_at take Unix seconds or \"yyyy-MM-dd HH:mm\". Schedules an agent makes may wait for the owner's OK (state \"waiting\")",
+            "GET|PATCH|DELETE /api/schedules/{id} - one schedule; PATCH sends only the fields that change",
+            "POST /api/schedules/{id}/pause | resume | run-now - pause, resume, or run once now; POST /api/schedules/{id}/approve - the owner approves a waiting schedule"
         },
         notes = new[]
         {
@@ -480,7 +513,143 @@ public sealed class LocalApiServer : IDisposable
             return;
         }
 
+        if (RouteSchedules(x, method, path)) return;
+
         throw new RequestError(404, "not_found", $"Unknown route: {method} {path}");
+    }
+
+    /// <summary>
+    /// What an agent without full control may do with its own key: see the version and its own entry, change its own
+    /// quiet hours, batching and whether it is on, send one-off alerts as itself, and work with its own schedules.
+    /// </summary>
+    private void RouteLimited(ApiExchange x, RecipientConfig agent, string method, string path)
+    {
+        var config = _engine.Config;
+        if (method == "GET" && path == "/api/version")
+        {
+            x.Respond(200, new { app = "Asterism", version = AsterismEngine.AppVersion });
+            return;
+        }
+        if (path == "/api/me")
+        {
+            var revision = config.Revision;
+            var candidate = config.CloneData();
+            var me = candidate.Recipients.FirstOrDefault(r => r.Id == agent.Id) ?? throw new RequestError(404, "not_found", "Your entry was removed.");
+            if (method == "GET")
+            {
+                x.Respond(200, RecipientWithGroups(candidate, me));
+                return;
+            }
+            if (method == "PATCH")
+            {
+                using var doc = JsonDocument.Parse(x.Body);
+                var root = RequireObject(doc.RootElement);
+                RejectUnknown(root, "", ["enabled", "quiet_hours", "batching"]);
+                ApplyRecipientPatch(me, root, candidate, false);
+                Commit(config.Replace(candidate, revision));
+                _engine.LogLine("INFO", $"{agent.Name} changed its own settings via the local API ({string.Join(", ", root.EnumerateObject().Select(p => p.Name))}).");
+                x.Respond(200, RecipientWithGroups(config.Data, config.Data.Recipients.First(r => r.Id == agent.Id)));
+                return;
+            }
+        }
+        if (method == "POST" && path == "/api/send")
+        {
+            using var doc = JsonDocument.Parse(x.Body);
+            var root = RequireObject(doc.RootElement);
+            RejectUnknown(root, "", ["recipient", "topic", "message", "needs_reply"]);
+            var report = _engine.SendToTarget(OptionalString(root, "recipient") ?? "", OptionalString(root, "topic") ?? "",
+                OptionalString(root, "message") ?? "", agent.Name, OptionalBool(root, "needs_reply") ?? false);
+            x.Respond(report.AnyOk ? 200 : 400, new
+            {
+                ok = report.AllOk,
+                results = report.Results.Select(r => new { recipient = r.Recipient, ok = r.Result.Ok, outcome = r.Result.Status, detail = r.Result.Detail }).ToList()
+            });
+            return;
+        }
+        if (RouteSchedules(x, method, path)) return;
+        throw new RequestError(403, "not_allowed",
+            "Your key has limited access: GET /api/version, GET|PATCH /api/me, POST /api/send and /api/schedules. The owner can give full control on the Permissions page.");
+    }
+
+    /// <summary>The schedule endpoints. The engine decides what each caller may do (see AsterismEngine.SaveSchedule).</summary>
+    private bool RouteSchedules(ApiExchange x, string method, string path)
+    {
+        if (!path.StartsWith("/api/schedules", StringComparison.OrdinalIgnoreCase)) return false;
+        var caller = x.Caller;
+        var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries); // api, schedules, {id}, {action}
+        if (parts.Length == 2)
+        {
+            if (method == "GET") { x.Respond(200, _engine.SchedulesFor(caller).Select(ScheduleJson).ToList()); return true; }
+            if (method == "POST")
+            {
+                var req = ParseSchedule(x.Body);
+                var (ok, error, saved) = _engine.SaveSchedule(caller, null, req);
+                if (!ok) throw new RequestError(400, "invalid_schedule", error);
+                x.Respond(201, ScheduleJson(saved!));
+                return true;
+            }
+            return false;
+        }
+        var id = Uri.UnescapeDataString(parts[2]);
+        var current = _engine.Schedules.Get(id);
+        if (current is null || !_engine.CanSee(caller, current, _engine.Config.Data))
+            throw new RequestError(404, "not_found", $"Schedule '{id}' not found.");
+        if (parts.Length == 3)
+        {
+            if (method == "GET") { x.Respond(200, ScheduleJson(current)); return true; }
+            if (method is "PATCH" or "PUT")
+            {
+                var (ok, error, saved) = _engine.SaveSchedule(caller, id, ParseSchedule(x.Body));
+                if (!ok) throw new RequestError(400, "invalid_schedule", error);
+                x.Respond(200, ScheduleJson(saved!));
+                return true;
+            }
+            if (method == "DELETE")
+            {
+                var (ok, error) = _engine.DeleteSchedule(caller, id);
+                if (!ok) throw new RequestError(403, "not_allowed", error);
+                x.Respond(200, new { deleted = id });
+                return true;
+            }
+            return false;
+        }
+        if (parts.Length == 4 && method == "POST")
+        {
+            (bool Ok, string Detail) r = parts[3].ToLowerInvariant() switch
+            {
+                "pause" => _engine.SetSchedulePaused(caller, id, true),
+                "resume" => _engine.SetSchedulePaused(caller, id, false),
+                "run-now" => _engine.RunScheduleNow(caller, id),
+                "approve" when caller.IsOwner => _engine.ApproveSchedule(id),
+                "approve" => (false, "Only the owner approves schedules."),
+                _ => throw new RequestError(404, "not_found", $"No schedule action '{parts[3]}'. Actions: pause, resume, run-now, approve.")
+            };
+            if (!r.Ok) throw new RequestError(400, "not_done", r.Detail);
+            var after = _engine.Schedules.Get(id);
+            x.Respond(200, after is null ? new { ok = true, detail = r.Detail } : ScheduleJson(after));
+            return true;
+        }
+        return false;
+    }
+
+    private static ScheduleRequest ParseSchedule(string body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        try { return ScheduleRequest.FromJson(doc.RootElement); }
+        catch (FormatException ex) { throw new RequestError(400, "invalid_field", ex.Message); }
+    }
+
+    /// <summary>A schedule as the API shows it, with the exact text it sends and its next runs in Eastern time.</summary>
+    private JsonNode ScheduleJson(ScheduleConfig s)
+    {
+        var cfg = _engine.Config.Data;
+        var node = JsonSerializer.SerializeToNode(s, JsonOpts)!.AsObject();
+        node["target"] = ScheduleTargets.Name(cfg, s);
+        node["exact_text"] = ScheduleText.Build(s, cfg.Settings.OwnerName);
+        node["when_text"] = ScheduleClock.Describe(s.Timing);
+        node["next_runs_et"] = new JsonArray(ScheduleClock.NextRuns(s.Timing, TimeHelper.UnixNow(), s.State == "active" ? 3 : 0)
+            .Select(t => (JsonNode)JsonValue.Create(TimeHelper.FormatDateTime(t))!).ToArray());
+        return node;
     }
 
     /// <summary>Response header that carries a warning about an accepted change (the body stays the recipient record).</summary>
@@ -516,9 +685,11 @@ public sealed class LocalApiServer : IDisposable
     }
 
     /// <summary>One API request, independent of how it arrived (local HTTP or the MCP connector).</summary>
-    private sealed class ApiExchange(string body, bool fullControl)
+    private sealed class ApiExchange(string body, bool fullControl, ScheduleCaller caller)
     {
         public string Body { get; } = body;
+        /// <summary>Who is asking: the owner, or an agent (for schedules, whose rules depend on it).</summary>
+        public ScheduleCaller Caller { get; } = caller;
         /// <summary>An agent the owner gave full control: the owner-only settings may be changed too.</summary>
         public bool FullControl { get; } = fullControl;
         public int Status { get; private set; } = 404;
@@ -539,12 +710,12 @@ public sealed class LocalApiServer : IDisposable
     /// <paramref name="fullControl"/> the owner-only settings may be changed as well. Returns the HTTP status and the
     /// JSON answer, plus any warning the local API would send in its header.
     /// </summary>
-    public (int Status, string Json, string? Warning) Execute(string method, string path, string? body, bool fullControl)
+    public (int Status, string Json, string? Warning) Execute(string method, string path, string? body, bool fullControl, ScheduleCaller? caller = null)
     {
         method = (method ?? "GET").Trim().ToUpperInvariant();
         path = "/" + (path ?? "").Trim().Trim('/');
         if (path == "/") path = "/api/docs";
-        var x = new ApiExchange(body ?? "", fullControl);
+        var x = new ApiExchange(body ?? "", fullControl, caller ?? ScheduleCaller.OwnerApi);
         try
         {
             if (method == "GET" && path == "/api/docs") x.Respond(200, Docs());
@@ -670,7 +841,8 @@ public sealed class LocalApiServer : IDisposable
     }
 
     /// <summary>The wake guards stop agents waking each other without end, so only the owner changes them (in the window).</summary>
-    private static readonly string[] OwnerOnlySettingsKeys = ["wake_limit_per_hour", "wake_limit_per_day", "team_wake_limit_per_hour", "loop_hop_limit", "wake_guards_enabled", "owner_name"];
+    private static readonly string[] OwnerOnlySettingsKeys = ["wake_limit_per_hour", "wake_limit_per_day", "team_wake_limit_per_hour", "loop_hop_limit", "wake_guards_enabled", "owner_name",
+        "schedule_min_minutes", "schedule_max_per_target", "schedule_agents_need_ok"];
 
     private static void ApplySettingsPatch(HubSettings s, JsonElement root, bool fullControl = false)
     {
@@ -687,6 +859,9 @@ public sealed class LocalApiServer : IDisposable
             if (OptionalInt(root, "loop_hop_limit") is { } hop) s.LoopHopLimit = hop;
             if (OptionalBool(root, "wake_guards_enabled") is { } guards) s.WakeGuardsEnabled = guards;
             if (OptionalString(root, "owner_name") is { } owner) s.OwnerName = owner.Trim();
+            if (OptionalInt(root, "schedule_min_minutes") is { } smin) s.ScheduleMinMinutes = smin;
+            if (OptionalInt(root, "schedule_max_per_target") is { } smax) s.ScheduleMaxPerTarget = smax;
+            if (OptionalBool(root, "schedule_agents_need_ok") is { } sok) s.ScheduleAgentsNeedOk = sok;
         }
         if (OptionalBool(root, "paused") is { } paused) s.Paused = paused;
         if (OptionalInt(root, "poll_interval_sec") is { } poll) s.PollIntervalSec = poll;
@@ -831,8 +1006,11 @@ public sealed class LocalApiServer : IDisposable
     private static readonly string[] GroupKeys =
     [
         "name", "members", "paused_members", "folders",
-        "add_members", "remove_members", "pause_members", "resume_members", "add_folders", "remove_folders"
+        "add_members", "remove_members", "pause_members", "resume_members", "add_folders", "remove_folders", "alert_rules"
     ];
+
+    private static readonly string[] AlertRuleKeys =
+        ["wake_mode", "wakes_per_hour", "wakes_per_day", "replies_in_a_row", "wake_until", "batch_mode", "batch_minutes", "batch_until"];
 
     /// <summary>Applies a group change. Whole lists replace; add_/remove_/pause_/resume_ lists change only the names given.</summary>
     private static void ApplyGroupPatch(GroupConfig g, JsonElement root, HubConfig candidate)
@@ -874,6 +1052,19 @@ public sealed class LocalApiServer : IDisposable
         {
             var gone = removeF.Select(Norm).ToHashSet(cmp);
             g.Folders = g.Folders.Where(f => !gone.Contains(Norm(f))).ToList();
+        }
+        if (OptionalObject(root, "alert_rules", AlertRuleKeys) is { } ar)
+        {
+            var r = g.AlertRules;
+            if (OptionalString(ar, "wake_mode") is { } wm) r.WakeMode = wm.Trim().ToLowerInvariant();
+            if (OptionalInt(ar, "wakes_per_hour") is { } wph) r.WakesPerHour = wph;
+            if (OptionalInt(ar, "wakes_per_day") is { } wpd) r.WakesPerDay = wpd;
+            if (OptionalInt(ar, "replies_in_a_row") is { } ria) r.RepliesInARow = ria;
+            if (OptionalDouble(ar, "wake_until") is { } wu) r.WakeUntil = wu;
+            if (OptionalString(ar, "batch_mode") is { } bm) r.BatchMode = bm.Trim().ToLowerInvariant();
+            if (OptionalInt(ar, "batch_minutes") is { } bmin) r.BatchMinutes = bmin;
+            if (OptionalDouble(ar, "batch_until") is { } bu) r.BatchUntil = bu;
+            if (GroupAlertRules.Problem(r) is { } why) throw new RequestError(400, "invalid_field", $"alert_rules: {why}");
         }
     }
 

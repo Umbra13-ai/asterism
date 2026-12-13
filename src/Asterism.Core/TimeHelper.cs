@@ -27,6 +27,18 @@ public static class TimeHelper
 
     public static double UnixNow() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
 
+    /// <summary>
+    /// The Unix time of a clock time in Eastern time. A time skipped when clocks go forward counts as one hour later;
+    /// a time that happens twice when clocks go back counts as its first occurrence.
+    /// </summary>
+    public static double EasternToUnix(DateTime easternClock)
+    {
+        var dt = DateTime.SpecifyKind(easternClock, DateTimeKind.Unspecified);
+        if (EasternTz.IsInvalidTime(dt)) dt = dt.AddHours(1);
+        var offset = EasternTz.IsAmbiguousTime(dt) ? EasternTz.GetAmbiguousTimeOffsets(dt).Max() : EasternTz.GetUtcOffset(dt);
+        return new DateTimeOffset(dt, offset).ToUnixTimeMilliseconds() / 1000.0;
+    }
+
     public static string FormatShortTime(double? unixSeconds = null)
     {
         var dt = unixSeconds.HasValue ? FromUnixSecondsEastern(unixSeconds.Value) : NowEastern();

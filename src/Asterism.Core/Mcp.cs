@@ -77,6 +77,7 @@ public static class McpAlertText
     {
         var cfg = McpPlatforms.Effective(recipient);
         var owner = string.IsNullOrWhiteSpace(ownerName) ? "the owner" : Plain(ownerName, 60);
+        if (notice.ScheduledText.Length > 0) return notice.ScheduledText;
         if (notice.IsTest && McpPlatforms.For(recipient.Provider)?.TestText is { } test)
             return test.Replace("{recipient}", Plain(recipient.Name, 60)).Replace("{owner}", owner);
         var items = notice.AlertItems().ToList();

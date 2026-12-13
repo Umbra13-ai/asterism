@@ -41,6 +41,8 @@ public sealed class NoticePayload
     public string AlertFileName { get; set; } = "";
     public bool BypassRateLimit { get; set; }
     public bool IsTest { get; set; }
+    /// <summary>Set for a scheduled wake: every method sends exactly this text, instead of describing a note.</summary>
+    public string ScheduledText { get; set; } = "";
     public List<BatchItemInfo>? BatchItems { get; set; }
     /// <summary>Set at delivery when the recipient batches alerts: the batch window in minutes, 0 otherwise.</summary>
     public int BatchMinutes { get; set; }
@@ -452,6 +454,13 @@ public sealed class EmailPlugin : IDeliveryPlugin
         var liveDrive = !string.IsNullOrWhiteSpace(notice.SourceFolderPath)
             ? (GoogleDriveResolver.ResolveFolderUrl(notice.SourceFolderPath) ?? notice.SourceDriveUrl?.Trim() ?? "")
             : (notice.SourceDriveUrl?.Trim() ?? "");
+
+        if (notice.ScheduledText.Length > 0)
+        {
+            var schedBody = string.Join("\n", $"Hello {recipient.Name},", "", notice.ScheduledText, "",
+                $"Sent automatically by Asterism from {settings.AgentMailInbox}.");
+            return ($"Asterism: {notice.Title}", schedBody);
+        }
 
         if (notice.IsTest)
         {
@@ -898,6 +907,7 @@ public sealed class SessionWakePlugin : IDeliveryPlugin
 
             string prompt = notice.IsTest
                 ? $"ASTERISM_TEST_WAKE\n{TestAlert.Message(recipient.Name)}"
+                : notice.ScheduledText.Length > 0 ? notice.ScheduledText
                 : $"{recipient.Name.ToUpperInvariant()}_ALERT_WAKE\n{DescribeFiles(notice)}. Read it, handle if appropriate, and stop. {notice.TrustNote()}{WithSpace(notice.BatchingNote())}";
 
             if (ctx.Simulate)
@@ -1003,6 +1013,7 @@ public sealed class SessionWakePlugin : IDeliveryPlugin
 
             string wakeMsg = notice.IsTest
                 ? TestAlert.Message(recipient.Name)
+                : notice.ScheduledText.Length > 0 ? notice.ScheduledText
                 : $"{DescribeFiles(notice)}. Please check it. {notice.TrustNote()}{WithSpace(notice.BatchingNote())}";
             string haikuPrompt =
                 $"Call SendMessage with to set to the session named {targetSessionName} and message '{wakeMsg}'. " +
@@ -1084,6 +1095,7 @@ public sealed class SessionWakePlugin : IDeliveryPlugin
 
             string messageText = notice.IsTest
                 ? TestAlert.Message(recipient.Name)
+                : notice.ScheduledText.Length > 0 ? notice.ScheduledText
                 : $"{DescribeFiles(notice)}. Please check it. {notice.TrustNote()}{WithSpace(notice.BatchingNote())}";
 
             if (ctx.Simulate)

@@ -157,7 +157,11 @@ public sealed class GuardLedger
     /// <summary>
     /// Why a recipient may not be woken now ("" when it may), and when the budget allows a wake again.
     /// </summary>
-    public (string Why, double? FreeAt) BudgetBlock(string recipient, HubSettings s, double now)
+    public (string Why, double? FreeAt) BudgetBlock(string recipient, HubSettings s, double now) =>
+        BudgetBlock(recipient, s, now, s.WakeLimitPerHour, s.WakeLimitPerDay);
+
+    /// <summary>As above, with this alert's own per-agent limits (a group's custom limits); the team limit stays the app's.</summary>
+    public (string Why, double? FreeAt) BudgetBlock(string recipient, HubSettings s, double now, int perHour, int perDay)
     {
         (string Why, double? FreeAt) Check(int limit, double seconds, IEnumerable<double> times, string words)
         {
@@ -170,8 +174,8 @@ public sealed class GuardLedger
         var own = _state.Wakes.TryGetValue(recipient, out var l) ? l : [];
         foreach (var (why, freeAt) in new[]
                  {
-                     Check(s.WakeLimitPerHour, 3600, own, $"{recipient} reached {s.WakeLimitPerHour} wakes in an hour"),
-                     Check(s.WakeLimitPerDay, 86400, own, $"{recipient} reached {s.WakeLimitPerDay} wakes in a day"),
+                     Check(perHour, 3600, own, $"{recipient} reached {perHour} wakes in an hour"),
+                     Check(perDay, 86400, own, $"{recipient} reached {perDay} wakes in a day"),
                      Check(s.TeamWakeLimitPerHour, 3600, _state.Wakes.Values.SelectMany(x => x), $"all agents together reached {s.TeamWakeLimitPerHour} wakes in an hour")
                  })
             if (why.Length > 0) return (why, freeAt);

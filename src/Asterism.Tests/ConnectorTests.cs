@@ -214,4 +214,86 @@ public sealed class ConnectorTests : IDisposable
         Assert.True(Call("Bram", "asterism_api", new JsonObject { ["method"] = "PATCH", ["path"] = "/api/recipients/Ada", ["body"] = new JsonObject { ["connector"] = new JsonObject { ["full_control"] = true } } }).Error);
         Assert.True(Call("Bram", "asterism_api", new JsonObject { ["method"] = "PATCH", ["path"] = "/api/settings", ["body"] = new JsonObject { ["connector_enabled"] = false } }).Error);
     }
+
+    private string GiveApiKey(string name, bool full = false)
+    {
+        var (key, hash, hint) = ConnectorKeys.Create();
+        Assert.True(_engine.Config.Update(c =>
+        {
+            var r = c.Recipients.Single(x => x.Name == name);
+            r.Connector = new ConnectorAccess { Enabled = true, KeyHash = hash, KeyHint = hint, FullControl = full, UseApi = true, UseMcp = false };
+        }).Ok);
+        return key;
+    }
+
+    private async Task<(int Status, string Body)> ApiCall(int port, string key, HttpMethod method, string path, string? body = null)
+    {
+        using var http = new HttpClient();
+        using var req = new HttpRequestMessage(method, $"http://127.0.0.1:{port}{path}");
+        if (body is not null) req.Content = new StringContent(body, Encoding.UTF8, "application/json");
+        req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", key);
+        var res = await http.SendAsync(req);
+        return ((int)res.StatusCode, await res.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Api_LimitedAgentKey_SeesOnlyItsOwnEntry_AndCannotReadSettings()
+    {
+        var key = GiveApiKey("Ada");
+        int port = FreePort();
+        Assert.True(_api.Start(port));
+        var me = await ApiCall(port, key, HttpMethod.Get, "/api/me");
+        Assert.Equal(200, me.Status);
+        Assert.Contains("\"Ada\"", me.Body);
+        Assert.Equal(403, (await ApiCall(port, key, HttpMethod.Get, "/api/settings")).Status);
+        Assert.Equal(403, (await ApiCall(port, key, HttpMethod.Get, "/api/recipients")).Status);
+        var patch = await ApiCall(port, key, HttpMethod.Patch, "/api/me", """{"batching":{"enabled":true,"minutes":5}}""");
+        Assert.Equal(200, patch.Status);
+        Assert.True(_engine.Config.Data.Recipients.Single(r => r.Name == "Ada").Batching.Enabled);
+        Assert.Equal(400, (await ApiCall(port, key, HttpMethod.Patch, "/api/me", """{"folders":[]}""")).Status);
+    }
+
+    [Fact]
+    public async Task Api_KeyWithoutApiAccess_IsRefused()
+    {
+        var key = GiveKey("Ada"); // MCP only
+        int port = FreePort();
+        Assert.True(_api.Start(port));
+        Assert.Equal(401, (await ApiCall(port, key, HttpMethod.Get, "/api/me")).Status);
+    }
+
+    [Fact]
+    public async Task Api_FullControlAgentKey_ReachesEveryEndpoint()
+    {
+        var key = GiveApiKey("Bram", full: true);
+        int port = FreePort();
+        Assert.True(_api.Start(port));
+        Assert.Equal(200, (await ApiCall(port, key, HttpMethod.Get, "/api/recipients")).Status);
+    }
+
+    [Fact]
+    public void Mcp_ScheduleTools_CreateAWaitingScheduleForTheAgentItself()
+    {
+        GiveKey("Ada");
+        var tools = Rpc("Ada", "tools/list")["result"]!["tools"]!.AsArray().Select(t => t!["name"]!.ToString()).ToList();
+        Assert.Contains("schedule_create", tools);
+        var (text, error) = Call("Ada", "schedule_create", new JsonObject
+        {
+            ["name"] = "Check in",
+            ["when"] = new JsonObject { ["kind"] = "daily", ["times"] = new JsonArray("08:00") },
+            ["prompt"] = "Look at the board."
+        });
+        Assert.False(error, text);
+        var s = Assert.Single(_engine.Schedules.All());
+        Assert.Equal("Ada", s.Target);
+        Assert.Equal("waiting", s.State);
+        Assert.Equal("mcp", s.MadeVia);
+        var (other, otherError) = Call("Ada", "schedule_create", new JsonObject
+        {
+            ["name"] = "For Bram", ["target"] = "Bram",
+            ["when"] = new JsonObject { ["kind"] = "daily", ["times"] = new JsonArray("08:00") },
+            ["prompt"] = "x"
+        });
+        Assert.True(otherError, other);
+    }
 }

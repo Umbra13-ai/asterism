@@ -45,6 +45,12 @@ public sealed class HubSettings
     [JsonPropertyName("loop_hop_limit")] public int LoopHopLimit { get; set; } = 20;
     /// <summary>False lifts the loop guard and the wake budgets (the sidebar's Limits switch). One note, one alert still applies.</summary>
     [JsonPropertyName("wake_guards_enabled")] public bool WakeGuardsEnabled { get; set; } = true;
+    /// <summary>Scheduled wakes: the shortest time between two runs of one schedule, in minutes.</summary>
+    [JsonPropertyName("schedule_min_minutes")] public int ScheduleMinMinutes { get; set; } = 15;
+    /// <summary>Scheduled wakes: how many schedules one agent or group may have (0 = no limit).</summary>
+    [JsonPropertyName("schedule_max_per_target")] public int ScheduleMaxPerTarget { get; set; } = 5;
+    /// <summary>Schedules agents make or change wait for the owner's OK, unless the agent's own setting says otherwise.</summary>
+    [JsonPropertyName("schedule_agents_need_ok")] public bool ScheduleAgentsNeedOk { get; set; } = true;
     /// <summary>Once a day, ask GitHub whether a newer Asterism release is out.</summary>
     [JsonPropertyName("check_for_updates")] public bool CheckForUpdates { get; set; } = true;
     [JsonPropertyName("approval_note")] public string ApprovalNote { get; set; } = "";
@@ -99,6 +105,15 @@ public sealed class ConnectorAccess
     /// <summary>The key's last four characters, so the owner can tell keys apart.</summary>
     [JsonPropertyName("key_hint")] public string KeyHint { get; set; } = "";
     [JsonPropertyName("full_control")] public bool FullControl { get; set; } = false;
+    /// <summary>The key works on the MCP connector (true for keys made before 1.1).</summary>
+    [JsonPropertyName("use_mcp")] public bool UseMcp { get; set; } = true;
+    /// <summary>The key also works on the local HTTP API, with the same access level.</summary>
+    [JsonPropertyName("use_api")] public bool UseApi { get; set; } = false;
+    /// <summary>Whether schedules this agent makes or changes wait for the owner's OK. Null: the app-wide setting.</summary>
+    [JsonPropertyName("schedules_need_ok")] public bool? SchedulesNeedOk { get; set; }
+
+    /// <summary>Whether this agent's schedules wait for the owner's OK.</summary>
+    public bool NeedsScheduleOk(HubSettings s) => SchedulesNeedOk ?? s.ScheduleAgentsNeedOk;
 }
 
 public sealed class DeliveryConfig
@@ -354,6 +369,8 @@ public sealed class ConfigStore
         if (s.WakeLimitPerDay is < 0 or > 100_000) return "Wakes per agent per day must be 0 (no limit) or a whole number up to 100,000.";
         if (s.TeamWakeLimitPerHour is < 0 or > 100_000) return "Wakes for all agents per hour must be 0 (no limit) or a whole number up to 100,000.";
         if (s.LoopHopLimit is < 0 or > 10_000) return "Agent replies in a row must be 0 (no limit) or a whole number up to 10,000.";
+        if (s.ScheduleMinMinutes is < 1 or > 1440) return "The shortest time between scheduled wakes must be 1 to 1440 minutes.";
+        if (s.ScheduleMaxPerTarget is < 0 or > 1000) return "Schedules per agent must be 0 (no limit) or a whole number up to 1000.";
         foreach (var wf in s.WatchFolders)
         {
             if (string.IsNullOrWhiteSpace(wf.Path)) return "A global watched folder has an empty path.";
@@ -383,6 +400,7 @@ public sealed class ConfigStore
             if (names.Contains(g.Name)) return $"Group '{g.Name}' has the same name as an agent. Choose a different name.";
             foreach (var m in g.Members)
                 if (!names.Contains(m)) return $"Group '{g.Name}': there is no agent named '{m}'.";
+            if (GroupAlertRules.Problem(g.AlertRules) is { } ruleProblem) return $"Group '{g.Name}': {ruleProblem}";
         }
         return null;
     }
@@ -447,6 +465,9 @@ public sealed class ConfigStore
                 .Where(m => g.HasMember(m)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             g.Folders = (g.Folders ?? []).Where(f => !string.IsNullOrWhiteSpace(f))
                 .Select(f => NormalizeFolderPath(f, s.FeedbackRoot)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            g.AlertRules ??= new GroupAlertRules();
+            g.AlertRules.WakeMode = (g.AlertRules.WakeMode ?? "app").Trim().ToLowerInvariant();
+            g.AlertRules.BatchMode = (g.AlertRules.BatchMode ?? "agent").Trim().ToLowerInvariant();
         }
 
         cfg.Recipients ??= [];
@@ -484,6 +505,7 @@ public sealed class ConfigStore
             r.Heartbeat ??= new HeartbeatConfig();
             r.QuietHours ??= new QuietHoursConfig();
             r.Batching ??= new BatchingConfig();
+            r.Connector ??= new ConnectorAccess();
             if (string.IsNullOrWhiteSpace(r.Heartbeat.Path))
             {
                 r.Heartbeat.Enabled ??= false;

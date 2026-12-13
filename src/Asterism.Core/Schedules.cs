@@ -1,0 +1,488 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+
+namespace Asterism.Core;
+
+/// <summary>When a schedule runs. Every time is Eastern time, as on the rest of Asterism's screens.</summary>
+public sealed class ScheduleTiming
+{
+    /// <summary>once, every, daily or weekdays.</summary>
+    [JsonPropertyName("kind")] public string Kind { get; set; } = "daily";
+    /// <summary>For "once": the Unix time to run.</summary>
+    [JsonPropertyName("at")] public double At { get; set; }
+    /// <summary>For "every": minutes between runs, counted from the start of the window (or from midnight).</summary>
+    [JsonPropertyName("every_minutes")] public int EveryMinutes { get; set; } = 60;
+    /// <summary>For "every": an optional daily window, such as 08:00 to 22:00. Empty means all day.</summary>
+    [JsonPropertyName("window_start")] public string WindowStart { get; set; } = "";
+    [JsonPropertyName("window_end")] public string WindowEnd { get; set; } = "";
+    /// <summary>For "daily" and "weekdays": the times of day, such as ["08:00", "21:00"].</summary>
+    [JsonPropertyName("times")] public List<string> Times { get; set; } = [];
+}
+
+/// <summary>One run of a schedule, as kept in its history and shown on the Schedules page.</summary>
+public sealed class ScheduleRun
+{
+    [JsonPropertyName("time")] public double Time { get; set; }
+    /// <summary>delivered, failed, skipped or partly (a group run where some members were reached).</summary>
+    [JsonPropertyName("outcome")] public string Outcome { get; set; } = "";
+    [JsonPropertyName("detail")] public string Detail { get; set; } = "";
+    /// <summary>The exact text that was sent (or would have been, for a skipped run).</summary>
+    [JsonPropertyName("text")] public string Text { get; set; } = "";
+    [JsonPropertyName("manual")] public bool Manual { get; set; }
+}
+
+/// <summary>A timed wake: at the set times, Asterism sends the prompt to an agent, or to each member of a group.</summary>
+public sealed class ScheduleConfig
+{
+    public const int MaxPromptLength = 1000;
+    public const int MaxNameLength = 60;
+    public const int MaxHistory = 20;
+
+    [JsonPropertyName("id")] public string Id { get; set; } = "";
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
+    /// <summary>The agent or group to wake (by name).</summary>
+    [JsonPropertyName("target")] public string Target { get; set; } = "";
+    [JsonPropertyName("target_is_group")] public bool TargetIsGroup { get; set; }
+    /// <summary>The agent's or group's id, so a rename keeps the schedule pointing at it.</summary>
+    [JsonPropertyName("target_id")] public string TargetId { get; set; } = "";
+    /// <summary>Who set it up: an agent's name, or "" for the owner (shown with the owner's name).</summary>
+    [JsonPropertyName("made_by")] public string MadeBy { get; set; } = "";
+    /// <summary>window, api or mcp.</summary>
+    [JsonPropertyName("made_via")] public string MadeVia { get; set; } = "window";
+    [JsonPropertyName("created")] public double Created { get; set; }
+    [JsonPropertyName("updated")] public double Updated { get; set; }
+    [JsonPropertyName("timing")] public ScheduleTiming Timing { get; set; } = new();
+    /// <summary>The agent's part of the wake text. Saved in the form it is sent in (see <see cref="ScheduleText"/>).</summary>
+    [JsonPropertyName("prompt")] public string Prompt { get; set; } = "";
+    /// <summary>skip (missed runs are skipped) or once (one run when Asterism is back).</summary>
+    [JsonPropertyName("if_missed")] public string IfMissed { get; set; } = "skip";
+    /// <summary>0: no limit. Otherwise the schedule ends after this many runs.</summary>
+    [JsonPropertyName("max_runs")] public int MaxRuns { get; set; }
+    /// <summary>0: never. Otherwise the Unix time after which it ends.</summary>
+    [JsonPropertyName("end_at")] public double EndAt { get; set; }
+    /// <summary>active, paused, waiting (for the owner's OK) or ended.</summary>
+    [JsonPropertyName("state")] public string State { get; set; } = "active";
+    [JsonPropertyName("next_run")] public double NextRun { get; set; }
+    [JsonPropertyName("run_count")] public int RunCount { get; set; }
+    [JsonPropertyName("history")] public List<ScheduleRun> History { get; set; } = [];
+
+    [JsonIgnore] public bool MadeByOwner => string.IsNullOrEmpty(MadeBy);
+    [JsonIgnore] public ScheduleRun? LastRun => History.Count > 0 ? History[0] : null;
+}
+
+/// <summary>The exact text a scheduled wake sends: a fixed first line the agent can't change, then the prompt.</summary>
+public static class ScheduleText
+{
+    private static readonly Regex Spaces = new(@"\s+", RegexOptions.Compiled);
+
+    /// <summary>
+    /// The prompt in the form it is sent: one line (runs of spaces and line breaks become one space), no control
+    /// characters, and typographic apostrophes and quotes, because a Claude Code wake carries the text inside quotes.
+    /// </summary>
+    public static string CleanPrompt(string? prompt)
+    {
+        var s = new string((prompt ?? "").Where(c => !char.IsControl(c) || c is '\n' or '\r' or '\t').ToArray());
+        s = Spaces.Replace(s, " ").Trim();
+        return s.Replace('\'', '’').Replace('"', '”').Replace('`', '’');
+    }
+
+    public static string CleanName(string? name) =>
+        CleanPrompt(name).Replace("”", "");
+
+    public static string MakerLabel(ScheduleConfig s, string ownerName) =>
+        s.MadeByOwner ? (string.IsNullOrWhiteSpace(ownerName) ? "the owner" : ownerName.Trim()) : s.MadeBy;
+
+    /// <summary>The whole text sent for one run.</summary>
+    public static string Build(ScheduleConfig s, string ownerName) =>
+        $"Scheduled wake “{s.Name}”, set up by {MakerLabel(s, ownerName)}. {s.Prompt}";
+}
+
+/// <summary>Works out when a schedule runs next. Pure: every function takes the time it works from.</summary>
+public static class ScheduleClock
+{
+    public static readonly string[] Kinds = ["once", "every", "daily", "weekdays"];
+
+    /// <summary>The first run strictly after <paramref name="after"/>, or null when there is none (a past one-time run).</summary>
+    public static double? NextAfter(ScheduleTiming t, double after)
+    {
+        if (t.Kind == "once") return t.At > after ? t.At : null;
+        var startDay = TimeHelper.FromUnixSecondsEastern(after).Date;
+        for (int d = 0; d < 9; d++)
+        {
+            var day = startDay.AddDays(d);
+            foreach (var clock in TimesOn(t, day))
+            {
+                var unix = TimeHelper.EasternToUnix(day + clock);
+                if (unix > after) return unix;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>The next <paramref name="count"/> runs after <paramref name="after"/>, for previews.</summary>
+    public static List<double> NextRuns(ScheduleTiming t, double after, int count)
+    {
+        var list = new List<double>();
+        var from = after;
+        while (list.Count < count && NextAfter(t, from) is { } next)
+        {
+            list.Add(next);
+            from = next;
+        }
+        return list;
+    }
+
+    private static IEnumerable<TimeSpan> TimesOn(ScheduleTiming t, DateTime day)
+    {
+        switch (t.Kind)
+        {
+            case "daily":
+            case "weekdays":
+                if (t.Kind == "weekdays" && day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) yield break;
+                foreach (var ts in t.Times.Select(x => TimeHelper.TryParseClockTime(x, out var v) ? v : (TimeSpan?)null)
+                             .Where(v => v.HasValue).Select(v => v!.Value).Distinct().OrderBy(v => v))
+                    yield return ts;
+                break;
+            case "every":
+                if (t.EveryMinutes < 1) yield break;
+                var start = TimeSpan.Zero;
+                var end = TimeSpan.FromDays(1);
+                if (TimeHelper.TryParseClockTime(t.WindowStart, out var ws) && TimeHelper.TryParseClockTime(t.WindowEnd, out var we) && ws != we)
+                {
+                    start = ws;
+                    end = we > ws ? we : TimeSpan.FromDays(1); // a window past midnight runs to midnight
+                }
+                for (var at = start; at <= end && at < TimeSpan.FromDays(1); at += TimeSpan.FromMinutes(t.EveryMinutes))
+                    yield return at;
+                break;
+        }
+    }
+
+    /// <summary>"Every 60 min, 08:00–22:00", "Daily at 08:00, 21:00", "Weekdays at 08:30", "Once, Dec 14 8:00 AM".</summary>
+    public static string Describe(ScheduleTiming t) => t.Kind switch
+    {
+        "once" => "Once, " + TimeHelper.FromUnixSecondsEastern(t.At).ToString("MMM d h:mm tt", CultureInfo.InvariantCulture),
+        "every" => $"Every {t.EveryMinutes} min" + (t.WindowStart.Length > 0 && t.WindowEnd.Length > 0 ? $", {t.WindowStart}–{t.WindowEnd}" : ""),
+        "daily" => "Daily at " + string.Join(", ", t.Times),
+        "weekdays" => "Weekdays at " + string.Join(", ", t.Times),
+        _ => t.Kind
+    };
+}
+
+/// <summary>
+/// Owns schedules.json. Every change goes through this store, which checks it (<see cref="Problem"/>), saves the file
+/// and only then keeps it. Thread safe.
+/// </summary>
+public sealed class ScheduleStore
+{
+    public const string FileName = "schedules.json";
+    private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
+
+    private readonly object _sync = new();
+    private readonly string _path;
+    private List<ScheduleConfig> _items;
+
+    /// <summary>Set when schedules.json could not be read; the damaged file is kept aside and the list starts empty.</summary>
+    public string? LoadError { get; }
+
+    public ScheduleStore(string dataDir)
+    {
+        _path = Path.Combine(dataDir, FileName);
+        _items = [];
+        if (!File.Exists(_path)) return;
+        try
+        {
+            _items = JsonSerializer.Deserialize<List<ScheduleConfig>>(StateFiles.ReadAllText(_path), JsonOpts) ?? [];
+            foreach (var s in _items) Normalize(s);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            LoadError = $"schedules.json could not be read ({ex.GetType().Name}); it was set aside and the schedule list starts empty.";
+            StateFiles.SetAside(_path);
+            _items = [];
+        }
+    }
+
+    private static void Normalize(ScheduleConfig s)
+    {
+        s.Timing ??= new ScheduleTiming();
+        s.Timing.Times ??= [];
+        s.Timing.WindowStart ??= "";
+        s.Timing.WindowEnd ??= "";
+        s.History ??= [];
+        s.Name ??= "";
+        s.Target ??= "";
+        s.TargetId ??= "";
+        s.MadeBy ??= "";
+        s.MadeVia ??= "window";
+        s.Prompt ??= "";
+        s.IfMissed = s.IfMissed == "once" ? "once" : "skip";
+        if (s.State is not ("active" or "paused" or "waiting" or "ended")) s.State = "paused";
+    }
+
+    private static ScheduleConfig Clone(ScheduleConfig s) =>
+        JsonSerializer.Deserialize<ScheduleConfig>(JsonSerializer.Serialize(s, JsonOpts), JsonOpts)!;
+
+    /// <summary>A copy of every schedule, soonest first (waiting and paused ones after the active ones).</summary>
+    public List<ScheduleConfig> All()
+    {
+        lock (_sync)
+        {
+            return _items.Select(Clone)
+                .OrderBy(s => s.State switch { "waiting" => 0, "active" => 1, "paused" => 2, _ => 3 })
+                .ThenBy(s => s.NextRun <= 0 ? double.MaxValue : s.NextRun).ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+    }
+
+    public ScheduleConfig? Get(string id)
+    {
+        lock (_sync)
+        {
+            var s = _items.FirstOrDefault(x => x.Id == id);
+            return s is null ? null : Clone(s);
+        }
+    }
+
+    /// <summary>
+    /// Applies a change to a copy of one schedule (or a new one when <paramref name="id"/> is null), checks it and saves.
+    /// <paramref name="change"/> may throw <see cref="InvalidOperationException"/> to refuse; its message is returned.
+    /// </summary>
+    public (bool Ok, string Error, ScheduleConfig? Saved) Change(string? id, Func<ScheduleConfig, List<ScheduleConfig>, string?> change)
+    {
+        lock (_sync)
+        {
+            ScheduleConfig candidate;
+            if (id is null) candidate = new ScheduleConfig { Id = ConfigStore.NewId() };
+            else
+            {
+                var existing = _items.FirstOrDefault(x => x.Id == id);
+                if (existing is null) return (false, "There is no schedule with that id.", null);
+                candidate = Clone(existing);
+            }
+            var others = _items.Where(x => x.Id != candidate.Id).Select(Clone).ToList();
+            var refusal = change(candidate, others);
+            if (refusal is not null) return (false, refusal, null);
+            Normalize(candidate);
+            var next = _items.Where(x => x.Id != candidate.Id).ToList();
+            next.Add(candidate);
+            try { StateFiles.WriteAtomic(_path, JsonSerializer.Serialize(next, JsonOpts)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return (false, $"Could not save schedules.json: {ex.Message}", null);
+            }
+            _items = next;
+            return (true, "", Clone(candidate));
+        }
+    }
+
+    public (bool Ok, string Error) Delete(string id)
+    {
+        lock (_sync)
+        {
+            var next = _items.Where(x => x.Id != id).ToList();
+            if (next.Count == _items.Count) return (false, "There is no schedule with that id.");
+            try { StateFiles.WriteAtomic(_path, JsonSerializer.Serialize(next, JsonOpts)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return (false, $"Could not save schedules.json: {ex.Message}");
+            }
+            _items = next;
+            return (true, "");
+        }
+    }
+
+    /// <summary>Keeps schedules pointing at the right agents and groups after renames; drops nothing (a schedule for a
+    /// removed target is paused by the engine when it would run).</summary>
+    public void RenameTarget(string oldName, string newName, bool isGroup)
+    {
+        lock (_sync)
+        {
+            bool any = false;
+            foreach (var s in _items.Where(s => s.TargetIsGroup == isGroup && s.Target.Equals(oldName, StringComparison.OrdinalIgnoreCase)))
+            {
+                s.Target = newName;
+                any = true;
+            }
+            if (!isGroup)
+                foreach (var s in _items.Where(s => s.MadeBy.Equals(oldName, StringComparison.OrdinalIgnoreCase)))
+                {
+                    s.MadeBy = newName;
+                    any = true;
+                }
+            if (!any) return;
+            try { StateFiles.WriteAtomic(_path, JsonSerializer.Serialize(_items, JsonOpts)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* saved again with the next change */ }
+        }
+    }
+
+    // ----- The rules ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// What is wrong with a schedule, or null. The one place the schedule rules live: the window, the local API and the
+    /// MCP connector all save through it. <paramref name="others"/> are the other schedules, for the per-target limit.
+    /// </summary>
+    public static string? Problem(ScheduleConfig s, IEnumerable<ScheduleConfig> others, HubConfig cfg, double now)
+    {
+        if (string.IsNullOrWhiteSpace(s.Target) && string.IsNullOrWhiteSpace(s.TargetId)) return "Choose an agent or group to wake.";
+        var st = cfg.Settings;
+        if (string.IsNullOrWhiteSpace(s.Name)) return "Give the schedule a name.";
+        if (s.Name.Length > ScheduleConfig.MaxNameLength) return $"A schedule name can be at most {ScheduleConfig.MaxNameLength} characters.";
+        if (string.IsNullOrWhiteSpace(s.Prompt)) return "Write the prompt the agent will get.";
+        if (s.Prompt.Length > ScheduleConfig.MaxPromptLength) return $"The prompt can be at most {ScheduleConfig.MaxPromptLength} characters.";
+        if (SafetyChecks.HasSecret(s.Prompt) || SafetyChecks.HasSecret(s.Name)) return "The prompt looks like it contains a key, token or password, so it was not saved.";
+        if (s.TargetIsGroup)
+        {
+            if (ScheduleTargets.Group(cfg, s) is null) return $"There is no group named '{SafetyChecks.ForWakeMessage(s.Target, 60)}'.";
+        }
+        else if (ScheduleTargets.Agent(cfg, s) is null)
+            return $"There is no agent named '{SafetyChecks.ForWakeMessage(s.Target, 60)}'.";
+
+        var t = s.Timing;
+        if (!ScheduleClock.Kinds.Contains(t.Kind)) return "When must be once, every, daily or weekdays.";
+        switch (t.Kind)
+        {
+            case "once":
+                if (t.At <= 0) return "Pick the date and time for the one-time wake.";
+                if (s.State != "ended" && t.At <= now - 60) return "The one-time wake is in the past. Pick a later time.";
+                break;
+            case "every":
+                int min = Math.Max(1, st.ScheduleMinMinutes);
+                if (t.EveryMinutes < min) return $"Wakes can be at most every {min} minutes (Settings, Safety & Schedules).";
+                if (t.EveryMinutes > 1440) return "Every N minutes can be at most 1440 (once a day).";
+                bool hasStart = t.WindowStart.Length > 0, hasEnd = t.WindowEnd.Length > 0;
+                if (hasStart != hasEnd) return "Give both ends of the time window, or neither.";
+                if (hasStart && (!TimeHelper.TryParseClockTime(t.WindowStart, out _) || !TimeHelper.TryParseClockTime(t.WindowEnd, out _)))
+                    return "Window times must be 24-hour times like 08:00 and 22:00.";
+                break;
+            default:
+                if (t.Times.Count == 0) return "Add at least one time of day, like 08:00.";
+                if (t.Times.Count > 24) return "A schedule can have at most 24 times a day.";
+                foreach (var x in t.Times)
+                    if (!TimeHelper.TryParseClockTime(x, out _)) return $"'{SafetyChecks.ForWakeMessage(x, 20)}' isn't a 24-hour time like 08:00.";
+                var parsed = t.Times.Select(x => { TimeHelper.TryParseClockTime(x, out var v); return v; }).OrderBy(v => v).ToList();
+                int gap = Math.Max(1, st.ScheduleMinMinutes);
+                for (int i = 1; i < parsed.Count; i++)
+                    if ((parsed[i] - parsed[i - 1]).TotalMinutes < gap) return $"Times of day must be at least {gap} minutes apart.";
+                break;
+        }
+        if (s.MaxRuns < 0) return "Ends after N runs must be 0 (never) or more.";
+        if (st.ScheduleMaxPerTarget > 0 && s.State != "ended")
+        {
+            int count = others.Count(o => o.State != "ended" && o.TargetIsGroup == s.TargetIsGroup
+                && o.Target.Equals(s.Target, StringComparison.OrdinalIgnoreCase)) + 1;
+            if (count > st.ScheduleMaxPerTarget)
+                return $"{s.Target} already has {count - 1} schedules; the limit is {st.ScheduleMaxPerTarget} (Settings, Safety & Schedules).";
+        }
+        return null;
+    }
+
+    /// <summary>How many schedules (not ended) wake this agent or group directly.</summary>
+    public int CountFor(string target, bool isGroup)
+    {
+        lock (_sync)
+            return _items.Count(o => o.State != "ended" && o.TargetIsGroup == isGroup && o.Target.Equals(target, StringComparison.OrdinalIgnoreCase));
+    }
+}
+
+/// <summary>A request to make or change a schedule, as it arrives from the window, the local API or the MCP connector.</summary>
+public sealed class ScheduleRequest
+{
+    public string? Name { get; set; }
+    public string? Target { get; set; }
+    public bool? TargetIsGroup { get; set; }
+    public ScheduleTiming? Timing { get; set; }
+    public string? Prompt { get; set; }
+    public string? IfMissed { get; set; }
+    public int? MaxRuns { get; set; }
+    public double? EndAt { get; set; }
+
+    /// <summary>Reads a JSON body: name, target, target_is_group, when {kind, at, every_minutes, window_start,
+    /// window_end, times}, prompt, if_missed, max_runs, end_at. Unknown fields are refused.</summary>
+    public static ScheduleRequest FromJson(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object) throw new FormatException("Send a JSON object.");
+        var known = new[] { "name", "target", "target_is_group", "when", "prompt", "if_missed", "max_runs", "end_at" };
+        foreach (var p in root.EnumerateObject())
+            if (!known.Contains(p.Name)) throw new FormatException($"Unknown field '{p.Name}'. Fields: {string.Join(", ", known)}.");
+        var r = new ScheduleRequest
+        {
+            Name = Str(root, "name"),
+            Target = Str(root, "target"),
+            Prompt = Str(root, "prompt"),
+            IfMissed = Str(root, "if_missed")
+        };
+        if (root.TryGetProperty("target_is_group", out var g) && g.ValueKind is JsonValueKind.True or JsonValueKind.False) r.TargetIsGroup = g.GetBoolean();
+        if (root.TryGetProperty("max_runs", out var m) && m.ValueKind == JsonValueKind.Number) r.MaxRuns = m.GetInt32();
+        if (root.TryGetProperty("end_at", out var e)) r.EndAt = ParseTime(e, "end_at");
+        if (root.TryGetProperty("when", out var w))
+        {
+            if (w.ValueKind != JsonValueKind.Object) throw new FormatException("'when' must be an object, like {\"kind\":\"daily\",\"times\":[\"08:00\"]}.");
+            var t = new ScheduleTiming { Kind = (Str(w, "kind") ?? "").ToLowerInvariant() };
+            foreach (var p in w.EnumerateObject())
+                if (p.Name is not ("kind" or "at" or "every_minutes" or "window_start" or "window_end" or "times"))
+                    throw new FormatException($"Unknown field 'when.{p.Name}'.");
+            if (w.TryGetProperty("at", out var at)) t.At = ParseTime(at, "when.at");
+            if (w.TryGetProperty("every_minutes", out var em) && em.ValueKind == JsonValueKind.Number) t.EveryMinutes = em.GetInt32();
+            t.WindowStart = Str(w, "window_start") ?? "";
+            t.WindowEnd = Str(w, "window_end") ?? "";
+            if (w.TryGetProperty("times", out var ts) && ts.ValueKind == JsonValueKind.Array)
+                t.Times = ts.EnumerateArray().Select(x => x.GetString() ?? "").Select(x => x.Trim()).ToList();
+            r.Timing = t;
+        }
+        return r;
+    }
+
+    private static string? Str(JsonElement o, string key) =>
+        o.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    /// <summary>Unix seconds, or an Eastern "yyyy-MM-dd HH:mm" string.</summary>
+    private static double ParseTime(JsonElement v, string field)
+    {
+        if (v.ValueKind == JsonValueKind.Number) return v.GetDouble();
+        if (v.ValueKind == JsonValueKind.String && DateTime.TryParseExact(v.GetString(), ["yyyy-MM-dd HH:mm", "yyyy-MM-ddTHH:mm"],
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt))
+            return TimeHelper.EasternToUnix(dt);
+        if (v.ValueKind == JsonValueKind.Null) return 0;
+        throw new FormatException($"'{field}' must be Unix seconds or an Eastern time like \"2026-12-14 08:00\".");
+    }
+
+    /// <summary>Copies the fields that were sent onto <paramref name="s"/>, cleaning name and prompt.</summary>
+    public void ApplyTo(ScheduleConfig s)
+    {
+        if (Name is not null) s.Name = ScheduleText.CleanName(Name);
+        if (Target is not null) s.Target = Target.Trim();
+        if (TargetIsGroup is { } g) s.TargetIsGroup = g;
+        if (Timing is not null) s.Timing = Timing;
+        if (Prompt is not null) s.Prompt = ScheduleText.CleanPrompt(Prompt);
+        if (IfMissed is not null) s.IfMissed = IfMissed.Trim().ToLowerInvariant() == "once" ? "once" : "skip";
+        if (MaxRuns is { } m) s.MaxRuns = m;
+        if (EndAt is { } e) s.EndAt = e;
+    }
+}
+
+/// <summary>Finds a schedule's agent or group: by id first (so renames are followed), then by name.</summary>
+public static class ScheduleTargets
+{
+    public static RecipientConfig? Agent(HubConfig cfg, ScheduleConfig s) => s.TargetIsGroup ? null :
+        cfg.Recipients.FirstOrDefault(r => s.TargetId.Length > 0 && r.Id == s.TargetId)
+        ?? cfg.Recipients.FirstOrDefault(r => r.Name.Equals(s.Target.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    public static GroupConfig? Group(HubConfig cfg, ScheduleConfig s) => !s.TargetIsGroup ? null :
+        cfg.Groups.FirstOrDefault(g => s.TargetId.Length > 0 && g.Id == s.TargetId) ?? GroupRouting.Find(cfg, s.Target);
+
+    /// <summary>The target's current name (it may have been renamed since the schedule was saved).</summary>
+    public static string Name(HubConfig cfg, ScheduleConfig s) =>
+        (s.TargetIsGroup ? Group(cfg, s)?.Name : Agent(cfg, s)?.Name) ?? s.Target;
+
+    /// <summary>The agents a run reaches: the agent, or the group's active members (turned-off agents included, so they are reported).</summary>
+    public static List<RecipientConfig> Members(HubConfig cfg, ScheduleConfig s)
+    {
+        if (!s.TargetIsGroup) return Agent(cfg, s) is { } a ? [a] : [];
+        var g = Group(cfg, s);
+        return g is null ? [] : cfg.Recipients.Where(r => g.IsActiveMember(r.Name)).ToList();
+    }
+}

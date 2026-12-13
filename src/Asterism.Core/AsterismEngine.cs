@@ -111,7 +111,7 @@ public sealed class HubStatusSnapshot
 /// Every delivery, immediate or deferred, goes through one persisted queue (pending.json):
 /// a new file's queue items are saved before the file is marked announced, so a crash can cause a duplicate but never a loss.
 /// </summary>
-public sealed class AsterismEngine : IDisposable
+public sealed partial class AsterismEngine : IDisposable
 {
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
     private const int MaxRecentAlerts = 50;
@@ -252,6 +252,12 @@ public sealed class AsterismEngine : IDisposable
         _knownNames = new Dictionary<string, string>(LoadState("recipient-names.json", new Dictionary<string, string>(), out _));
         _guards = new GuardLedger(DataDir);
         _undelivered = LoadState("undelivered.json", new List<UndeliveredItem>(), out _);
+        Schedules = new ScheduleStore(DataDir);
+        if (Schedules.LoadError is not null)
+        {
+            Log.Write("ERROR", Schedules.LoadError);
+            AddWarning("schedules", Schedules.LoadError);
+        }
 
         _seededFolders = new HashSet<string>(LoadState("seeded-folders.json", new List<string>(), out bool seededBad), StringComparer.OrdinalIgnoreCase);
         _announced = new Dictionary<string, AnnouncedEntry>(
@@ -438,6 +444,7 @@ public sealed class AsterismEngine : IDisposable
         }
         EmailPlugin.RenameRecipient(oldName, newName);
         McpPlugin.RenameRecipient(oldName, newName);
+        Schedules.RenameTarget(oldName, newName, isGroup: false);
         BoxFilePlugin.Limiter(DataDir, simulate: false).RenameRecipient(oldName, newName);
         BoxFilePlugin.Limiter(DataDir, simulate: true).RenameRecipient(oldName, newName);
         Log.Write("INFO", $"Agent renamed: {oldName} -> {newName}; history carried over.");
@@ -687,8 +694,12 @@ public sealed class AsterismEngine : IDisposable
         bool authorIsAgent = authorRecipient is not null && !(authorRecipient.Provider ?? "").Contains("human", StringComparison.OrdinalIgnoreCase);
         (string Chain, int Hop) chain;
         lock (_sync) { chain = _guards.ChainFor(authorRecipient?.Name, authorIsAgent, eventId, now); }
-        int hopLimit = cfg.Settings.WakeGuardsEnabled ? cfg.Settings.LoopHopLimit : 0;
-        bool loopHeld = hopLimit > 0 && chain.Hop > hopLimit;
+        // Each recipient's limits and batching: the app's, or a group's own rules for this folder (see AlertRule.For).
+        var rules = recipients.ToDictionary(r => r.Id, r => AlertRule.For(cfg, r, normDir, now));
+        bool HeldFor(RecipientConfig r) => !rules[r.Id].LimitsOff && rules[r.Id].HopLimit > 0 && chain.Hop > rules[r.Id].HopLimit;
+        var heldRecipients = recipients.Where(HeldFor).ToList();
+        bool loopHeld = heldRecipients.Count > 0;
+        var hopLimit = loopHeld ? heldRecipients.Min(r => rules[r.Id].HopLimit) : 0;
         var loopWhy = loopHeld ? $"{chain.Hop} agent notes in a row on one reply chain with no note from a person (the limit is {hopLimit})" : "";
 
         bool saved;
@@ -703,15 +714,15 @@ public sealed class AsterismEngine : IDisposable
                     RecipientId = r.Id,
                     RecipientName = r.Name,
                     QueuedAt = now,
-                    Batch = r.Batching.Enabled,
+                    Batch = rules[r.Id].Batch,
                     Folder = normDir,
-                    Note = note,
+                    Note = string.Join("; ", new[] { note, rules[r.Id].Note }.Where(x => x.Length > 0)),
                     Notice = notice,
                     EventId = eventId,
                     Chain = chain.Chain,
                     Hop = chain.Hop,
-                    HeldBy = loopHeld ? "loop" : "",
-                    HeldWhy = loopWhy
+                    HeldBy = HeldFor(r) ? "loop" : "",
+                    HeldWhy = HeldFor(r) ? loopWhy : ""
                 });
             }
             _pending.AddRange(added);
@@ -727,10 +738,10 @@ public sealed class AsterismEngine : IDisposable
         if (loopHeld)
         {
             var file = SafetyChecks.ForWakeMessage(fi.Name, 80);
-            Log.Write("WARN", $"Loop guard held {fi.Name} for {string.Join(", ", recipients.Select(r => r.Name))}: {loopWhy}.", fi.Name);
-            AddWarning("loop:" + chain.Chain, $"Loop guard: {file} was held, not sent: {loopWhy}. Release or discard it under Needs you on the Dashboard.");
-            RaiseNotification("warning", $"Loop guard held {file}: agents have replied to each other {chain.Hop} times in a row. Open the Dashboard to release or discard it.");
-            return;
+            Log.Write("WARN", $"Loop guard held {fi.Name} for {string.Join(", ", heldRecipients.Select(r => r.Name))}: {loopWhy}.", fi.Name);
+            AddWarning("loop:" + chain.Chain, $"Loop guard: {file} was held, not sent: {loopWhy}. Release or discard it under Needs you on the Now page.");
+            RaiseNotification("warning", $"Loop guard held {file}: agents have replied to each other {chain.Hop} times in a row. Open the Now page to release or discard it.");
+            if (heldRecipients.Count == recipients.Count) return;
         }
         Log.Write("INFO", cfg.Settings.Paused
             ? $"Paused: queued {fi.Name} for {string.Join(", ", recipients.Select(r => r.Name))}; sent when alerts resume."
@@ -1115,17 +1126,22 @@ public sealed class AsterismEngine : IDisposable
             }
             if (items.Count == 0) continue;
 
-            var batchWindow = Math.Max(1, recipient.Batching.Minutes) * 60.0;
-            var batchItems = items.Where(i => i.Batch).ToList();
-            bool batchDue = batchItems.Count > 0 && (!recipient.Batching.Enabled || now - batchItems.Min(i => i.QueuedAt) >= batchWindow);
-            var due = items.Where(i => !i.Batch || batchDue).ToList();
+            // Limits and batching are worked out again now, so a group's change (or its end time) applies to waiting alerts.
+            var itemRules = items.ToDictionary(i => i.Id, i => i.Folder.Length > 0
+                ? AlertRule.For(cfg, recipient, i.Folder, now)
+                : AlertRule.For(cfg, recipient, "", now) with { Batch = i.Batch });
+            var batchItems = items.Where(i => itemRules[i.Id].Batch).ToList();
+            bool batchDue = batchItems.Any(i => now - i.QueuedAt >= itemRules[i.Id].BatchMinutes * 60.0);
+            var due = items.Where(i => !itemRules[i.Id].Batch || batchDue).ToList();
             if (due.Count == 0) continue;
 
             // Wake budgets: past a limit, alerts wait until the budget allows them (or the owner sends them now).
-            if (!due.Any(i => i.Released) && cfg.Settings.WakeGuardsEnabled)
+            var dueRules = due.Select(i => itemRules[i.Id]).ToList();
+            if (!due.Any(i => i.Released) && !dueRules.Any(r => r.LimitsOff))
             {
                 (string Why, double? FreeAt) block;
-                lock (_sync) { block = _guards.BudgetBlock(recipient.Name, cfg.Settings, now); }
+                static int Generous(IEnumerable<int> limits) => limits.Any(l => l == 0) ? 0 : limits.Max();
+                lock (_sync) { block = _guards.BudgetBlock(recipient.Name, cfg.Settings, now, Generous(dueRules.Select(r => r.PerHour)), Generous(dueRules.Select(r => r.PerDay))); }
                 if (block.Why.Length > 0)
                 {
                     HoldForBudget(recipient, due, block.Why, block.FreeAt);
@@ -1136,8 +1152,9 @@ public sealed class AsterismEngine : IDisposable
 
             var notice = CombineBatch(due);
             // Tell a batching recipient so, every time: otherwise a file that already has replies looks puzzling.
-            if (recipient.Batching.Enabled && due.Any(i => i.Batch))
-                notice = notice.WithBatchMinutes(Math.Max(1, recipient.Batching.Minutes));
+            var batchedDue = due.Where(i => itemRules[i.Id].Batch).ToList();
+            if (batchedDue.Count > 0)
+                notice = notice.WithBatchMinutes(batchedDue.Max(i => itemRules[i.Id].BatchMinutes));
             var ctx = new DeliveryContext(cfg.Settings, Simulate, cancel);
             var results = DeliverToRecipient(recipient, notice, ctx);
             var key = SessionWakePlugin.WakeKey(notice);
@@ -1459,6 +1476,7 @@ public sealed class AsterismEngine : IDisposable
                 _stability.Remove(gone);
 
             DrainQueue(cfg, _clock(), cancel);
+            RunDueSchedules(cfg, _clock(), cancel);
             CheckAgentServers(cfg, _clock());
 
             if (errors.Count == 0)
