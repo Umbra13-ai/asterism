@@ -1,9 +1,5 @@
 # What's new in Asterism
 
-## 1.1.1 (not yet released)
-
-- **Help** has a new **Updating Asterism** topic (the daily check, **Update now**, and upgrading by hand). **What Asterism does** and **How a note reaches an agent** now include MCP task alerts and scheduled wakes, and **MCP task alerts** explains that for Fo you only sign in.
-
 ## 1.1.0 (December 13, 2026)
 
 A new layout, scheduled wakes, a Permissions page, and alert rules for groups.
@@ -37,6 +33,7 @@ A new layout, scheduled wakes, a Permissions page, and alert rules for groups.
 - **Backups include scheduled wakes**, with their prompts. A restored schedule works out its next run when Asterism starts, without catch-up runs; a backup made without schedules leaves this PC's in place. A PC with no schedules is backed up as having none, so undoing a restore there takes the restored ones away again.
 - **Settings saved by a newer Asterism keep the fields this one doesn't know** when it saves them, in the settings and the schedule files, including when a schedule is saved from the editor.
 - **Welcome notes** start with a capital letter when no owner name is set ("The owner uses Asterism…").
+- **Help** has a new **Updating Asterism** topic (the daily check, **Update now**, and upgrading by hand). **What Asterism does** and **How a note reaches an agent** now include MCP task alerts and scheduled wakes, and **MCP task alerts** explains that for Fo you only sign in.
 
 ## 1.0.9 (December 13, 2026)
 
