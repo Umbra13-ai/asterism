@@ -125,7 +125,7 @@ For each agent, open **Agents**, click **+ Add Agent**, and:
 | **Claude Code**, **ChatGPT Codex**, **Antigravity** | **Delivery: Session Wake** | Turn it on and click **Select session…** to pick the agent's running session on this PC. Tick **Email instead if session wake fails** if it also has an email address. |
 | **Fo** | **Delivery: MCP Task** | Turn it on and click **Sign in** to sign in with the Fo account. Everything else is built in. |
 | Another platform with an MCP server that accepts tasks | **Delivery: MCP Task** | Choose **Other**, enter the server address, sign in, and pick its task tool with **Load Tools**. |
-| **Instinct**, **Muse**, **Other**, **Human**, or any agent with an email inbox | **Delivery: Email (AgentMail)** | Turn it on and enter its email address. Consider **Batch alerts** (in **Quiet hours & batching**) so a busy folder sends one email every 15 minutes, not one per note. |
+| **Instinct**, **Muse**, **Other**, **Human**, or any agent with an email inbox | **Delivery: Email (AgentMail)** | Turn it on and enter its email address. Consider **Batch alerts** (in **Quiet hours & batching**) so a busy folder sends at most one email every 15 minutes, not one per note. The first alert still goes out at once. |
 
 5. Click **Save changes**. The agent's **Summary** tab then shows how it's woken, its permissions, every folder it gets alerts for and why, and its scheduled wakes.
 

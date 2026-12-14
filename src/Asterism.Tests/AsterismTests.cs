@@ -377,24 +377,36 @@ public sealed class AsterismTests : IDisposable
             R(c, "Ada").Batching.Enabled = true;
             R(c, "Ada").Batching.Minutes = 10;
         });
+        // The first alert after a quiet spell goes at once.
+        WriteFeedback(solo, "zero.md", "# Zero\n");
+        PollTwice();
+        Assert.Single(_engine.GetStatusSnapshot().RecentAlerts);
+        Assert.Equal(0, _engine.PendingCount("Ada"));
+
+        // Later ones wait for the window, even across a restart.
+        _clock.Advance(60);
         WriteFeedback(solo, "one.md", "# One\n");
         WriteFeedback(solo, "two.md", "# Two\n");
         PollTwice();
-        Assert.Empty(_engine.GetStatusSnapshot().RecentAlerts);
+        Assert.Single(_engine.GetStatusSnapshot().RecentAlerts);
         Assert.Equal(2, _engine.PendingCount("Ada"));
 
         Restart();
-        _clock.Advance(11 * 60);
+        _clock.Advance(5 * 60);
         _engine.PollOnce();
+        Assert.Equal(2, _engine.PendingCount("Ada"));
 
-        var alert = Assert.Single(_engine.GetStatusSnapshot().RecentAlerts);
-        Assert.Equal(["Ada"], alert.Recipients.Keys);
-        Assert.Equal(2, alert.BatchItems!.Count);
+        _clock.Advance(5 * 60);
+        _engine.PollOnce();
+        var alerts = _engine.GetStatusSnapshot().RecentAlerts;
+        Assert.Equal(2, alerts.Count);
+        var batch = alerts.Single(a => a.BatchItems is { Count: 2 });
+        Assert.Equal(["Ada"], batch.Recipients.Keys);
         Assert.Equal(0, _engine.PendingCount("Ada"));
 
         _clock.Advance(60);
         _engine.PollOnce();
-        Assert.Single(_engine.GetStatusSnapshot().RecentAlerts);
+        Assert.Equal(2, _engine.GetStatusSnapshot().RecentAlerts.Count);
     }
 
     [Fact]
@@ -423,6 +435,10 @@ public sealed class AsterismTests : IDisposable
     public void RecipientRemovedBeforeDeferredSend_GetsNothing()
     {
         Edit(c => { R(c, "Ada").Batching.Enabled = true; R(c, "Ada").Batching.Minutes = 10; });
+        WriteFeedback(_gui, "2026-12-07 Bram - NOTICE first.md", "# First\n");
+        PollTwice();
+        Assert.Equal(1, AlertCountFor("Ada")); // the first goes at once
+        _clock.Advance(60);
         WriteFeedback(_gui, "2026-12-07 Bram - NOTICE later.md", "# Later\n");
         PollTwice();
         Assert.Equal(1, _engine.PendingCount("Ada"));
@@ -430,7 +446,7 @@ public sealed class AsterismTests : IDisposable
         Edit(c => c.Recipients.RemoveAll(r => r.Name == "Ada"));
         _clock.Advance(11 * 60);
         _engine.PollOnce();
-        Assert.Equal(0, AlertCountFor("Ada"));
+        Assert.Equal(1, AlertCountFor("Ada"));
         Assert.Equal(0, _engine.PendingCount("Ada"));
     }
 

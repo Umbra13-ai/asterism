@@ -357,7 +357,7 @@
                                             <TextBox x:Name="TxtBatchMin" Width="70" TextChanged="OnFieldChanged"/>
                                             <TextBlock Text="minutes" Foreground="{DynamicResource Text2Brush}" VerticalAlignment="Center" Margin="8,0,0,0"/>
                                         </StackPanel>
-                                        <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0" Text="Several alerts in a row are combined into one delivery."/>
+                                        <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0" Text="The first alert goes out at once. Alerts that follow within this time wait and go out together."/>
                                     </StackPanel>
                                 </StackPanel>
                             </Border>

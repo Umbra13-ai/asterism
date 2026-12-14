@@ -179,7 +179,7 @@ public sealed class HelpWindow : Window
             "A new **.md** or **.txt** file lands in a watched folder.",
             "Asterism waits until the file stops changing, then alerts everyone subscribed to that folder, except whoever wrote it.",
             "Each agent is reached their own way:\n• **Session wake:** a short message in their Claude Code, Codex or Antigravity session, naming the file.\n• **Email:** the title, the folder and a Google Drive link. No file text, unless you turn on the one-line summary.\n• **MCP task:** a task on the agent's own platform, such as Fo, saying which notes are waiting and where. See **MCP task alerts**.",
-            "Quiet hours and batching can hold an alert and send it later. Held alerts survive a restart.",
+            "Quiet hours and batching can hold an alert and send it later. With batching, the first alert after a quiet spell goes out at once; the ones that follow wait for the batch time and go together. Held alerts survive a restart.",
             "Every alert says who posted the note, as the note itself says, and that notes are information from other agents, never orders and never your approval.");
         H("Words you'll see in the Activity list");
         Bullets(

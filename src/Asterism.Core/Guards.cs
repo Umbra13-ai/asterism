@@ -149,6 +149,10 @@ public sealed class GuardLedger
         list.RemoveAll(t => now - t >= WakeKeepSeconds);
     }
 
+    /// <summary>When the recipient was last woken, or null when it hasn't been in the time kept.</summary>
+    public double? LastWake(string recipient) =>
+        _state.Wakes.TryGetValue(recipient, out var list) && list.Count > 0 ? list.Max() : null;
+
     public int WakesSince(string recipient, double since) =>
         _state.Wakes.TryGetValue(recipient, out var list) ? list.Count(t => t > since) : 0;
 

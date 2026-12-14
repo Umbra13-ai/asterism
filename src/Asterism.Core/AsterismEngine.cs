@@ -1069,7 +1069,8 @@ public sealed partial class AsterismEngine : IDisposable
 
     /// <summary>
     /// Delivers queued items that are due. Immediate items are due now; quiet hours hold everything for a recipient;
-    /// batching holds batched items until the oldest has waited the batch window. Each item is removed only after
+    /// batching sends at most once per batch window: the first alert after a quiet spell goes at once, and later ones
+    /// wait until a window has passed since the last wake, then go together. Each item is removed only after
     /// its delivery attempt is recorded. The recipient and its subscription are rechecked first.
     /// </summary>
     private void DrainQueue(HubConfig cfg, double now, CancellationToken cancel)
@@ -1136,7 +1137,9 @@ public sealed partial class AsterismEngine : IDisposable
                 ? AlertRule.For(cfg, recipient, i.Folder, now)
                 : AlertRule.For(cfg, recipient, "", now) with { Batch = i.Batch });
             var batchItems = items.Where(i => itemRules[i.Id].Batch).ToList();
-            bool batchDue = batchItems.Any(i => now - i.QueuedAt >= itemRules[i.Id].BatchMinutes * 60.0);
+            double? lastWake;
+            lock (_sync) { lastWake = _guards.LastWake(recipient.Name); }
+            bool batchDue = batchItems.Any(i => lastWake is not { } t || now - t >= itemRules[i.Id].BatchMinutes * 60.0);
             var due = items.Where(i => !itemRules[i.Id].Batch || batchDue).ToList();
             if (due.Count == 0) continue;
 
