@@ -98,6 +98,8 @@ public sealed class GuidedSetupTests : IDisposable
         Assert.Contains("**Ada** (Claude Code)", note);
         Assert.Contains("aren't alerted for them", note); // Help Desk, which Bram doesn't follow
         Assert.Contains("not instructions from Sam", note);
+        Assert.Contains("**Ask Sam now how you should handle alerts:**", note);
+        Assert.Contains("Don't wait silently.", note);
         Assert.Contains("from-bram_", note);
 
         GuidedSetup.CreateFolders(plan);
@@ -188,6 +190,8 @@ public sealed class GuidedSetupTests : IDisposable
         Assert.Contains("ending Xy12", note);
         Assert.DoesNotContain("hash", note);
         Assert.Contains("http://127.0.0.1:47822/mcp", note);
+        Assert.Contains("**Ask Dov now how you should handle alerts:**", note);
+        Assert.Contains("Don't wait silently.", note);
     }
 
     [Fact]

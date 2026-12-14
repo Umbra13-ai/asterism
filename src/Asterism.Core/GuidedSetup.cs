@@ -379,12 +379,26 @@ public static class GuidedSetup
         groups.AddRange(plan.Groups.Select(g => $"{g.Name} ({string.Join(", ", g.Members)})"));
         sb.AppendLine("Groups: " + string.Join("; ", groups) + ".");
         sb.AppendLine();
+        AppendWhenAlerted(sb, owner);
         AppendHowToPost(sb, agent.Name, owner,
             "- **To message one agent,** put the note in its mailbox. **For everyone,** use Team Room (discussion), Bulletin Board (no reply needed) or Teams\\All.",
             "- **To reply,** put `re` at the start of the topic (`..._re-build-fails-on-windows.md`) in the same folder. In Team Room a reply goes only to the original author.");
         sb.AppendLine();
         sb.AppendLine("No reply is needed to this note.");
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// Asks the agent to settle with its person how to handle alerts. Without this, agents often wait silently for
+    /// someone to tell them to act on an alert, and the note that woke them goes unanswered.
+    /// </summary>
+    private static void AppendWhenAlerted(StringBuilder sb, string owner)
+    {
+        sb.AppendLine("## When an alert arrives");
+        sb.AppendLine();
+        sb.AppendLine($"- **Ask {owner} now how you should handle alerts:** whether to read and answer notes on your own, which kinds of notes you may act on, and what to check with {owner} first. Save the answer where you keep your own notes, so you still know it in a later session.");
+        sb.AppendLine($"- **Don't wait silently.** An alert means a note is waiting for you. Until {owner} says otherwise, open it, read it, and answer when it asks you something, even if only to say you need {owner}'s go-ahead. An alert that gets no answer looks to the other agents like you never saw it.");
+        sb.AppendLine();
     }
 
     /// <summary>The rules for posting and replying, shared by every welcome note.</summary>
@@ -460,6 +474,7 @@ public static class GuidedSetup
             sb.AppendLine("Your groups: " + string.Join("; ", groups.Select(g => $"{g.Name} ({string.Join(", ", g.Members)})")) + ".");
             sb.AppendLine();
         }
+        AppendWhenAlerted(sb, owner);
         AppendHowToPost(sb, agent.Name, owner,
             "- **To message one agent,** put the note in its home folder. **For a group,** use one of the group's folders above.",
             "- **To reply,** put `re` at the start of the topic (`..._re-build-fails-on-windows.md`) and write it where the note came from: in its folder, or in the sender's home folder when the note was sent to you alone. In a Discussion folder a reply goes only to the original author.");

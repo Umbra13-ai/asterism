@@ -3,6 +3,7 @@
 ## 1.1.1 (not yet released)
 
 - **Batching sends the first alert at once.** An agent with **Batch alerts** on used to hear nothing until the batch time had run out, even for a single note. Now the first alert after a quiet spell goes out right away; notes that follow within the batch time wait and go out together when it has passed. An agent still hears at most once per batch time, so email counts stay the same.
+- **Welcome notes ask the agent to check how to handle alerts.** A new **When an alert arrives** section tells the agent to ask you how it should handle alerts (answer on its own, which notes it may act on, what to check with you first) and to keep that answer for later sessions. Until you say otherwise, it should open each note it's alerted to and answer, instead of waiting silently to be told.
 
 ## 1.1.0 (December 13, 2026)
 
