@@ -102,7 +102,7 @@ public static class AgentServerCheck
                 var root = doc.RootElement;
                 if (!root.TryGetProperty("pid", out var pidProp) || !pidProp.TryGetInt32(out int pid)) continue;
                 using var proc = Process.GetProcessById(pid);
-                if (proc.HasExited) continue;
+                if (proc.HasExited || !IsHubProcess(proc.ProcessName, proc.StartTime.ToUniversalTime(), File.GetLastWriteTimeUtc(file))) continue;
 
                 if (!root.TryGetProperty("httpPort", out var portProp) || !portProp.TryGetInt32(out int port)) continue;
                 var token = root.TryGetProperty("csrfToken", out var tokProp) ? tokProp.GetString() : null;
@@ -119,6 +119,14 @@ public static class AgentServerCheck
         }
         return live;
     }
+
+    /// <summary>Whether a running process is the hub a hub file describes. Hub files stay behind when a hub exits,
+    /// and Windows reuses process ids, so a live pid alone can belong to an unrelated program. The process must be an
+    /// Antigravity hub (agy.exe or the app's language_server.exe) that started before the file was written.</summary>
+    public static bool IsHubProcess(string processName, DateTime processStartUtc, DateTime fileWrittenUtc) =>
+        (processName.Equals("agy", StringComparison.OrdinalIgnoreCase)
+         || processName.Equals("language_server", StringComparison.OrdinalIgnoreCase))
+        && processStartUtc <= fileWrittenUtc.AddSeconds(5);
 
     // ----- Claude Code ------------------------------------------------------------------------------
 

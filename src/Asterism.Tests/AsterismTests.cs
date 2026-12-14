@@ -1048,6 +1048,20 @@ public sealed class AsterismTests : IDisposable
     }
 
     [Fact]
+    public void HubFile_CountsOnlyForTheAntigravityProcessThatWroteIt()
+    {
+        var written = new DateTime(2026, 12, 13, 13, 43, 31, DateTimeKind.Utc);
+        // The hub writes its file just after it starts.
+        Assert.True(AgentServerCheck.IsHubProcess("agy", written.AddSeconds(-1), written));
+        Assert.True(AgentServerCheck.IsHubProcess("language_server", written.AddSeconds(-1), written));
+        Assert.True(AgentServerCheck.IsHubProcess("AGY", written.AddDays(-2), written));
+        // The 14 Dec case: an old file's pid was reused by an unrelated program, which is not a second copy.
+        Assert.False(AgentServerCheck.IsHubProcess("DiscordSystemHelper", written.AddSeconds(-1), written));
+        // A hub process that started after the file was written is a newer hub that reused the old file's pid.
+        Assert.False(AgentServerCheck.IsHubProcess("agy", written.AddDays(3), written));
+    }
+
+    [Fact]
     public void DuplicateServers_ExplainTheRisk_AndWhatToClose()
     {
         var app = new AntigravityHub(48748, 49743, "app", IsAppHub: true, DateTime.UtcNow);

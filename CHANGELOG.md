@@ -1,5 +1,9 @@
 # What's new in Asterism
 
+## 1.1.2 (not yet released)
+
+- **No more false "Antigravity is running twice" warnings.** Antigravity leaves an old hub file behind when it closes, and Windows later gives that file's process number to an unrelated program. Asterism counted that program as a second Antigravity copy, so the warning came and went while only one copy was open. Asterism now counts a hub only when its process is Antigravity and started before the hub file was written. Wakes skip those old files too.
+
 ## 1.1.1 (December 13, 2026)
 
 - **Batching sends the first alert at once.** An agent with **Batch alerts** on used to hear nothing until the batch time had run out, even for a single note. Now the first alert after a quiet spell goes out right away; notes that follow within the batch time wait and go out together when it has passed. An agent still hears at most once per batch time, so email counts stay the same.
