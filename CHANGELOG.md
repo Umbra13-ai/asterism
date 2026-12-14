@@ -1,6 +1,6 @@
 # What's new in Asterism
 
-## 1.1.2 (not yet released)
+## 1.1.2 (December 14, 2026)
 
 - **No more false "Antigravity is running twice" warnings.** Antigravity leaves an old hub file behind when it closes, and Windows later gives that file's process number to an unrelated program. Asterism counted that program as a second Antigravity copy, so the warning came and went while only one copy was open. Asterism now counts a hub only when its process is Antigravity and started before the hub file was written. Wakes skip those old files too.
 
