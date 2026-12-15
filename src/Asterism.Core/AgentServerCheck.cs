@@ -108,7 +108,7 @@ public static class AgentServerCheck
                 var token = root.TryGetProperty("csrfToken", out var tokProp) ? tokProp.GetString() : null;
                 if (port <= 0 || string.IsNullOrWhiteSpace(token)) continue;
                 // The app starts language_server.exe as its hub; agy.exe is the command-line hub.
-                bool isApp = proc.ProcessName.Equals("language_server", StringComparison.OrdinalIgnoreCase);
+                bool isApp = IsProgram(proc.ProcessName, "language_server");
                 live.Add(new AntigravityHub(pid, port, token, isApp, File.GetLastWriteTimeUtc(file), isApp ? "" : StartedBy(proc)));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException
@@ -124,9 +124,14 @@ public static class AgentServerCheck
     /// and Windows reuses process ids, so a live pid alone can belong to an unrelated program. The process must be an
     /// Antigravity hub (agy.exe or the app's language_server.exe) that started before the file was written.</summary>
     public static bool IsHubProcess(string processName, DateTime processStartUtc, DateTime fileWrittenUtc) =>
-        (processName.Equals("agy", StringComparison.OrdinalIgnoreCase)
-         || processName.Equals("language_server", StringComparison.OrdinalIgnoreCase))
+        (IsProgram(processName, "agy") || IsProgram(processName, "language_server"))
         && processStartUtc <= fileWrittenUtc.AddSeconds(5);
+
+    /// <summary>Whether a process name is this program. Antigravity updates itself while running by renaming the
+    /// running program (agy.exe becomes agy.exe.old.64e438cc), and that renamed name is what Windows then reports.</summary>
+    private static bool IsProgram(string processName, string program) =>
+        processName.Equals(program, StringComparison.OrdinalIgnoreCase)
+        || processName.StartsWith(program + ".exe.old.", StringComparison.OrdinalIgnoreCase);
 
     // ----- Claude Code ------------------------------------------------------------------------------
 

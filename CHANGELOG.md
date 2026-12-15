@@ -1,5 +1,9 @@
 # What's new in Asterism
 
+## 1.1.4 (not yet released)
+
+- **Antigravity wakes work again after Antigravity updates itself.** Antigravity updates while it runs by renaming its running program (for example to `agy.exe.old.64e438cc`). The 1.1.2 check accepted only the exact name, so it ignored the running hub and every Antigravity wake failed with "Antigravity is not running". Asterism now recognizes the renamed program too.
+
 ## 1.1.3 (December 15, 2026)
 
 - **The same note copied into several inboxes now reaches every agent.** When one note was copied, word for word, into several agents' inboxes at once, only the first agent was told; the others were skipped as duplicates. Asterism now remembers who was told about each note, and skips a repeat only for an agent who already had it, for example a copy re-created in the same inbox, or a group note also copied into a member's own inbox.

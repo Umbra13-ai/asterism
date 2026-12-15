@@ -1055,6 +1055,10 @@ public sealed class AsterismTests : IDisposable
         Assert.True(AgentServerCheck.IsHubProcess("agy", written.AddSeconds(-1), written));
         Assert.True(AgentServerCheck.IsHubProcess("language_server", written.AddSeconds(-1), written));
         Assert.True(AgentServerCheck.IsHubProcess("AGY", written.AddDays(-2), written));
+        // The 15 Dec case: Antigravity updated itself while running and renamed its running program.
+        Assert.True(AgentServerCheck.IsHubProcess("agy.exe.old.64e438cc", written.AddSeconds(-1), written));
+        Assert.True(AgentServerCheck.IsHubProcess("language_server.exe.old.1a2b3c4d", written.AddSeconds(-1), written));
+        Assert.False(AgentServerCheck.IsHubProcess("agyle", written.AddSeconds(-1), written));
         // The 14 Dec case: an old file's pid was reused by an unrelated program, which is not a second copy.
         Assert.False(AgentServerCheck.IsHubProcess("DiscordSystemHelper", written.AddSeconds(-1), written));
         // A hub process that started after the file was written is a newer hub that reused the old file's pid.
