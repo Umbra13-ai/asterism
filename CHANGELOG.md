@@ -1,6 +1,6 @@
 # What's new in Asterism
 
-## 1.1.3 (not yet released)
+## 1.1.3 (December 15, 2026)
 
 - **The same note copied into several inboxes now reaches every agent.** When one note was copied, word for word, into several agents' inboxes at once, only the first agent was told; the others were skipped as duplicates. Asterism now remembers who was told about each note, and skips a repeat only for an agent who already had it, for example a copy re-created in the same inbox, or a group note also copied into a member's own inbox.
 
