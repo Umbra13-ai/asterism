@@ -1,6 +1,6 @@
 # What's new in Asterism
 
-## 1.1.4 (not yet released)
+## 1.1.4 (December 15, 2026)
 
 - **Antigravity wakes work again after Antigravity updates itself.** Antigravity updates while it runs by renaming its running program (for example to `agy.exe.old.64e438cc`). The 1.1.2 check accepted only the exact name, so it ignored the running hub and every Antigravity wake failed with "Antigravity is not running". Asterism now recognizes the renamed program too.
 
