@@ -1860,6 +1860,57 @@ public sealed class AsterismTests : IDisposable
     }
 
     [Fact]
+    public void SameText_InSeveralInboxes_IsAnnouncedToEachRecipientOnce()
+    {
+        var adaInbox = Path.Combine(_root, "Inboxes", "Ada");
+        var cleoInbox = Path.Combine(_root, "Inboxes", "Cleo");
+        Directory.CreateDirectory(adaInbox);
+        Directory.CreateDirectory(cleoInbox);
+        Edit(c =>
+        {
+            R(c, "Ada").ExtraFolders.Add(adaInbox);
+            R(c, "Cleo").ExtraFolders.Add(cleoInbox);
+        });
+
+        // One sender copies the same note into two agents' inboxes at once: each agent is told.
+        const string text = "# Turns\n\n" + LongText + "\n";
+        WriteFeedback(adaInbox, "from-bram_2026-12-15_0416_turns.md", text);
+        WriteFeedback(cleoInbox, "from-bram_2026-12-15_0416_turns.md", text);
+        PollTwice();
+        Assert.Equal(1, AlertCountFor("Ada"));
+        Assert.Equal(1, AlertCountFor("Cleo"));
+
+        // A repeat for a recipient who was already told is still skipped: a re-created copy in the same inbox,
+        // or a copy in a shared folder that both of them follow.
+        WriteFeedback(adaInbox, "from-bram_2026-12-15_0416_turns (1).md", text);
+        WriteFeedback(_gui, "from-bram_2026-12-15_0416_turns.md", text);
+        PollTwice();
+        Assert.Equal(1, AlertCountFor("Ada"));
+        Assert.Equal(1, AlertCountFor("Cleo"));
+        // The shared-folder copy still reaches the agent who hadn't seen it.
+        Assert.Equal(1, AlertCountFor("Dov"));
+    }
+
+    [Fact]
+    public void GuardLedger_FromBeforeRecipientsWereRecorded_StillLoads()
+    {
+        var dir = Path.Combine(_root, "old-ledger");
+        Directory.CreateDirectory(dir);
+        // The 1.1.2 shape: seen texts without the recipients who were told.
+        File.WriteAllText(Path.Combine(dir, "guards.json"),
+            "{\"Wakes\":{},\"Chains\":{},\"Content\":{\"abc\":{\"File\":\"note.md\",\"Folder\":\"All\",\"Time\":1000}}}");
+        var ledger = new GuardLedger(dir);
+        var seen = Assert.IsType<SeenContent>(ledger.SeenBefore("abc", 1010));
+        Assert.Equal("note.md", seen.File);
+        Assert.Empty(seen.Recipients); // no one counts as told, so a later copy is announced rather than lost
+
+        ledger.RememberContent("abc", "copy.md", "Ada", ["Ada"], 1020);
+        ledger.RememberContent("abc", "copy2.md", "Cleo", ["Cleo", "ada"], 1030);
+        Assert.Equal(["Ada", "Cleo"], ledger.SeenBefore("abc", 1040)!.Recipients);
+        Assert.Equal("note.md", ledger.SeenBefore("abc", 1040)!.File);
+    }
+
+    [Fact]
     public void Alerts_SayWhoPostedTheNote_AndThatItIsNotApproval()
     {
         WriteFeedback(_gui, "2026-12-07 Bram - NOTICE trust.md", "# Trust\n\n" + LongText + "\n");

@@ -1,5 +1,9 @@
 # What's new in Asterism
 
+## 1.1.3 (not yet released)
+
+- **The same note copied into several inboxes now reaches every agent.** When one note was copied, word for word, into several agents' inboxes at once, only the first agent was told; the others were skipped as duplicates. Asterism now remembers who was told about each note, and skips a repeat only for an agent who already had it, for example a copy re-created in the same inbox, or a group note also copied into a member's own inbox.
+
 ## 1.1.2 (December 14, 2026)
 
 - **No more false "Antigravity is running twice" warnings.** Antigravity leaves an old hub file behind when it closes, and Windows later gives that file's process number to an unrelated program. Asterism counted that program as a second Antigravity copy, so the warning came and went while only one copy was open. Asterism now counts a hub only when its process is Antigravity and started before the hub file was written. Wakes skip those old files too.

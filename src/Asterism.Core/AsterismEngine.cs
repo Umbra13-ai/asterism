@@ -636,26 +636,38 @@ public sealed partial class AsterismEngine : IDisposable
             NoticeType = parsed.NoticeType
         };
 
-        // One note is one event: the same text under another name, or copied to another watched folder, wakes no one again.
+        var normDir = ConfigStore.NormalizeFolderPath(folderPath, cfg.Settings.FeedbackRoot);
+        var (recipients, note, author) = SelectRecipients(cfg, parsed, normDir);
+
+        // One note is one event for each recipient: the same text under another name, or copied to another folder that
+        // recipient follows, wakes them only once. A copy in another recipient's inbox is a separate delivery.
         var eventId = GuardLedger.ContentId(text);
         bool compareText = text.Trim().Length >= MinDedupeLength;
         SeenContent? seen;
         lock (_sync) { seen = compareText ? _guards.SeenBefore(eventId, _clock()) : null; }
         if (seen is not null)
         {
-            MarkAnnounced(fi, announced);
-            Log.Write("INFO", $"{fi.Name} has the same text as {seen.File} ({seen.Folder}, announced {TimeHelper.FormatDateTime(seen.Time)}); not announced again.", fi.Name);
-            return;
+            var told = recipients.Where(r => seen.Recipients.Contains(r.Name, StringComparer.OrdinalIgnoreCase)).ToList();
+            var sameText = $"{fi.Name} has the same text as {seen.File} ({seen.Folder}, announced {TimeHelper.FormatDateTime(seen.Time)})";
+            if (told.Count == recipients.Count)
+            {
+                MarkAnnounced(fi, announced);
+                Log.Write("INFO", $"{sameText}; not announced again.", fi.Name);
+                return;
+            }
+            if (told.Count > 0)
+            {
+                recipients = recipients.Except(told).ToList();
+                Log.Write("INFO", $"{sameText}; not announced again to {string.Join(", ", told.Select(r => r.Name))}.", fi.Name);
+            }
         }
         // Remembered only together with marking the file announced, after its alerts are saved, so a crash never loses a note.
         void Announce()
         {
-            if (compareText) RememberText(eventId, fi.Name, parsed.FolderLabel);
+            if (compareText) RememberText(eventId, fi.Name, parsed.FolderLabel, recipients.Select(r => r.Name));
             MarkAnnounced(fi, announced);
         }
 
-        var normDir = ConfigStore.NormalizeFolderPath(folderPath, cfg.Settings.FeedbackRoot);
-        var (recipients, note, author) = SelectRecipients(cfg, parsed, normDir);
         if (recipients.Count == 0)
         {
             Announce();
@@ -753,11 +765,11 @@ public sealed partial class AsterismEngine : IDisposable
             : $"Queued {fi.Name} for {string.Join(", ", recipients.Select(r => r.Name))}.", fi.Name);
     }
 
-    private void RememberText(string eventId, string fileName, string folderLabel)
+    private void RememberText(string eventId, string fileName, string folderLabel, IEnumerable<string> recipients)
     {
         lock (_sync)
         {
-            _guards.RememberContent(eventId, fileName, folderLabel, _clock());
+            _guards.RememberContent(eventId, fileName, folderLabel, recipients, _clock());
             _guards.Save();
         }
     }

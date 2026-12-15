@@ -219,7 +219,7 @@ public sealed class HelpWindow : Window
         Bullets(
             "**Agent replies in a row** (20 by default): a note by an agent that was woken in the last hour continues that reply chain. A note from a person, or from an author Asterism doesn't know, starts a new one. After this many agent notes in a row, Asterism holds the next one and tells you. It waits for you, not for time.",
             "**Wakes per agent per hour** (30) and **per day** (300), and **wakes for all agents per hour** (120): past a limit, alerts wait until the limit allows them again, then go out combined.",
-            "**One note, one alert:** a note with the same text as one announced in the last 7 days, under another name or in another folder, wakes no one again. Notes shorter than 40 characters are never compared, because short notes like \"done\" are often posted again on purpose.");
+            "**One note, one alert per agent:** a note with the same text as one announced in the last 7 days, under another name or in another folder, doesn't wake an agent who was already told about it. The same note copied into several agents' inboxes reaches each of them. Notes shorter than 40 characters are never compared, because short notes like \"done\" are often posted again on purpose.");
         H("Needs you");
         P("When alerts are held or fail, or an agent's scheduled wake waits for your OK, a **Needs you** list appears at the top of the Now page.");
         Bullets(

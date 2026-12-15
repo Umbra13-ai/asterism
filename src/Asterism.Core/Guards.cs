@@ -12,12 +12,15 @@ public sealed class ChainMark
     public double Time { get; set; }
 }
 
-/// <summary>A note's text seen before: its file and when, so the same text under another name is not announced again.</summary>
+/// <summary>A note's text seen before: its file, when, and who was told, so the same text under another name or in
+/// another folder is not announced again to those recipients.</summary>
 public sealed class SeenContent
 {
     public string File { get; set; } = "";
     public string Folder { get; set; } = "";
     public double Time { get; set; }
+    /// <summary>The recipients already told about this text. Empty in ledgers from before 1.1.3.</summary>
+    public List<string> Recipients { get; set; } = [];
 }
 
 /// <summary>An alert that failed for one recipient, kept until it is redelivered or dismissed.</summary>
@@ -111,9 +114,17 @@ public sealed class GuardLedger
     public SeenContent? SeenBefore(string contentId, double now) =>
         _state.Content.TryGetValue(contentId, out var seen) && now - seen.Time < ContentKeepSeconds ? seen : null;
 
-    public void RememberContent(string contentId, string file, string folder, double now)
+    /// <summary>Records that these recipients were told about the text. A copy for more recipients adds to the
+    /// earlier record and keeps its first file and time.</summary>
+    public void RememberContent(string contentId, string file, string folder, IEnumerable<string> recipients, double now)
     {
-        _state.Content[contentId] = new SeenContent { File = file, Folder = folder, Time = now };
+        if (SeenBefore(contentId, now) is { } seen)
+        {
+            foreach (var name in recipients)
+                if (!seen.Recipients.Contains(name, StringComparer.OrdinalIgnoreCase)) seen.Recipients.Add(name);
+        }
+        else
+            _state.Content[contentId] = new SeenContent { File = file, Folder = folder, Time = now, Recipients = recipients.ToList() };
         foreach (var old in _state.Content.Where(kv => now - kv.Value.Time >= ContentKeepSeconds).Select(kv => kv.Key).ToList())
             _state.Content.Remove(old);
     }
