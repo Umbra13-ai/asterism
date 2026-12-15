@@ -1051,18 +1051,58 @@ public sealed class AsterismTests : IDisposable
     public void HubFile_CountsOnlyForTheAntigravityProcessThatWroteIt()
     {
         var written = new DateTime(2026, 12, 13, 13, 43, 31, DateTimeKind.Utc);
-        // The hub writes its file just after it starts.
-        Assert.True(AgentServerCheck.IsHubProcess("agy", written.AddSeconds(-1), written));
-        Assert.True(AgentServerCheck.IsHubProcess("language_server", written.AddSeconds(-1), written));
-        Assert.True(AgentServerCheck.IsHubProcess("AGY", written.AddDays(-2), written));
-        // The 15 Dec case: Antigravity updated itself while running and renamed its running program.
-        Assert.True(AgentServerCheck.IsHubProcess("agy.exe.old.64e438cc", written.AddSeconds(-1), written));
-        Assert.True(AgentServerCheck.IsHubProcess("language_server.exe.old.1a2b3c4d", written.AddSeconds(-1), written));
-        Assert.False(AgentServerCheck.IsHubProcess("agyle", written.AddSeconds(-1), written));
-        // The 14 Dec case: an old file's pid was reused by an unrelated program, which is not a second copy.
-        Assert.False(AgentServerCheck.IsHubProcess("DiscordSystemHelper", written.AddSeconds(-1), written));
-        // A hub process that started after the file was written is a newer hub that reused the old file's pid.
-        Assert.False(AgentServerCheck.IsHubProcess("agy", written.AddDays(3), written));
+        // The hub writes its file just after it starts, and keeps listening on the file's port.
+        Assert.True(AgentServerCheck.IsHubProcess(written.AddSeconds(-1), written, ownsPort: true));
+        Assert.True(AgentServerCheck.IsHubProcess(written.AddDays(-2), written, ownsPort: true));
+        // An old file's pid reused by an unrelated program: it isn't listening on the hub's port.
+        Assert.False(AgentServerCheck.IsHubProcess(written.AddSeconds(-1), written, ownsPort: false));
+        // A process that started after the file was written is a newer program that reused the old file's pid.
+        Assert.False(AgentServerCheck.IsHubProcess(written.AddDays(3), written, ownsPort: true));
+    }
+
+    [Fact]
+    public void TcpListeners_IncludeAPortThisProcessListensOn()
+    {
+        var v4 = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        var v6 = new System.Net.Sockets.TcpListener(System.Net.IPAddress.IPv6Loopback, 0);
+        v4.Start();
+        v6.Start();
+        try
+        {
+            int port4 = ((System.Net.IPEndPoint)v4.LocalEndpoint).Port, port6 = ((System.Net.IPEndPoint)v6.LocalEndpoint).Port;
+            var listeners = AgentServerCheck.TcpListeners();
+            Assert.NotNull(listeners);
+            Assert.Contains((Environment.ProcessId, port4), listeners);
+            Assert.Contains((Environment.ProcessId, port6), listeners);
+            Assert.DoesNotContain((Environment.ProcessId + 1, port4), listeners);
+        }
+        finally { v4.Stop(); v6.Stop(); }
+    }
+
+    [Fact]
+    public void LanguageServer_IsFoundInCurrentAndOtherInstallLayouts()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "asterism-ls-" + Guid.NewGuid().ToString("N"));
+        var resources = Path.Combine(root, "Programs", "antigravity", "resources");
+        try
+        {
+            Assert.Null(SessionWakePlugin.FindLanguageServer(root));
+
+            // Another layout and name: found by searching the install.
+            var other = Path.Combine(resources, "app", "extensions", "antigravity", "bin", "language_server_windows_x64.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(other)!);
+            File.WriteAllText(other, "");
+            // A copy renamed by a self-update is not a program to run.
+            File.WriteAllText(other + ".old.1a2b3c4d", "");
+            Assert.Equal(other, SessionWakePlugin.FindLanguageServer(root));
+
+            // The current layout wins when present.
+            var current = Path.Combine(resources, "bin", "language_server.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(current)!);
+            File.WriteAllText(current, "");
+            Assert.Equal(current, SessionWakePlugin.FindLanguageServer(root));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
     }
 
     [Fact]

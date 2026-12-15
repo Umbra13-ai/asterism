@@ -1125,11 +1125,9 @@ public sealed class SessionWakePlugin : IDeliveryPlugin
             if (hub is null)
                 return DeliveryResult.Fail("Antigravity is not running (no live daemon hub found)");
 
-            var lsExe = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Programs", "antigravity", "resources", "bin", "language_server.exe");
-            if (!File.Exists(lsExe))
-                return DeliveryResult.Fail("Antigravity language_server.exe not found");
+            var lsExe = FindLanguageServer(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+            if (lsExe is null)
+                return DeliveryResult.Fail("Antigravity's language server was not found in its install folder (Programs\\antigravity)");
 
             var psi = new ProcessStartInfo(lsExe)
             {
@@ -1164,6 +1162,26 @@ public sealed class SessionWakePlugin : IDeliveryPlugin
                     : DeliveryResult.Fail($"Antigravity send-message failed: {ShortDetail(run.StdOut, run.StdErr, run.ExitCode)}");
             }
         }
+    }
+
+    /// <summary>The Antigravity language server that sends wakes. Current versions keep it at
+    /// resources\bin\language_server.exe; other versions keep it elsewhere under resources or name it differently,
+    /// so the install is searched when that file is missing. Copies Antigravity renamed while updating
+    /// (language_server.exe.old.&lt;id&gt;) are left out. Null when none is installed.</summary>
+    public static string? FindLanguageServer(string localAppData)
+    {
+        var resources = Path.Combine(localAppData, "Programs", "antigravity", "resources");
+        var current = Path.Combine(resources, "bin", "language_server.exe");
+        if (File.Exists(current)) return current;
+        if (!Directory.Exists(resources)) return null;
+        try
+        {
+            return Directory.EnumerateFiles(resources, "language_server*.exe", SearchOption.AllDirectories)
+                .Where(f => f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(f => f.Length).ThenBy(f => f, StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 }
 

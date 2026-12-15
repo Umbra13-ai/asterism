@@ -1,5 +1,10 @@
 # What's new in Asterism
 
+## 1.1.5 (December 15, 2026)
+
+- **Antigravity wakes no longer depend on the name of Antigravity's program.** Asterism now confirms a hub by checking that its process is still listening on the port in its hub file, instead of checking the program's name. Different Antigravity versions name their programs differently, and the name changes while Antigravity updates itself, so any version's hub is found. An old hub file whose process number now belongs to another program is still ignored.
+- **Wakes work with other Antigravity install layouts.** When the language server isn't at `resources\bin\language_server.exe`, Asterism searches the Antigravity install for it.
+
 ## 1.1.4 (December 15, 2026)
 
 - **Antigravity wakes work again after Antigravity updates itself.** Antigravity updates while it runs by renaming its running program (for example to `agy.exe.old.64e438cc`). The 1.1.2 check accepted only the exact name, so it ignored the running hub and every Antigravity wake failed with "Antigravity is not running". Asterism now recognizes the renamed program too.

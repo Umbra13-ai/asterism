@@ -94,6 +94,8 @@ public static class AgentServerCheck
         try { files = Directory.EnumerateFiles(daemonDir, "hub_*.json").ToList(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return live; }
 
+        // Read once for all hub files; null when Windows can't list them, and then only the start time is checked.
+        var listeners = TcpListeners();
         foreach (var file in files)
         {
             try
@@ -101,14 +103,17 @@ public static class AgentServerCheck
                 using var doc = JsonDocument.Parse(File.ReadAllText(file, Encoding.UTF8));
                 var root = doc.RootElement;
                 if (!root.TryGetProperty("pid", out var pidProp) || !pidProp.TryGetInt32(out int pid)) continue;
-                using var proc = Process.GetProcessById(pid);
-                if (proc.HasExited || !IsHubProcess(proc.ProcessName, proc.StartTime.ToUniversalTime(), File.GetLastWriteTimeUtc(file))) continue;
-
                 if (!root.TryGetProperty("httpPort", out var portProp) || !portProp.TryGetInt32(out int port)) continue;
                 var token = root.TryGetProperty("csrfToken", out var tokProp) ? tokProp.GetString() : null;
                 if (port <= 0 || string.IsNullOrWhiteSpace(token)) continue;
-                // The app starts language_server.exe as its hub; agy.exe is the command-line hub.
-                bool isApp = IsProgram(proc.ProcessName, "language_server");
+
+                using var proc = Process.GetProcessById(pid);
+                bool ownsPort = listeners?.Contains((pid, port)) ?? true;
+                if (proc.HasExited || !IsHubProcess(proc.StartTime.ToUniversalTime(), File.GetLastWriteTimeUtc(file), ownsPort)) continue;
+
+                // The app starts a language server as its hub; agy.exe is the command-line hub. Only the wording
+                // of warnings depends on this, so a name another version uses is still a working hub.
+                bool isApp = proc.ProcessName.StartsWith("language_server", StringComparison.OrdinalIgnoreCase);
                 live.Add(new AntigravityHub(pid, port, token, isApp, File.GetLastWriteTimeUtc(file), isApp ? "" : StartedBy(proc)));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException
@@ -121,17 +126,50 @@ public static class AgentServerCheck
     }
 
     /// <summary>Whether a running process is the hub a hub file describes. Hub files stay behind when a hub exits,
-    /// and Windows reuses process ids, so a live pid alone can belong to an unrelated program. The process must be an
-    /// Antigravity hub (agy.exe or the app's language_server.exe) that started before the file was written.</summary>
-    public static bool IsHubProcess(string processName, DateTime processStartUtc, DateTime fileWrittenUtc) =>
-        (IsProgram(processName, "agy") || IsProgram(processName, "language_server"))
-        && processStartUtc <= fileWrittenUtc.AddSeconds(5);
+    /// and Windows reuses process ids, so a live pid alone can belong to an unrelated program. The process must still
+    /// be listening on the file's port and must have started before the file was written. The program's name is not
+    /// checked: it differs between Antigravity versions and changes when Antigravity updates itself while running.</summary>
+    public static bool IsHubProcess(DateTime processStartUtc, DateTime fileWrittenUtc, bool ownsPort) =>
+        ownsPort && processStartUtc <= fileWrittenUtc.AddSeconds(5);
 
-    /// <summary>Whether a process name is this program. Antigravity updates itself while running by renaming the
-    /// running program (agy.exe becomes agy.exe.old.64e438cc), and that renamed name is what Windows then reports.</summary>
-    private static bool IsProgram(string processName, string program) =>
-        processName.Equals(program, StringComparison.OrdinalIgnoreCase)
-        || processName.StartsWith(program + ".exe.old.", StringComparison.OrdinalIgnoreCase);
+    /// <summary>Every (process id, port) listening for TCP connections on this PC, IPv4 and IPv6; null when Windows
+    /// can't list them.</summary>
+    public static HashSet<(int Pid, int Port)>? TcpListeners()
+    {
+        var result = new HashSet<(int, int)>();
+        // MIB_TCPROW_OWNER_PID is 24 bytes (port at 8, pid at 20); MIB_TCP6ROW_OWNER_PID is 56 (port at 20, pid at 52).
+        foreach (var (family, rowSize, portAt, pidAt) in new[] { (2, 24, 8, 20), (23, 56, 20, 52) })
+        {
+            int size = 0;
+            uint err = GetExtendedTcpTable(IntPtr.Zero, ref size, false, family, TcpTableOwnerPidListener, 0);
+            for (int attempt = 0; attempt < 3 && err == ErrorInsufficientBuffer; attempt++)
+            {
+                var buffer = Marshal.AllocHGlobal(size);
+                try
+                {
+                    err = GetExtendedTcpTable(buffer, ref size, false, family, TcpTableOwnerPidListener, 0);
+                    if (err != 0) continue;
+                    int rows = Marshal.ReadInt32(buffer);
+                    for (int i = 0; i < rows; i++)
+                    {
+                        var row = buffer + 4 + i * rowSize;
+                        int raw = Marshal.ReadInt32(row, portAt);
+                        int port = ((raw & 0xFF) << 8) | ((raw >> 8) & 0xFF); // stored in network byte order
+                        result.Add((Marshal.ReadInt32(row, pidAt), port));
+                    }
+                }
+                finally { Marshal.FreeHGlobal(buffer); }
+            }
+            if (err != 0) return null;
+        }
+        return result;
+    }
+
+    private const int TcpTableOwnerPidListener = 3;
+    private const uint ErrorInsufficientBuffer = 122;
+
+    [DllImport("iphlpapi.dll")]
+    private static extern uint GetExtendedTcpTable(IntPtr table, ref int size, bool order, int family, int tableClass, uint reserved);
 
     // ----- Claude Code ------------------------------------------------------------------------------
 
