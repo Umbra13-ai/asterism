@@ -229,6 +229,7 @@ public sealed class OwnerInboxWindow : Window
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
             MinHeight = 96,
+            VerticalContentAlignment = VerticalAlignment.Top,
             MaxLength = AsterismEngine.MaxOwnerAnswerChars,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Text = _drafts.TryGetValue(item.Id, out var draft) ? draft : ""
