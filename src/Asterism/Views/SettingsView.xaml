@@ -28,7 +28,7 @@
                     <RadioButton x:Name="NavAlerts" Style="{StaticResource NavItem}" GroupName="SettingsSection" Tag="alerts" Checked="OnSectionChecked">
                         <StackPanel>
                             <TextBlock Text="Safety &amp; Schedules"/>
-                            <TextBlock Text="Wake limits, schedules, your inbox" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource Text3Brush}" TextWrapping="Wrap"/>
+                            <TextBlock Text="Wake limits, schedules, alert text" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource Text3Brush}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </RadioButton>
                     <RadioButton x:Name="NavEmail" Style="{StaticResource NavItem}" GroupName="SettingsSection" Tag="email" Checked="OnSectionChecked">
@@ -256,10 +256,6 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- The owner's inbox: built in code (BuildOwnerInbox) -->
-                    <Border Style="{StaticResource SettingsCard}">
-                        <ContentControl x:Name="OwnerInboxHost"/>
-                    </Border>
 
                     </StackPanel>
                     <StackPanel x:Name="SecEmail">

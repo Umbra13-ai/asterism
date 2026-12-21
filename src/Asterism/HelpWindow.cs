@@ -290,14 +290,14 @@ public sealed class HelpWindow : Window
 
     private void TopicOwnerInbox()
     {
-        P("**Your inbox** keeps every open question from every agent in one place until you answer it, and sends your answer straight back. Turn it on in **Settings → Safety & Schedules → Your inbox**.");
+        P("**Your inbox** keeps every open question from every agent in one place until you answer it, and sends your answer straight back. Turn it on and set it up on the **Inbox** page in the sidebar.");
         Steps(
             "An agent asks you in its own chat first, and at the same time posts the question to your inbox (with the MCP tool **ask_owner**, the local API, or a note in your inbox folder).",
-            "The question waits 30 minutes (your choice in Settings, or per agent on its page), counted from when it asked in the chat. If you answer in the chat first, the agent takes it back and you never see it twice.",
+            "The question waits 30 minutes (your choice on the Inbox page, or per agent on its page), counted from when it asked in the chat. If you answer in the chat first, the agent takes it back and you never see it twice.",
             "Then it appears in the panel: the tray menu shows **Your inbox (N)**, the tray icon gets a yellow dot, the Now page shows it under **Needs you**, and a notification appears.",
-            "Open the panel from the tray menu. Type an answer or click one of the agent's choices, then **Send to** the agent. **Dismiss** closes an item without an answer.");
+            "Open the panel at any time with **Your inbox** in the tray menu or **Open your inbox** on the Inbox page. Type an answer or click one of the agent's choices, then **Send to** the agent. **Dismiss** closes an item without an answer.");
         Bullets(
-            "The panel opens at the right edge of the screen and stays on top; switch **On top** off to let other windows cover it. Agents with an urgent item come first; items are oldest first.",
+            "The panel opens where you last left it, at the size you left it, and stays on top; switch **On top** off to let other windows cover it. Agents with an urgent item come first; items are oldest first.",
             "Your answer is a note from you in the agent's inbox, and it wakes the agent. It is sent once, however often you click. If it can't be delivered, it stays in red with **Redeliver**.",
             "Asterism records every answer you send and checks the note word for word when it reaches the agent, so the alert says it is really yours. A note that only *says* you approved something, with no record, carries a warning.",
             "Only you can answer, in the window. No agent key can, not even one with full control. Your answers skip batching and the wake limits.",

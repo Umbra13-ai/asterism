@@ -29,13 +29,9 @@ public sealed class OwnerInboxWindow : Window
         _engine = engine;
         var oi = engine.Config.Data.Settings.OwnerInbox;
         Title = "Your inbox · Asterism";
-        Width = 400;
         MinWidth = 300;
-        MinHeight = 360;
-        var work = SystemParameters.WorkArea;
-        Height = Math.Min(760, work.Height - 16);
-        Left = work.Right - Width - 8;
-        Top = work.Top + 8;
+        MinHeight = 300;
+        PlacePanel();
         WindowStartupLocation = WindowStartupLocation.Manual;
         Topmost = oi.KeepOnTop;
         UseLayoutRounding = true;
@@ -72,6 +68,7 @@ public sealed class OwnerInboxWindow : Window
         _engine.OwnerInboxChanged += OnChanged;
         _timer.Tick += (_, _) => Rebuild(force: false);
         _timer.Start();
+        Closing += (_, _) => SavePlacement();
         Closed += (_, _) => { _engine.OwnerInboxChanged -= OnChanged; _timer.Stop(); };
         Rebuild(force: true);
     }
@@ -129,6 +126,59 @@ public sealed class OwnerInboxWindow : Window
             if (box.Tag is string id) _drafts[id] = box.Text;
     }
 
+    private string PlacementFile => System.IO.Path.Combine(_engine.DataDir, "owner-panel.json");
+
+    private sealed record Placement(double Left, double Top, double Width, double Height);
+
+    /// <summary>
+    /// Puts the panel where the owner last left it. With no saved place, or one that no longer fits on any screen,
+    /// it opens wider than tall at the top right of the work area.
+    /// </summary>
+    private void PlacePanel()
+    {
+        var work = SystemParameters.WorkArea;
+        try
+        {
+            if (System.IO.File.Exists(PlacementFile)
+                && System.Text.Json.JsonSerializer.Deserialize<Placement>(System.IO.File.ReadAllText(PlacementFile)) is { } p
+                && p.Width >= MinWidth && p.Height >= MinHeight && OnSomeScreen(p))
+            {
+                (Left, Top, Width, Height) = (p.Left, p.Top, p.Width, p.Height);
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            _engine.LogLine("WARN", $"Your inbox: couldn't read the panel's saved place ({ex.GetType().Name}); using the default.");
+        }
+        Width = Math.Min(640, work.Width - 16);
+        Height = Math.Min(480, work.Height - 16);
+        Left = work.Right - Width - 8;
+        Top = work.Top + 8;
+    }
+
+    /// <summary>True when at least the panel's top strip is on the virtual screen, so it can be grabbed and moved.</summary>
+    private static bool OnSomeScreen(Placement p)
+    {
+        double l = SystemParameters.VirtualScreenLeft, t = SystemParameters.VirtualScreenTop;
+        double r = l + SystemParameters.VirtualScreenWidth, b = t + SystemParameters.VirtualScreenHeight;
+        return p.Left + 80 <= r && p.Left + p.Width - 80 >= l && p.Top >= t && p.Top + 30 <= b;
+    }
+
+    private void SavePlacement()
+    {
+        var rect = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+        if (rect.IsEmpty) return;
+        try
+        {
+            System.IO.File.WriteAllText(PlacementFile, System.Text.Json.JsonSerializer.Serialize(new Placement(rect.Left, rect.Top, rect.Width, rect.Height)));
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            _engine.LogLine("WARN", $"Your inbox: couldn't save the panel's place ({ex.GetType().Name}).");
+        }
+    }
+
     private static IEnumerable<TextBox> FindBoxes(DependencyObject parent)
     {
         foreach (var child in LogicalTreeHelper.GetChildren(parent).OfType<DependencyObject>())
@@ -178,7 +228,7 @@ public sealed class OwnerInboxWindow : Window
             Tag = item.Id,
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
-            MinHeight = 54,
+            MinHeight = 96,
             MaxLength = AsterismEngine.MaxOwnerAnswerChars,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Text = _drafts.TryGetValue(item.Id, out var draft) ? draft : ""

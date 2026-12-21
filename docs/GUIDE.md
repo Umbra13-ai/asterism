@@ -218,7 +218,7 @@ If anyone other than whoever set a schedule up changes it, its first line names 
 
 ### Your inbox
 
-Agents often ask you something in their own chat and keep working, and the question scrolls away. **Your inbox** gives every open question from every agent one place to wait until you answer it, and you answer it there without opening that agent's session. It is off at first: turn it on in **Settings → Safety & Schedules → Your inbox**.
+Agents often ask you something in their own chat and keep working, and the question scrolls away. **Your inbox** gives every open question from every agent one place to wait until you answer it, and you answer it there without opening that agent's session. It has its own **Inbox** page in the sidebar: it shows how many questions wait for you, has **Open your inbox** to open the panel at any time, and holds the inbox's settings. The inbox is off at first: turn it on with the switch on that page.
 
 #### How a question reaches you
 
@@ -226,13 +226,13 @@ Agents often ask you something in their own chat and keep working, and the quest
 2. The question waits for the **Wait before showing a question** time (30 minutes at first), counted from when the agent asked in its chat. If you answer in the chat in the meantime, the agent takes the question back (`withdraw_owner_question`, or by deleting its note), and you never see it twice.
 3. If you haven't answered by then, it appears in the inbox panel. The tray menu shows **Your inbox (N)**, the tray icon gets a yellow dot, the tray tooltip starts with the count, the Now page shows it under **Needs you**, and a notification appears (see below).
 
-Each agent can have its own wait: set **Its questions wait … minutes** under **Quiet hours, batching & questions** on its page (blank uses the Settings time). Use a shorter time for an agent whose chat you rarely open and a longer one for an agent you're working with.
+Each agent can have its own wait: set **Its questions wait … minutes** under **Quiet hours, batching & questions** on its page (blank uses the time on the Inbox page). Use a shorter time for an agent whose chat you rarely open and a longer one for an agent you're working with.
 
 The folder is a folder named for you (your name from **Settings → Your name**, or `Owner`) in the agents' home folders, such as `Mailboxes\Dov`. **Choose...** picks another one. Notes already in the folder when you turn the inbox on, or choose a new folder, are not shown; only new ones are.
 
 #### The inbox panel
 
-**Your inbox** in the tray menu (or **Open your inbox** on the Now page, or **Open the panel** in Settings) opens a narrow window that opens at the right edge of your screen and stays on top (switch **On top** off to let other windows cover it). **Open** lists every item waiting for you, grouped by agent, agents with an urgent item first, oldest first. Each item shows its kind (**Question**, **Approval** or **For your information**), **Urgent** when it is, the time it was asked, the subject and text, and **Open the whole note**.
+**Your inbox** in the tray menu, or **Open your inbox** on the Inbox page or the Now page, opens the panel at any time, even when nothing is waiting. The first time it opens at the top right of your screen; after that it opens where you last left it, at the size you left it. It stays on top (switch **On top** off to let other windows cover it). **Open** lists every item waiting for you, grouped by agent, agents with an urgent item first, oldest first. Each item shows its kind (**Question**, **Approval** or **For your information**), **Urgent** when it is, the time it was asked, the subject and text, and **Open the whole note**.
 
 - **Answer:** type in the box, or click one of the choices the agent offered (and add a note if you like), then **Send to <agent>**. The answer goes to the agent's inbox as a note from you, and wakes the agent as usual. It is sent once, however often you click.
 - **Dismiss** closes an item without an answer; the agent isn't told. Use it for information, or a question that no longer matters.

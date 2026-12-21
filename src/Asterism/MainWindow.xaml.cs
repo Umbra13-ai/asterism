@@ -110,6 +110,7 @@ public partial class MainWindow : Window, IHubShell
         ViewActivity.Init(this);
         ViewSettings.Init(this);
         ViewSchedules.Init(this);
+        ViewInbox.Init(this);
         ViewPermissions.Init(this);
 
         SyncApiServer();
@@ -398,8 +399,11 @@ public partial class MainWindow : Window, IHubShell
         var keys = recipients.Count(r => r.Connector.Enabled && r.Connector.KeyHash.Length > 0);
         TxtNavKeyCount.Text = keys == 1 ? "1 key" : $"{keys} keys";
 
-        // Tray
         var ownerCount = _engine.OwnerOpenCount();
+        TxtNavInboxCount.Text = ownerCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        NavInboxBadge.Visibility = ownerCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        // Tray
         _trayInboxItem.Text = ownerCount > 0 ? $"Your inbox ({ownerCount})" : "Your inbox";
         _trayInboxItem.Font = new System.Drawing.Font(_trayInboxItem.Font, ownerCount > 0 ? System.Drawing.FontStyle.Bold : System.Drawing.FontStyle.Regular);
         var fullTip = ownerCount > 0 ? $"{ownerCount} for you · {snap.Tooltip}" : snap.Tooltip;
@@ -425,6 +429,7 @@ public partial class MainWindow : Window, IHubShell
             case "activity": ViewActivity.Refresh(); break;
             case "settings": ViewSettings.Refresh(); break;
             case "schedules": ViewSchedules.Refresh(); break;
+            case "inbox": ViewInbox.Refresh(); break;
             case "permissions": ViewPermissions.Refresh(); break;
         }
     }
@@ -447,6 +452,7 @@ public partial class MainWindow : Window, IHubShell
         ViewActivity.Visibility = view == "activity" ? Visibility.Visible : Visibility.Collapsed;
         ViewSettings.Visibility = view == "settings" ? Visibility.Visible : Visibility.Collapsed;
         ViewSchedules.Visibility = view == "schedules" ? Visibility.Visible : Visibility.Collapsed;
+        ViewInbox.Visibility = view == "inbox" ? Visibility.Visible : Visibility.Collapsed;
         ViewPermissions.Visibility = view == "permissions" ? Visibility.Visible : Visibility.Collapsed;
         RefreshView();
     }
@@ -462,6 +468,7 @@ public partial class MainWindow : Window, IHubShell
             "activity" => NavActivity,
             "settings" => NavSettings,
             "schedules" => NavSchedules,
+            "inbox" => NavInbox,
             "permissions" => NavPermissions,
             _ => NavDashboard
         };

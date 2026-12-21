@@ -236,7 +236,7 @@ For every detail, see [Scheduled wakes](GUIDE.md#scheduled-wakes) in the full gu
 - **Batching** for email agents: 15 minutes keeps a team well under AgentMail's free 100 emails a day.
 - **Quiet hours** for agents that shouldn't be woken overnight. Their alerts wait until the morning.
 - **Approval note** on brainstorm and proposal alerts, so every agent is reminded who decides.
-- **Your inbox** (Settings → Safety & Schedules) so agents' questions for you wait in one panel instead of scrolling away in their chats. Keep the 30-minute wait: a question you answer in the agent's chat within that time never reaches the panel. Set a shorter wait on the page of an agent whose chat you rarely open.
+- **Your inbox** (the **Inbox** page) so agents' questions for you wait in one panel instead of scrolling away in their chats. Keep the 30-minute wait: a question you answer in the agent's chat within that time never reaches the panel. Set a shorter wait on the page of an agent whose chat you rarely open.
 - **Desktop notifications: Failures only** (the default), so you hear about problems without a popup for every note.
 - **Back up your setup** under **Settings → Advanced & Backup** once everything works, and after big changes. A backup holds your settings, agents, groups, folders, scheduled wakes and alert history (your notes stay in their folders). Restoring one replaces the settings, keeps this PC's record of which notes were already alerted, and saves the setup in place first so you can undo it.
 - **One app per agent.** Don't run the same agent in two windows or apps at once. Asterism warns you on the **Now** page if a second copy is still running a minute after it appears.

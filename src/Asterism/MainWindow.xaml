@@ -119,6 +119,18 @@
                                 <TextBlock Text="Now" VerticalAlignment="Center"/>
                             </StackPanel>
                         </RadioButton>
+                        <RadioButton x:Name="NavInbox" Style="{StaticResource NavItem}" GroupName="Nav" Tag="inbox" Checked="OnNavChecked">
+                            <DockPanel>
+                                <Border x:Name="NavInboxBadge" DockPanel.Dock="Right" Style="{StaticResource NavCount}" Visibility="Collapsed"
+                                        ToolTip="Questions waiting for you">
+                                    <TextBlock x:Name="TxtNavInboxCount" Text="0" Foreground="{DynamicResource AmberBrush}"/>
+                                </Border>
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Style="{StaticResource NavIcon}" Data="M3,13 L8,13 L10,16 L14,16 L16,13 L21,13 M5.5,5 L18.5,5 L21,13 L21,19 L3,19 L3,13 Z"/>
+                                    <TextBlock Text="Inbox" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </RadioButton>
                         <RadioButton x:Name="NavSchedules" Style="{StaticResource NavItem}" GroupName="Nav" Tag="schedules" Checked="OnNavChecked">
                             <DockPanel>
                                 <Border x:Name="NavSchedBadge" DockPanel.Dock="Right" Style="{StaticResource NavCount}" Visibility="Collapsed"
@@ -195,6 +207,7 @@
                 <local:GroupsView x:Name="ViewGroups" Visibility="Collapsed"/>
                 <local:ActivityView x:Name="ViewActivity" Visibility="Collapsed"/>
                 <local:SchedulesView x:Name="ViewSchedules" Visibility="Collapsed"/>
+                <local:InboxView x:Name="ViewInbox" Visibility="Collapsed"/>
                 <local:PermissionsView x:Name="ViewPermissions" Visibility="Collapsed"/>
                 <local:SettingsView x:Name="ViewSettings" Visibility="Collapsed"/>
             </Grid>
