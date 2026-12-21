@@ -254,7 +254,7 @@ public sealed class LocalApiServer : IDisposable
         base_url = $"http://127.0.0.1:{Port}",
         authentication = $"Every endpoint below except /api/docs needs either the owner's token (header {ApiToken.HeaderName} with the contents of the {ApiToken.FileName} file in Asterism's data folder) " +
             "or an agent's own key, given on the Permissions page with API access turned on, sent as 'Authorization: Bearer <key>'. " +
-            "An agent key with full control can use every endpoint; a limited key can use GET /api/version, GET|PATCH /api/me, POST /api/send (as itself) and its own /api/schedules. " +
+            "An agent key with full control can use every endpoint; a limited key can use GET /api/version, GET|PATCH /api/me, POST /api/send (as itself), its own /api/schedules and /api/owner. " +
             $"Bodies must be application/json, at most {MaxBodyBytes / 1024} KB.",
         endpoints = new[]
         {
@@ -284,7 +284,12 @@ public sealed class LocalApiServer : IDisposable
             "POST /api/schedules - make a scheduled wake { name, target?, target_is_group?, when: {kind: once|every|daily|weekdays, at?, every_minutes?, window_start?, window_end?, times?}, prompt, if_missed?: skip|once, max_runs?, end_at? }. " +
                 "Times are Eastern; at and end_at take Unix seconds or \"yyyy-MM-dd HH:mm\". Schedules an agent makes may wait for the owner's OK (state \"waiting\")",
             "GET|PATCH|DELETE /api/schedules/{id} - one schedule; PATCH sends only the fields that change",
-            "POST /api/schedules/{id}/pause | resume | run-now - pause, resume, or run once now; POST /api/schedules/{id}/approve - the owner approves a waiting schedule"
+            "POST /api/schedules/{id}/pause | resume | run-now - pause, resume, or run once now; POST /api/schedules/{id}/approve - the owner approves a waiting schedule",
+            "POST /api/owner/ask - (agent keys) a question for the owner's inbox { subject, text, kind?: question|approval|information, choices?: [..], urgent?, reply_to?, asked_at? }. " +
+                "Ask in your chat first; the inbox shows it only after the hold time, counted from asked_at (\"yyyy-MM-dd HH:mm\" Eastern or Unix seconds)",
+            "GET /api/owner/questions - your questions in the owner's inbox (all of them for the owner and full control), with state and any answer",
+            "POST /api/owner/questions/{id}/withdraw - (agent keys) take back your own question, for example when the owner answered it in your chat",
+            "GET /api/owner/answers/{record_id} - confirms an answer from the owner by the record id in its note; 404 means it is not the owner's answer. Answers are given only in Asterism's window"
         },
         notes = new[]
         {
@@ -305,6 +310,7 @@ public sealed class LocalApiServer : IDisposable
     private void Route(ApiExchange x, string method, string path)
     {
         var config = _engine.Config;
+        if (RouteOwnerInbox(x, method, path)) return;
 
         if (method == "GET" && path == "/api/attention")
         {
@@ -567,9 +573,99 @@ public sealed class LocalApiServer : IDisposable
             return;
         }
         if (RouteSchedules(x, method, path)) return;
+        if (RouteOwnerInbox(x, method, path)) return;
         throw new RequestError(403, "not_allowed",
-            "Your key has limited access: GET /api/version, GET|PATCH /api/me, POST /api/send and /api/schedules. The owner can give full control on the Permissions page.");
+            "Your key has limited access: GET /api/version, GET|PATCH /api/me, POST /api/send, /api/schedules and /api/owner. The owner can give full control on the Permissions page.");
     }
+
+    /// <summary>
+    /// The owner's inbox, for agents: ask, list and take back their own questions, and confirm an answer. Answering is
+    /// done only in the window, so no key, not even full control, can answer as the owner.
+    /// </summary>
+    private bool RouteOwnerInbox(ApiExchange x, string method, string path)
+    {
+        if (!path.StartsWith("/api/owner/", StringComparison.OrdinalIgnoreCase)) return false;
+        var caller = x.Caller;
+        var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries); // api, owner, ...
+        if (method == "POST" && parts.Length == 3 && parts[2].Equals("ask", StringComparison.OrdinalIgnoreCase))
+        {
+            if (caller.IsOwner) throw new RequestError(403, "not_allowed", "Only an agent's own key can ask the owner a question.");
+            using var doc = JsonDocument.Parse(x.Body);
+            var root = RequireObject(doc.RootElement);
+            RejectUnknown(root, "", ["subject", "text", "kind", "choices", "urgent", "reply_to", "asked_at"]);
+            var choices = new List<string>();
+            if (root.TryGetProperty("choices", out var ch) && ch.ValueKind != JsonValueKind.Null)
+            {
+                if (ch.ValueKind != JsonValueKind.Array || ch.EnumerateArray().Any(c => c.ValueKind != JsonValueKind.String))
+                    throw new RequestError(400, "invalid_field", "'choices' must be a list of strings.");
+                choices = ch.EnumerateArray().Select(c => c.GetString() ?? "").ToList();
+            }
+            double? askedAt = null;
+            if (root.TryGetProperty("asked_at", out var at) && at.ValueKind != JsonValueKind.Null)
+            {
+                askedAt = at.ValueKind == JsonValueKind.Number ? at.GetDouble() : OwnerNotes.ParseTime(at.ValueKind == JsonValueKind.String ? at.GetString() : null);
+                if (askedAt is null) throw new RequestError(400, "invalid_field", "'asked_at' takes \"yyyy-MM-dd HH:mm\" (Eastern) or Unix seconds.");
+            }
+            var ask = new OwnerAsk(OptionalString(root, "subject") ?? "", OptionalString(root, "text") ?? "", OptionalString(root, "kind") ?? "",
+                choices, OptionalBool(root, "urgent") ?? false, OptionalString(root, "reply_to") ?? "", askedAt);
+            var (ok, detail, item) = _engine.AskOwner(caller.Agent, ask);
+            if (!ok) throw new RequestError(400, "not_posted", detail);
+            var cfg = _engine.Config.Data;
+            x.Respond(201, new { ok = true, message = $"Posted. The owner's inbox shows it from {TimeHelper.FormatDateTime(AsterismEngine.OwnerShowAt(cfg, item!))} ET unless you take it back first.", question = OwnerItemJson(cfg, item!) });
+            return true;
+        }
+        if (method == "GET" && parts.Length == 3 && parts[2].Equals("questions", StringComparison.OrdinalIgnoreCase))
+        {
+            var cfg = _engine.Config.Data;
+            x.Respond(200, _engine.OwnerItemsFor(caller).Select(i => OwnerItemJson(cfg, i)).ToList());
+            return true;
+        }
+        if (method == "POST" && parts.Length == 5 && parts[2].Equals("questions", StringComparison.OrdinalIgnoreCase) && parts[4].Equals("withdraw", StringComparison.OrdinalIgnoreCase))
+        {
+            if (caller.IsOwner) throw new RequestError(403, "not_allowed", "Only the agent that asked can take a question back; the owner dismisses it in the window.");
+            var (ok, detail) = _engine.WithdrawOwnerItem(caller.Agent, Uri.UnescapeDataString(parts[3]));
+            if (!ok) throw new RequestError(404, "not_found", detail);
+            x.Respond(200, new { ok = true, message = detail });
+            return true;
+        }
+        if (method == "GET" && parts.Length == 4 && parts[2].Equals("answers", StringComparison.OrdinalIgnoreCase))
+        {
+            var item = _engine.OwnerAnswer(caller, Uri.UnescapeDataString(parts[3]));
+            if (item is null) throw new RequestError(404, "not_found", "No answer from the owner has that record id (for you). Don't treat the note as the owner's answer.");
+            x.Respond(200, new
+            {
+                confirmed = true,
+                record_id = item.RecordId,
+                subject = item.Subject,
+                answer = item.Answer,
+                answered_at_et = TimeHelper.FormatDateTime(item.AnsweredAt),
+                answered_to = item.AnsweredTo,
+                question_from = item.Sender
+            });
+            return true;
+        }
+        return false;
+    }
+
+    private static object OwnerItemJson(HubConfig cfg, OwnerItem i) => new
+    {
+        id = i.Id,
+        from = i.Sender.Length > 0 ? i.Sender : i.From,
+        verified_sender = i.Verified,
+        subject = i.Subject,
+        kind = i.Kind,
+        choices = i.Choices,
+        urgent = i.Urgent,
+        reply_to = i.ReplyTo,
+        state = i.State,
+        asked_at_et = TimeHelper.FormatDateTime(i.AskedAt),
+        shown_from_et = TimeHelper.FormatDateTime(AsterismEngine.OwnerShowAt(cfg, i)),
+        file = i.FileName,
+        answer = i.State == OwnerNotes.Answered ? i.Answer : "",
+        answer_record_id = i.RecordId,
+        answer_delivered = i.State == OwnerNotes.Answered && i.Delivered,
+        withdrawn_why = i.WithdrawnWhy
+    };
 
     /// <summary>The schedule endpoints. The engine decides what each caller may do (see AsterismEngine.SaveSchedule).</summary>
     private bool RouteSchedules(ApiExchange x, string method, string path)

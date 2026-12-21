@@ -28,6 +28,9 @@ public partial class MainWindow : Window, IHubShell
     private bool _updateBusy;
     private readonly DispatcherTimer _toastTimer;
     private readonly NotifyIcon _trayIcon;
+    private readonly ToolStripMenuItem _trayInboxItem;
+    private OwnerInboxWindow? _ownerInbox;
+    private string _lastPopupKind = "";
     private readonly ToolStripMenuItem _trayPauseItem;
 
     private HubStatusSnapshot _snapshot = new();
@@ -70,6 +73,8 @@ public partial class MainWindow : Window, IHubShell
         // Native Windows system tray icon
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open", null, (_, _) => Dispatcher.Invoke(RestoreFromTray));
+        _trayInboxItem = new ToolStripMenuItem("Your inbox", null, (_, _) => Dispatcher.Invoke(ShowOwnerInbox));
+        menu.Items.Add(_trayInboxItem);
         _trayPauseItem = new ToolStripMenuItem("Pause alerts", null, (_, _) => Dispatcher.Invoke(TogglePause));
         menu.Items.Add(_trayPauseItem);
         menu.Items.Add("Settings", null, (_, _) => Dispatcher.Invoke(() => { RestoreFromTray(); Navigate("settings"); }));
@@ -89,7 +94,12 @@ public partial class MainWindow : Window, IHubShell
             Visible = true
         };
         _trayIcon.DoubleClick += (_, _) => Dispatcher.Invoke(RestoreFromTray);
-        _trayIcon.BalloonTipClicked += (_, _) => Dispatcher.Invoke(() => { RestoreFromTray(); Navigate("dashboard"); });
+        _trayIcon.BalloonTipClicked += (_, _) => Dispatcher.Invoke(() =>
+        {
+            if (_lastPopupKind == "owner") { ShowOwnerInbox(); return; }
+            RestoreFromTray();
+            Navigate("dashboard");
+        });
 
         _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.6) };
         _toastTimer.Tick += (_, _) => { _toastTimer.Stop(); AnimateToast(false); };
@@ -187,6 +197,7 @@ public partial class MainWindow : Window, IHubShell
         }
         _refreshTimer.Stop();
         _engine.OnNotificationEvent -= HandleEngineNotification;
+        _ownerInbox?.Close();
         _connector?.Dispose();
         _apiServer?.Dispose();
         _trayIcon.Visible = false;
@@ -218,8 +229,31 @@ public partial class MainWindow : Window, IHubShell
         }
     }
 
+    /// <summary>Opens the owner's inbox panel, or brings it forward when it is open.</summary>
+    public void ShowOwnerInbox()
+    {
+        if (_ownerInbox is null || !_ownerInbox.IsLoaded)
+        {
+            _ownerInbox = new OwnerInboxWindow(_engine);
+            _ownerInbox.Closed += (_, _) => _ownerInbox = null;
+            _ownerInbox.Show();
+        }
+        else
+        {
+            if (_ownerInbox.WindowState == WindowState.Minimized) _ownerInbox.WindowState = WindowState.Normal;
+            _ownerInbox.Rebuild(force: true);
+        }
+        _ownerInbox.Activate();
+    }
+
     private void HandleEngineNotification(string kind, string summary)
     {
+        if (kind == "owner")
+        {
+            // New items in the owner's inbox: the engine already applied the inbox's own notification and quiet-hours settings.
+            Dispatcher.BeginInvoke(() => { _lastPopupKind = kind; ShowDesktopPopup("Asterism — For you", summary, ToolTipIcon.Info); });
+            return;
+        }
         var mode = (_engine.Config.Data.Settings.PopupMode ?? "failures").ToLowerInvariant();
         if (mode == "off") return;
         if (mode == "failures" && kind is not ("failure" or "warning")) return;
@@ -230,7 +264,7 @@ public partial class MainWindow : Window, IHubShell
             "warning" => ("Asterism — Check your agent apps", ToolTipIcon.Warning),
             _ => ("Asterism", ToolTipIcon.Info)
         };
-        Dispatcher.BeginInvoke(() => ShowDesktopPopup(title, summary, icon));
+        Dispatcher.BeginInvoke(() => { _lastPopupKind = kind; ShowDesktopPopup(title, summary, icon); });
     }
 
     /// <summary>The name of a recipient with unsaved changes, if any.</summary>
@@ -365,16 +399,21 @@ public partial class MainWindow : Window, IHubShell
         TxtNavKeyCount.Text = keys == 1 ? "1 key" : $"{keys} keys";
 
         // Tray
-        var tip = snap.Tooltip.Length > 63 ? snap.Tooltip[..60] + "..." : snap.Tooltip;
+        var ownerCount = _engine.OwnerOpenCount();
+        _trayInboxItem.Text = ownerCount > 0 ? $"Your inbox ({ownerCount})" : "Your inbox";
+        _trayInboxItem.Font = new System.Drawing.Font(_trayInboxItem.Font, ownerCount > 0 ? System.Drawing.FontStyle.Bold : System.Drawing.FontStyle.Regular);
+        var fullTip = ownerCount > 0 ? $"{ownerCount} for you · {snap.Tooltip}" : snap.Tooltip;
+        var tip = fullTip.Length > 63 ? fullTip[..60] + "..." : fullTip;
         _trayIcon.Text = tip;
-        if (snap.Color != _lastTrayColor)
+        var trayKey = snap.Color + (ownerCount > 0 ? "+inbox" : "");
+        if (trayKey != _lastTrayColor)
         {
-            var nextIcon = TrayIconFactory.CreateStatusIcon(snap.Color);
+            var nextIcon = TrayIconFactory.CreateStatusIcon(snap.Color, ownerCount > 0);
             var old = _currentTrayDrawingIcon;
             _trayIcon.Icon = nextIcon;
             _currentTrayDrawingIcon = nextIcon;
             old?.Dispose();
-            _lastTrayColor = snap.Color;
+            _lastTrayColor = trayKey;
         }
 
         if (!IsVisible) return;

@@ -86,6 +86,26 @@ public sealed class HubSettings
     [JsonPropertyName("agent_list_height")] public double AgentListHeight { get; set; } = 250.0;
     [JsonPropertyName("shown_tray_hint")] public bool ShownTrayHint { get; set; } = false;
     [JsonPropertyName("paused")] public bool Paused { get; set; } = false;
+    /// <summary>The owner's inbox: agents' questions for the owner, answered in the inbox panel.</summary>
+    [JsonPropertyName("owner_inbox")] public OwnerInboxSettings OwnerInbox { get; set; } = new();
+}
+
+/// <summary>Settings for the owner's inbox panel (see OwnerInbox.cs).</summary>
+public sealed class OwnerInboxSettings
+{
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
+    [JsonPropertyName("enabled")] public bool Enabled { get; set; } = false;
+    /// <summary>The inbox folder; empty means a folder named for the owner in the agents' home folders.</summary>
+    [JsonPropertyName("folder")] public string Folder { get; set; } = "";
+    /// <summary>How long a question waits before the panel shows it, so the owner can answer it in the agent's chat first.</summary>
+    [JsonPropertyName("hold_minutes")] public int HoldMinutes { get; set; } = 30;
+    /// <summary>Which items show a Windows notification when they appear in the panel: new (every one), urgent or off.</summary>
+    [JsonPropertyName("notify")] public string Notify { get; set; } = "new";
+    /// <summary>No notifications in these hours; the items still appear in the panel.</summary>
+    [JsonPropertyName("quiet_hours")] public QuietHoursConfig QuietHours { get; set; } = new();
+    /// <summary>The panel window stays on top of other windows.</summary>
+    [JsonPropertyName("keep_on_top")] public bool KeepOnTop { get; set; } = true;
 }
 
 public sealed class RecipientConfig
@@ -107,6 +127,8 @@ public sealed class RecipientConfig
     [JsonPropertyName("connector")] public ConnectorAccess Connector { get; set; } = new();
     /// <summary>A welcome note waits until the agent can first be reached (set by Add Agent; cleared when it is sent).</summary>
     [JsonPropertyName("welcome_pending")] public bool WelcomePending { get; set; }
+    /// <summary>Minutes this agent's questions wait before the owner's inbox panel shows them; null uses the global setting.</summary>
+    [JsonPropertyName("owner_hold_minutes")] public int? OwnerHoldMinutes { get; set; }
 
     /// <summary>The names this agent signs with besides its own name: what the "Other names it signs with" box shows.</summary>
     public List<string> OtherNames() => DisplayNames.Where(n => !n.Equals(Name, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -431,6 +453,11 @@ public sealed class ConfigStore
         if (s.LoopHopLimit is < 0 or > 10_000) return "Agent replies in a row must be 0 (no limit) or a whole number up to 10,000.";
         if (s.ScheduleMinMinutes is < 1 or > 1440) return "The shortest time between scheduled wakes must be 1 to 1440 minutes.";
         if (s.ScheduleMaxPerTarget is < 0 or > 1000) return "Schedules per agent must be 0 (no limit) or a whole number up to 1000.";
+        if (s.OwnerInbox.Notify is not ("new" or "urgent" or "off")) return "Your inbox's notifications must be new, urgent or off.";
+        if (s.OwnerInbox.HoldMinutes is < 0 or > 1440) return "The time a question waits before your inbox shows it must be 0 to 1440 minutes.";
+        if (s.OwnerInbox.QuietHours.Enabled &&
+            (!TimeHelper.TryParseClockTime(s.OwnerInbox.QuietHours.Start, out _) || !TimeHelper.TryParseClockTime(s.OwnerInbox.QuietHours.End, out _)))
+            return "Your inbox's quiet hours must be 24-hour times like 23:00 and 07:00.";
         foreach (var wf in s.WatchFolders)
         {
             if (string.IsNullOrWhiteSpace(wf.Path)) return "A global watched folder has an empty path.";
@@ -447,6 +474,7 @@ public sealed class ConfigStore
                 (!TimeHelper.TryParseClockTime(r.QuietHours.Start, out _) || !TimeHelper.TryParseClockTime(r.QuietHours.End, out _)))
                 return $"{r.Name}: quiet hours must be 24-hour times like 23:00 and 07:00.";
             if (r.Batching.Minutes is < 1 or > 1440) return $"{r.Name}: batching minutes must be between 1 and 1440.";
+            if (r.OwnerHoldMinutes is < 0 or > 1440) return $"{r.Name}: the time its questions wait for you must be 0 to 1440 minutes.";
             if (r.Heartbeat.StaleSeconds < 10) return $"{r.Name}: heartbeat stale time must be at least 10 seconds.";
             if (!AsterismEngine.ProviderSupportsSession(r.Provider) && McpTaskProblem(McpPlatforms.Effective(r)) is { } mcpProblem) return $"{r.Name}: {mcpProblem}";
         }
@@ -503,6 +531,10 @@ public sealed class ConfigStore
         s.AgentMailInbox ??= "";
         s.AgentMailKeyFile ??= "";
         s.ApprovalNote ??= "";
+        s.OwnerInbox ??= new OwnerInboxSettings();
+        s.OwnerInbox.Folder = (s.OwnerInbox.Folder ?? "").Trim();
+        s.OwnerInbox.QuietHours ??= new QuietHoursConfig();
+        s.OwnerInbox.Notify = string.IsNullOrWhiteSpace(s.OwnerInbox.Notify) ? "new" : s.OwnerInbox.Notify.Trim().ToLowerInvariant();
         s.PopupMode = string.IsNullOrWhiteSpace(s.PopupMode) ? "failures" : s.PopupMode.Trim().ToLowerInvariant();
         s.Theme = string.IsNullOrWhiteSpace(s.Theme) ? "system" : s.Theme.Trim().ToLowerInvariant();
         if (string.IsNullOrWhiteSpace(s.HeartbeatsRoot)) s.HeartbeatsRoot = Path.Combine(dataDir, "heartbeats");

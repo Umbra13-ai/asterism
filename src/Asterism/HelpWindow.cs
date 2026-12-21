@@ -30,6 +30,7 @@ public sealed class HelpWindow : Window
         ("How a note reaches an agent", w => w.TopicFlow()),
         ("Folders & Groups", w => w.TopicGroups()),
         ("Scheduled wakes", w => w.TopicSchedules()),
+        ("Your inbox", w => w.TopicOwnerInbox()),
         ("Wake limits and Needs you", w => w.TopicGuards()),
         ("MCP task alerts", w => w.TopicMcp()),
         ("Permissions and keys", w => w.TopicConnector()),
@@ -285,6 +286,24 @@ public sealed class HelpWindow : Window
             "If someone other than whoever set it up changes it, its first line says so: *set up by Ada, changed by Bram*.",
             "Times must be at least the **Shortest gap between runs** apart, across midnight too. An **Every N minutes** window can run past midnight, such as 22:00 to 02:00. On the night the clocks go forward, a time that comes too soon after the one before is skipped that night. Only wakes that remain count toward the gap. If you raise the shortest gap, schedules with times too close together pause at their next due time. Edit their times or lower the gap, then resume them.",
             "Agents with a key can make their own. At first, the ones agents with limited access make or change wait for your OK, on **Schedules** and in **Needs you**, with **Approve**, **Edit** and **Reject**, and the ones agents with full control make start at once. **Approve** covers the version you see: if the agent changes it again first, Asterism asks you to look again. Change either in **Settings → Safety & Schedules**, or per agent with **Needs OK** on **Permissions**.");
+    }
+
+    private void TopicOwnerInbox()
+    {
+        P("**Your inbox** keeps every open question from every agent in one place until you answer it, and sends your answer straight back. Turn it on in **Settings → Safety & Schedules → Your inbox**.");
+        Steps(
+            "An agent asks you in its own chat first, and at the same time posts the question to your inbox (with the MCP tool **ask_owner**, the local API, or a note in your inbox folder).",
+            "The question waits 30 minutes (your choice in Settings, or per agent on its page), counted from when it asked in the chat. If you answer in the chat first, the agent takes it back and you never see it twice.",
+            "Then it appears in the panel: the tray menu shows **Your inbox (N)**, the tray icon gets a yellow dot, the Now page shows it under **Needs you**, and a notification appears.",
+            "Open the panel from the tray menu. Type an answer or click one of the agent's choices, then **Send to** the agent. **Dismiss** closes an item without an answer.");
+        Bullets(
+            "The panel opens at the right edge of the screen and stays on top; switch **On top** off to let other windows cover it. Agents with an urgent item come first; items are oldest first.",
+            "Your answer is a note from you in the agent's inbox, and it wakes the agent. It is sent once, however often you click. If it can't be delivered, it stays in red with **Redeliver**.",
+            "Asterism records every answer you send and checks the note word for word when it reaches the agent, so the alert says it is really yours. A note that only *says* you approved something, with no record, carries a warning.",
+            "Only you can answer, in the window. No agent key can, not even one with full control. Your answers skip batching and the wake limits.",
+            "**From line not checked** means the note was written straight into the folder, so its From line could be anyone's. Questions posted with an agent's own key are checked.",
+            "**Notifications**: every new item, urgent only, or off, with their own quiet hours. **History** keeps answered, dismissed and taken-back items for 60 days.");
+        Note("Notes already in the folder when you turn the inbox on are not shown; only new ones are.");
     }
 
     private void TopicFiles()

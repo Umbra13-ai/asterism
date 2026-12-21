@@ -10,6 +10,7 @@ namespace Asterism;
 public partial class DashboardView : System.Windows.Controls.UserControl
 {
     private IHubShell _shell = null!;
+    private int _ownerShown = -1;
     private string _agentSignature = "";
     private string _recentSignature = "";
     private string _needsYouSignature = "";
@@ -109,6 +110,17 @@ public partial class DashboardView : System.Windows.Controls.UserControl
         WarningBanner.Visibility = lines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         TxtWarnings.Text = string.Join(Environment.NewLine, lines);
         BtnDismiss.IsEnabled = snap.Warnings.Count > 0;
+
+        // Needs you: agents' questions in the owner's inbox
+        var ownerCount = _shell.Engine.OwnerOpenCount();
+        if (ownerCount != _ownerShown)
+        {
+            _ownerShown = ownerCount;
+            OwnerInboxHost.Content = ownerCount == 0 ? null : Kit.Card(Kit.Split(
+                Kit.Col(Kit.Text($"Needs you: {Plural(ownerCount, "question")} from agents in your inbox", 13, bold: true),
+                    Kit.Text("Answer them in the inbox panel; your answer goes straight back to the agent.", 11.5, "Text2Brush", wrap: true)),
+                Kit.Btn("Open your inbox", _shell.ShowOwnerInbox, "BtnSmPrimary")), 14, "AccentLineBrush");
+        }
 
         // Needs you
         var needs = snap.Attention.Select(a => new NeedsYouVm(a, now)).ToList();

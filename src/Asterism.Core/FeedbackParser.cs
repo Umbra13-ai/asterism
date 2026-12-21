@@ -143,6 +143,9 @@ public static class FeedbackParser
         };
     }
 
+    /// <summary>The author a note's file name gives (from-ada_..., or "2026-12-10 Ada - topic"), or "".</summary>
+    public static string AuthorFromFileName(string fileName) => SplitAuthorAndTitle(Path.GetFileNameWithoutExtension(fileName ?? "")).Author;
+
     private static (string Author, string Title) SplitAuthorAndTitle(string stem)
     {
         var rest = stem.Trim();

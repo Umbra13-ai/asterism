@@ -214,7 +214,7 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         }
         if (rec.Id != _selectedId)
         {
-            _qbExpanded = rec.QuietHours.Enabled || rec.Batching.Enabled;
+            _qbExpanded = rec.QuietHours.Enabled || rec.Batching.Enabled || rec.OwnerHoldMinutes is not null;
             _hbExpanded = rec.Heartbeat.IsEnabled;
             _connExpanded = false;
         }
@@ -377,6 +377,9 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
             TxtQhEnd.Text = r.QuietHours.End;
             ChkBatch.IsChecked = r.Batching.Enabled;
             TxtBatchMin.Text = r.Batching.Minutes.ToString(CultureInfo.InvariantCulture);
+            TxtOwnerHold.Text = r.OwnerHoldMinutes?.ToString(CultureInfo.InvariantCulture) ?? "";
+            TxtOwnerHoldDesc.Text = $"Blank uses the time in Settings, Your inbox ({_shell.Engine.Config.Data.Settings.OwnerInbox.HoldMinutes} min). " +
+                "Shorter for an agent whose chat you rarely open, longer for one you work in. 0 shows its questions at once.";
 
             ChkHb.IsChecked = r.Heartbeat.IsEnabled;
             TxtHbPath.Text = r.Heartbeat.Path;
@@ -660,6 +663,10 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
         r.Batching.Enabled = ChkBatch.IsChecked == true;
         // A number that does not parse is kept as an invalid value, so ConfigStore.Validate refuses the save with a clear message.
         r.Batching.Minutes = int.TryParse(TxtBatchMin.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var bm) ? bm : 0;
+        // Blank uses the global time; a number that does not parse is kept as an invalid value, so the save is refused with a message.
+        var holdText = TxtOwnerHold.Text.Trim();
+        r.OwnerHoldMinutes = holdText.Length == 0 ? null
+            : int.TryParse(holdText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var oh) ? oh : -1;
 
         r.Heartbeat.Enabled = ChkHb.IsChecked == true;
         r.Heartbeat.Path = TxtHbPath.Text.Trim();
@@ -774,6 +781,8 @@ public partial class RecipientsView : System.Windows.Controls.UserControl
             (false, true) => $"Batch every {r.Batching.Minutes} min",
             _ => $"Quiet {r.QuietHours.Start}–{r.QuietHours.End} · Batch every {r.Batching.Minutes} min"
         };
+        if (r.OwnerHoldMinutes is { } hold and >= 0)
+            TxtQbSummary.Text = (TxtQbSummary.Text == "Off" ? "" : TxtQbSummary.Text + " · ") + $"Questions wait {hold} min";
         QbBody.Visibility = _qbExpanded ? Visibility.Visible : Visibility.Collapsed;
         TxtQbChevron.Text = _qbExpanded ? "▾" : "▸";
         HbBody.Visibility = _hbExpanded ? Visibility.Visible : Visibility.Collapsed;

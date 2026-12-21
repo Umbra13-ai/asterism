@@ -7,7 +7,8 @@ namespace Asterism;
 
 /// <summary>
 /// The tray icon: the supplied Asterism icon while running, its paused version while alerts are paused, and its error
-/// version while something needs attention. The PNGs are only scaled to the tray size, never redrawn.
+/// version while something needs attention, each with a yellow dot while the owner's inbox has items waiting. The PNGs
+/// are only scaled to the tray size, never redrawn.
 /// </summary>
 public static class TrayIconFactory
 {
@@ -19,14 +20,14 @@ public static class TrayIconFactory
 
     private const int SmCxSmIcon = 49;
 
-    public static Icon CreateStatusIcon(string status)
+    public static Icon CreateStatusIcon(string status, bool inboxDot = false)
     {
         var file = status switch
         {
-            "yellow" => "asterism-icon-umbra-paused.png",
-            "red" => "asterism-icon-umbra-error.png",
-            _ => "asterism-icon-umbra.png"
-        };
+            "yellow" => "asterism-icon-umbra-paused",
+            "red" => "asterism-icon-umbra-error",
+            _ => "asterism-icon-umbra"
+        } + (inboxDot ? "-inbox.png" : ".png");
 
         // The tray's icon size at the current display scaling (16 at 100 %, 24 at 150 %, 32 at 200 %).
         int size = Math.Clamp(GetSystemMetrics(SmCxSmIcon), 16, 64);

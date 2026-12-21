@@ -12,6 +12,8 @@ namespace Asterism;
 public interface IHubShell
 {
     AsterismEngine Engine { get; }
+    /// <summary>Opens the owner's inbox panel (or brings it forward).</summary>
+    void ShowOwnerInbox();
     ScheduleSnapshot Schedules { get; }
     Window Window { get; }
     /// <summary>The status snapshot from the last refresh.</summary>

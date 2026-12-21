@@ -73,6 +73,9 @@
                     </DockPanel>
                 </Border>
 
+                <!-- Needs you: agents' questions waiting in the owner's inbox -->
+                <ContentControl x:Name="OwnerInboxHost"/>
+
                 <!-- Needs you: scheduled wakes an agent set up, waiting for the owner's OK -->
                 <ContentControl x:Name="ApprovalsHost"/>
 

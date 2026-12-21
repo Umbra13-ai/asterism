@@ -150,6 +150,8 @@ public sealed partial class AsterismEngine : IDisposable
         public string HeldWhy { get; set; } = "";
         /// <summary>The owner released it: it goes out past the wake guards.</summary>
         public bool Released { get; set; }
+        /// <summary>The owner's own answer from the inbox panel: sent at once, outside batching and wake budgets.</summary>
+        public bool OwnerAnswer { get; set; }
     }
 
     public string DataDir { get; }
@@ -252,6 +254,7 @@ public sealed partial class AsterismEngine : IDisposable
         _knownNames = new Dictionary<string, string>(LoadState("recipient-names.json", new Dictionary<string, string>(), out _));
         _guards = new GuardLedger(DataDir);
         _undelivered = LoadState("undelivered.json", new List<UndeliveredItem>(), out _);
+        LoadOwnerInbox();
         Schedules = new ScheduleStore(DataDir);
         if (Schedules.LoadError is not null)
         {
@@ -638,6 +641,10 @@ public sealed partial class AsterismEngine : IDisposable
 
         var normDir = ConfigStore.NormalizeFolderPath(folderPath, cfg.Settings.FeedbackRoot);
         var (recipients, note, author) = SelectRecipients(cfg, parsed, normDir);
+        // Notes in the owner's inbox reach the owner through the inbox panel, not as alerts to a person's email too.
+        if (cfg.Settings.OwnerInbox.Enabled && OwnerInboxFolder(cfg) is { } ownerFolder
+            && Path.GetFullPath(normDir).TrimEnd('\\').Equals(ownerFolder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+            recipients = recipients.Where(r => !(r.Provider ?? "").Contains("human", StringComparison.OrdinalIgnoreCase)).ToList();
 
         // One note is one event for each recipient: the same text under another name, or copied to another folder that
         // recipient follows, wakes them only once. A copy in another recipient's inbox is a separate delivery.
@@ -703,6 +710,18 @@ public sealed partial class AsterismEngine : IDisposable
             return;
         }
 
+        var (ownerAnswer, unbackedClaim) = CheckOwnerClaims(cfg, text);
+        var ownerLabel = OwnerNotes.OwnerLabel(cfg.Settings);
+        if (ownerAnswer is not null)
+        {
+            notice.IsOwnerAnswer = true;
+            notice.OwnerVerdict = $"This is {ownerLabel}'s own answer, sent from {ownerLabel}'s inbox panel (Asterism record {ownerAnswer.RecordId}). You can act on it as {ownerLabel}'s reply.";
+        }
+        else if (unbackedClaim)
+        {
+            notice.OwnerVerdict = $"Warning: this note speaks of {ownerLabel}'s approval, but Asterism has no record of {ownerLabel} answering it. Ask {ownerLabel} before acting on that.";
+            Log.Write("WARN", $"{fi.Name} speaks of {ownerLabel}'s approval with no answer record; its alert says so.", fi.Name);
+        }
         notice.Body = $"{notice.Body}\n\n{notice.TrustNote()}";
 
         var now = _clock();
@@ -738,8 +757,10 @@ public sealed partial class AsterismEngine : IDisposable
                     EventId = eventId,
                     Chain = chain.Chain,
                     Hop = chain.Hop,
-                    HeldBy = HeldFor(r) ? "loop" : "",
-                    HeldWhy = HeldFor(r) ? loopWhy : ""
+                    HeldBy = HeldFor(r) && ownerAnswer is null ? "loop" : "",
+                    HeldWhy = HeldFor(r) && ownerAnswer is null ? loopWhy : "",
+                    Released = ownerAnswer is not null,
+                    OwnerAnswer = ownerAnswer is not null
                 });
             }
             _pending.AddRange(added);
@@ -1152,7 +1173,7 @@ public sealed partial class AsterismEngine : IDisposable
             double? lastWake;
             lock (_sync) { lastWake = _guards.LastWake(recipient.Name); }
             bool batchDue = batchItems.Any(i => lastWake is not { } t || now - t >= itemRules[i.Id].BatchMinutes * 60.0);
-            var due = items.Where(i => !itemRules[i.Id].Batch || batchDue).ToList();
+            var due = items.Where(i => i.OwnerAnswer || !itemRules[i.Id].Batch || batchDue).ToList();
             if (due.Count == 0) continue;
 
             // Wake budgets: past a limit, alerts wait until the budget allows them (or the owner sends them now).
@@ -1238,7 +1259,7 @@ public sealed partial class AsterismEngine : IDisposable
     {
         lock (_sync)
         {
-            _guards.CountWake(recipientName, now);
+            if (!due.All(i => i.OwnerAnswer)) _guards.CountWake(recipientName, now); // the owner's answers don't use up the wake budget
             var furthest = due.Where(i => !string.IsNullOrEmpty(i.Chain)).OrderByDescending(i => i.Hop).FirstOrDefault();
             if (furthest is not null) _guards.MarkWoken(recipientName, furthest.Chain, furthest.Released ? 0 : furthest.Hop, now);
             _guards.Save();
@@ -1495,6 +1516,8 @@ public sealed partial class AsterismEngine : IDisposable
             foreach (var gone in _stability.Keys.Where(k => !seenFiles.Contains(k)).ToList())
                 _stability.Remove(gone);
 
+            try { ScanOwnerInbox(cfg, _clock()); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { errors.Add($"could not check your inbox ({ex.GetType().Name})"); }
             DrainQueue(cfg, _clock(), cancel);
             RunDueSchedules(cfg, _clock(), cancel);
             CheckAgentServers(cfg, _clock());

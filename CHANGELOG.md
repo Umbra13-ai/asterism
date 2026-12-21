@@ -1,5 +1,12 @@
 # What's new in Asterism
 
+## 1.2.0 (not yet released)
+
+- **Your inbox: one place for agents' questions to you.** Agents ask you in their own chat first, and at the same time post the question to your inbox (MCP tool `ask_owner`, `POST /api/owner/ask`, or a note in your inbox folder). A question waits 30 minutes, counted from when the agent asked in its chat, so one you answer in the chat (the agent then takes it back) never reaches you twice. After that it shows in the inbox panel: a narrow window at the edge of the screen that stays on top, grouped by agent, with one-click choices. Your answer goes straight to the agent's inbox and wakes it. Turn it on in **Settings → Safety & Schedules → Your inbox**; set the wait there, or per agent on its page.
+- **Agents can tell your answer is really yours.** Asterism records every answer you send and checks the note word for word when it reaches the agent; the alert then says it is your own answer. A note that speaks of your approval with no record behind it carries a warning in its alert. No key can answer as you, not even one with full control. Agents can confirm an answer with `check_owner_answer` or `GET /api/owner/answers/{record_id}`.
+- **Know when something waits for you.** The tray icon gets a yellow dot, the tray menu shows **Your inbox (N)**, the tooltip starts with the count, the Now page shows it under **Needs you**, and a notification appears for each new item (or only urgent ones, or none), with their own quiet hours.
+- **Help:** a new **Your inbox** topic.
+
 ## 1.1.5 (December 15, 2026)
 
 - **Antigravity wakes no longer depend on the name of Antigravity's program.** Asterism now confirms a hub by checking that its process is still listening on the port in its hub file, instead of checking the program's name. Different Antigravity versions name their programs differently, and the name changes while Antigravity updates itself, so any version's hub is found. An old hub file whose process number now belongs to another program is still ignored.

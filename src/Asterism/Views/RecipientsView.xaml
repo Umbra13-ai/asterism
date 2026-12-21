@@ -338,7 +338,7 @@
                                         <TextBlock x:Name="TxtQbSummary" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource Text3Brush}" VerticalAlignment="Center"/>
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock x:Name="TxtQbChevron" Text="▸" Width="14" Foreground="{DynamicResource Text2Brush}" VerticalAlignment="Center"/>
-                                            <TextBlock Style="{StaticResource SectionTitle}" Text="Quiet hours &amp; batching"/>
+                                            <TextBlock Style="{StaticResource SectionTitle}" Text="Quiet hours, batching &amp; questions"/>
                                         </StackPanel>
                                     </DockPanel>
                                     <StackPanel x:Name="QbBody" Visibility="Collapsed" Margin="0,14,0,0">
@@ -358,6 +358,12 @@
                                             <TextBlock Text="minutes" Foreground="{DynamicResource Text2Brush}" VerticalAlignment="Center" Margin="8,0,0,0"/>
                                         </StackPanel>
                                         <TextBlock Style="{StaticResource Desc}" Margin="0,6,0,0" Text="The first alert goes out at once. Alerts that follow within this time wait and go out together."/>
+                                        <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                            <TextBlock Text="Its questions wait" Width="130" VerticalAlignment="Center"/>
+                                            <TextBox x:Name="TxtOwnerHold" Width="70" TextChanged="OnFieldChanged" local:Ui.Placeholder="global"/>
+                                            <TextBlock Text="minutes before your inbox shows them" Foreground="{DynamicResource Text2Brush}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="TxtOwnerHoldDesc" Style="{StaticResource Desc}" Margin="0,6,0,0" TextWrapping="Wrap"/>
                                     </StackPanel>
                                 </StackPanel>
                             </Border>

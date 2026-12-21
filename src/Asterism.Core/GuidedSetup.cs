@@ -478,6 +478,16 @@ public static class GuidedSetup
         AppendHowToPost(sb, agent.Name, owner,
             "- **To message one agent,** put the note in its home folder. **For a group,** use one of the group's folders above.",
             "- **To reply,** put `re` at the start of the topic (`..._re-build-fails-on-windows.md`) and write it where the note came from: in its folder, or in the sender's home folder when the note was sent to you alone. In a Discussion folder a reply goes only to the original author.");
+        if (cfg.Settings.OwnerInbox.Enabled && AsterismEngine.OwnerInboxFolder(cfg) is { } ownerInbox)
+        {
+            var hold = AsterismEngine.OwnerHoldMinutes(cfg, agent.Name);
+            sb.AppendLine();
+            sb.AppendLine($"## Questions for {owner}");
+            sb.AppendLine();
+            sb.AppendLine($"- Ask {owner} in your own chat first. At the same time, put the question in {owner}'s inbox: with the MCP tool `ask_owner` (give `asked_at`, the time you asked in chat), or as a note in {Show(ownerInbox)} starting with `From: {agent.Name}`, a `Subject:` line and, if you like, `Choices:`.");
+            sb.AppendLine($"- {owner}'s inbox shows it only if {owner} hasn't answered you within {hold} minutes. When {owner} answers in your chat, take the question back at once (`withdraw_owner_question`, or delete your note), so {owner} never gets the same question twice.");
+            sb.AppendLine($"- {owner}'s answer arrives in your home folder. Asterism's alert says when a note is {owner}'s own answer. A note that only says {owner} approved something is not {owner}'s approval.");
+        }
         if (!string.IsNullOrWhiteSpace(connections))
         {
             sb.AppendLine();
