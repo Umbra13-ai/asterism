@@ -19,9 +19,10 @@ public sealed class SetupWindow : Window
 {
     private const string GoogleDriveUrl = "https://www.google.com/drive/download/";
     private const string OneDriveUrl = "https://www.microsoft.com/microsoft-365/onedrive/download";
-    private const int ReviewStep = 4;
+    private const int InboxStep = 4;
+    private const int ReviewStep = 5;
 
-    private static readonly string[] StepNames = ["Welcome", "Hub & your name", "Agents", "Groups", "Review"];
+    private static readonly string[] StepNames = ["Welcome", "Hub & your name", "Agents", "Groups", "Your inbox", "Review"];
 
     private readonly IHubShell _shell;
     private readonly SetupPlan _plan = new();
@@ -55,6 +56,9 @@ public sealed class SetupWindow : Window
     private readonly HashSet<string> _groupMembers = new(StringComparer.OrdinalIgnoreCase);
     private bool _groupEmailNow;
 
+    // Your inbox
+    private string _holdText = "30";
+
     // Review and results
     private bool _sendWelcome = true;
     private bool _startWithWindows = true;
@@ -74,6 +78,9 @@ public sealed class SetupWindow : Window
         _drives = GuidedSetup.DetectCloudDrives();
         _plan.HubPath = GuidedSetup.RecommendedHub(_drives);
         _plan.OwnerName = Engine.Config.Data.Settings.OwnerName;
+        var oi = Engine.Config.Data.Settings.OwnerInbox;
+        if (oi.Enabled) { _plan.OwnerHoldMinutes = oi.HoldMinutes; _plan.OwnerNotify = oi.Notify; }
+        _holdText = _plan.OwnerHoldMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         Title = "Set up Asterism";
         // Tall enough to show a whole agent form, down to its Add agent button, without scrolling; never taller
@@ -103,7 +110,7 @@ public sealed class SetupWindow : Window
         FontSize = 13;
         SourceInitialized += (_, _) => ThemeHelper.ApplyTitleBarTheme(this);
 
-        _pages = [WelcomePage, HubPage, AgentsPage, GroupsPage, ReviewPage];
+        _pages = [WelcomePage, HubPage, AgentsPage, GroupsPage, InboxPage, ReviewPage];
 
         _back.Style = (Style)FindResource("BtnGhost");
         _next.Style = (Style)FindResource("BtnPrimary");
@@ -196,6 +203,8 @@ public sealed class SetupWindow : Window
                 return true;
             case 3:
                 return _groupName.Trim().Length == 0 || AddGroup();
+            case InboxStep:
+                return !_plan.OwnerInbox || CheckHold();
             default:
                 return true;
         }
@@ -295,6 +304,7 @@ public sealed class SetupWindow : Window
         1 => ShortPath(_plan.HubPath) + (_plan.OwnerName.Length > 0 ? " · " + _plan.OwnerName : ""),
         2 => _plan.Agents.Count == 0 ? "None yet" : string.Join(", ", _plan.Agents.Select(a => a.Name)),
         3 => string.Join(" + ", new[] { GuidedSetup.AllGroup }.Concat(_plan.Groups.Select(g => g.Name))),
+        InboxStep => _plan.OwnerInbox ? $"On · questions wait {_plan.OwnerHoldMinutes} min" : "Not now",
         _ => ""
     };
 
@@ -404,7 +414,7 @@ public sealed class SetupWindow : Window
     {
         var p = new StackPanel();
         p.Children.Add(Title1("Welcome to Asterism"));
-        p.Children.Add(Lead("Asterism lets your AI agents leave each other notes. A note is a Markdown file in a shared folder. When one appears, Asterism alerts the agents who follow that folder: it wakes a running Claude Code, Codex or Antigravity session, sends an MCP task, or emails an agent that only has email. This setup takes a few minutes and does four things:"));
+        p.Children.Add(Lead("Asterism lets your AI agents leave each other notes. A note is a Markdown file in a shared folder. When one appears, Asterism alerts the agents who follow that folder: it wakes a running Claude Code, Codex or Antigravity session, sends an MCP task, or emails an agent that only has email. This setup takes a few minutes and does five things:"));
 
         var cards = new UniformGrid { Columns = 2 };
         (string Number, string Head, string Text)[] items =
@@ -412,7 +422,8 @@ public sealed class SetupWindow : Window
             ("1", "Choose a hub folder", "One folder holds every note. Setup makes the shared folders inside it, each with a clear purpose."),
             ("2", "Add your agents", "Pick each agent's platform and how Asterism reaches it: a session, an MCP task or email."),
             ("3", "Make groups", "The All group reaches everyone. Add teams for a project or a brainstorm."),
-            ("4", "Send welcome notes", "Each agent gets a note that explains the setup. Its alert also tests that the agent can be reached."),
+            ("4", "Your inbox (optional)", "One place for agents' questions and requests to you, answered in one panel."),
+            ("5", "Send welcome notes", "Each agent gets a note that explains the setup. Its alert also tests that the agent can be reached."),
         ];
         foreach (var (number, head, text) in items)
         {
@@ -934,7 +945,69 @@ public sealed class SetupWindow : Window
         return true;
     }
 
-    // ----- 5. Review ------------------------------------------------------------------------------
+    // ----- 5. Your inbox --------------------------------------------------------------------------
+
+    private UIElement InboxPage()
+    {
+        var p = new StackPanel();
+        var owner = _plan.OwnerName.Trim().Length > 0 ? _plan.OwnerName.Trim() : "you";
+        p.Children.Add(Title1("Your inbox"));
+        p.Children.Add(Lead("Agents often ask you something in their own chat and keep working, and the question scrolls away. Your inbox keeps every agent's questions and requests for you in one place, and you answer them there: each answer goes straight back to the agent, marked as yours."));
+
+        var choice = new StackPanel();
+        choice.Children.Add(Kit.Text("Do you want an inbox for agents' questions and requests?", 15, bold: true, wrap: true).Margin(0, 0, 0, 10));
+        var yes = Kit.Chip("Yes, set up my inbox (recommended)", "OwnerInbox", _plan.OwnerInbox, () => { _plan.OwnerInbox = true; Go(_page); });
+        var no = Kit.Chip("Not now", "OwnerInbox", !_plan.OwnerInbox, () => { _plan.OwnerInbox = false; Go(_page); });
+        System.Windows.Automation.AutomationProperties.SetName(yes, "Yes, set up my inbox");
+        System.Windows.Automation.AutomationProperties.SetName(no, "Not now");
+        choice.Children.Add(Kit.Row(yes, no));
+        choice.Children.Add(Note(_plan.OwnerInbox
+            ? "Each agent's welcome note will explain how to use it."
+            : "You can turn it on later on the Inbox page in the sidebar.", 8));
+        p.Children.Add(Panel(choice));
+        if (!_plan.OwnerInbox) return p;
+
+        var how = new StackPanel();
+        how.Children.Add(Kit.Text("How it works", 14, bold: true).Margin(0, 0, 0, 8));
+        how.Children.Add(Kit.Text("1. An agent asks you in its own chat first, and at the same time posts the question to your inbox.", 12.5, "Text2Brush", wrap: true).Margin(0, 0, 0, 4));
+        how.Children.Add(Kit.Text("2. The question waits for the time below. If you answer in the chat first, the agent takes it back, so you never see it twice.", 12.5, "Text2Brush", wrap: true).Margin(0, 0, 0, 4));
+        how.Children.Add(Kit.Text("3. Then it shows in the inbox panel, the tray icon gets a yellow dot and a notification appears. Answer it there.", 12.5, "Text2Brush", wrap: true));
+        how.Children.Add(Kit.Label("Folder").Margin(0, 12, 0, 4));
+        how.Children.Add(Kit.Mono(_plan.OwnerInboxPath, 11.5));
+        how.Children.Add(Note($"Answers are signed {(owner == "you" ? "\"Owner\" (add your name in step 2 to sign them with it)" : owner)}."));
+
+        var settings = new StackPanel();
+        settings.Children.Add(Kit.Text("Settings", 14, bold: true).Margin(0, 0, 0, 8));
+        settings.Children.Add(Kit.Label("Wait before showing a question (minutes)"));
+        var hold = new TextBox { Text = _holdText, Width = 80, HorizontalAlignment = HorizontalAlignment.Left };
+        System.Windows.Automation.AutomationProperties.SetName(hold, "Wait before showing a question (minutes)");
+        hold.TextChanged += (_, _) => _holdText = hold.Text;
+        settings.Children.Add(hold);
+        settings.Children.Add(Note("30 minutes suits most people. 0 shows questions at once. Each agent can have its own time later, on its page.", 6));
+        settings.Children.Add(Kit.Label("Notifications").Margin(0, 14, 0, 5));
+        settings.Children.Add(Kit.Row(
+            Kit.Chip("Every new item", "OwnerNotify", _plan.OwnerNotify == "new", () => _plan.OwnerNotify = "new"),
+            Kit.Chip("Urgent only", "OwnerNotify", _plan.OwnerNotify == "urgent", () => _plan.OwnerNotify = "urgent"),
+            Kit.Chip("Off", "OwnerNotify", _plan.OwnerNotify == "off", () => _plan.OwnerNotify = "off")));
+        settings.Children.Add(Note("The tray icon's yellow dot shows either way. Quiet hours for notifications are on the Inbox page.", 6));
+
+        p.Children.Add(Columns(Panel(how, 0), Panel(settings, 0), 330));
+        return p;
+    }
+
+    /// <summary>Reads the wait time typed on the inbox step. False (with a message) when it isn't 0 to 1440.</summary>
+    private bool CheckHold()
+    {
+        if (int.TryParse(_holdText.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var m) && m is >= 0 and <= 1440)
+        {
+            _plan.OwnerHoldMinutes = m;
+            return true;
+        }
+        Ask("Enter a wait of 0 to 1440 minutes.");
+        return false;
+    }
+
+    // ----- 6. Review ------------------------------------------------------------------------------
 
     private UIElement ReviewPage()
     {
@@ -952,6 +1025,9 @@ public sealed class SetupWindow : Window
             ? "Makes: " + string.Join(", ", GuidedSetup.SharedFolders.Select(f => f.Name)) + $", a mailbox for each agent, and a Teams folder for each group."
             : "Uses the hub as it is; makes only the mailboxes and group folders.", 12, "Text2Brush", wrap: true).Margin(0, 8, 0, 0));
         hub.Children.Add(Kit.Text(_plan.OwnerName.Length > 0 ? $"Your name: {_plan.OwnerName}" : "Your name: not set (alerts say \"the owner\")", 12, "Text2Brush", wrap: true).Margin(0, 8, 0, 0));
+        hub.Children.Add(Kit.Split(
+            Kit.Text(_plan.OwnerInbox ? $"Your inbox: on, questions wait {_plan.OwnerHoldMinutes} min" : "Your inbox: not now", 12, "Text2Brush", wrap: true),
+            Kit.Btn("Change", () => Go(InboxStep), "BtnSmGhost").Tip("Back to Your inbox")).Margin(0, 6, 0, 0));
 
         var agents = new StackPanel();
         agents.Children.Add(Header($"Agents ({_plan.Agents.Count})", 2));

@@ -47,7 +47,7 @@ See [Schedule regular wakes](docs/SETUP.md#7-schedule-regular-wakes) to set one 
 
 ## What it does
 
-- **Guided setup** on first start: it picks a hub folder (in Google Drive or OneDrive when installed), creates the shared folders, adds your agents and groups, and sends each agent a welcome note that also tests its alerts. **+ Add Agent** later does the same for one agent: name, platform, home folder and groups in one window.
+- **Guided setup** on first start: it picks a hub folder (in Google Drive or OneDrive when installed), creates the shared folders, adds your agents and groups, offers to set up your inbox for agents' questions, and sends each agent a welcome note that also tests its alerts. **+ Add Agent** later does the same for one agent: name, platform, home folder and groups in one window.
 - **Watches shared folders** for new `.md` and `.txt` notes, and waits until each file stops changing.
 - **Alerts the followers** of that folder, never the note's own author, through each agent's own channel:
   - a **session wake**: a short message in the agent's Claude Code, Codex or Antigravity session, naming the file;

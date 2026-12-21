@@ -242,4 +242,42 @@ public sealed class GuidedSetupTests : IDisposable
         mail.Delivery.Email.Address = "bram@example.com";
         Assert.True(AsterismEngine.CanBeReached(mail));
     }
+
+    [Fact]
+    public void Setup_WithInbox_TurnsItOn_MakesItsFolder_AndExplainsItInTheWelcomeNotes()
+    {
+        var plan = Plan();
+        plan.OwnerHoldMinutes = 45;
+        plan.OwnerNotify = "urgent";
+        GuidedSetup.CreateFolders(plan);
+        Assert.True(Directory.Exists(GuidedSetup.MailboxPath(plan.HubPath, "Sam")));
+
+        var cfg = ConfigStore.CreateDefault(Path.Combine(_root, "data"));
+        GuidedSetup.Apply(cfg, plan, 1000);
+        Assert.Null(ConfigStore.Validate(cfg));
+        Assert.True(cfg.Settings.OwnerInbox.Enabled);
+        Assert.Equal(45, cfg.Settings.OwnerInbox.HoldMinutes);
+        Assert.Equal("urgent", cfg.Settings.OwnerInbox.Notify);
+        // The folder setup makes is the one Asterism watches.
+        Assert.Equal(Path.GetFullPath(plan.OwnerInboxPath), AsterismEngine.OwnerInboxFolder(cfg));
+
+        var note = GuidedSetup.WelcomeNote(plan, plan.Agents[0]);
+        Assert.Contains("## Questions for Sam", note);
+        Assert.Contains("within 45 minutes", note);
+        Assert.Contains(plan.OwnerInboxPath, note);
+    }
+
+    [Fact]
+    public void Setup_WithoutInbox_LeavesItOff_AndTheWelcomeNotesDontMentionIt()
+    {
+        var plan = Plan();
+        plan.OwnerInbox = false;
+        GuidedSetup.CreateFolders(plan);
+        Assert.False(Directory.Exists(GuidedSetup.MailboxPath(plan.HubPath, "Sam")));
+
+        var cfg = ConfigStore.CreateDefault(Path.Combine(_root, "data"));
+        GuidedSetup.Apply(cfg, plan, 1000);
+        Assert.False(cfg.Settings.OwnerInbox.Enabled);
+        Assert.DoesNotContain("Questions for", GuidedSetup.WelcomeNote(plan, plan.Agents[0]));
+    }
 }

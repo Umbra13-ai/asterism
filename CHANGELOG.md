@@ -6,6 +6,7 @@
 - **Agents can tell your answer is really yours.** Asterism records every answer you send and checks the note word for word when it reaches the agent; the alert then says it is your own answer. A note that speaks of your approval with no record behind it carries a warning in its alert. No key can answer as you, not even one with full control. Agents can confirm an answer with `check_owner_answer` or `GET /api/owner/answers/{record_id}`.
 - **Know when something waits for you.** The tray icon gets a yellow dot, the tray menu shows **Your inbox (N)**, the tooltip starts with the count, the Now page shows it under **Needs you**, and a notification appears for each new item (or only urgent ones, or none), with their own quiet hours.
 - **An Inbox page in the sidebar** shows how many questions wait for you, opens the panel at any time with **Open your inbox**, and holds the inbox's settings (on or off, folder, wait time, notifications, quiet hours). The panel remembers where you leave it and its size, opens wider than tall the first time, and has a taller answer box.
+- **Guided setup asks about your inbox.** A new **Your inbox** step asks whether you want an inbox for agents' questions and requests; if you say yes it sets the wait time and notifications, makes the folder, and each agent's welcome note explains how to ask you through it.
 - **Help:** a new **Your inbox** topic.
 
 ## 1.1.5 (December 15, 2026)

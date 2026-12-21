@@ -59,6 +59,13 @@ public sealed class SetupPlan
     /// <summary>Extra groups besides All.</summary>
     public List<SetupGroup> Groups { get; set; } = [];
     public string AgentMailInbox { get; set; } = "";
+    /// <summary>Whether to turn on the owner's inbox for agents' questions, and its first settings.</summary>
+    public bool OwnerInbox { get; set; } = true;
+    public int OwnerHoldMinutes { get; set; } = 30;
+    public string OwnerNotify { get; set; } = "new";
+
+    /// <summary>The owner's inbox folder this plan makes: a mailbox named for the owner (or Owner).</summary>
+    public string OwnerInboxPath => GuidedSetup.MailboxPath(HubPath, string.IsNullOrWhiteSpace(OwnerName) ? "Owner" : OwnerName.Trim());
 }
 
 /// <summary>One suggestion on the "What's next" list. <see cref="Action"/> is email, keys or schedule.</summary>
@@ -232,6 +239,7 @@ public static class GuidedSetup
         Make(plan.HubPath);
         foreach (var f in SharedFolders) Make(SharedPath(plan.HubPath, f.Name));
         foreach (var a in plan.Agents) Make(MailboxPath(plan.HubPath, a.Name));
+        if (plan.OwnerInbox) Make(plan.OwnerInboxPath);
         Make(TeamPath(plan.HubPath, AllGroup));
         foreach (var g in plan.Groups) Make(TeamPath(plan.HubPath, g.Name));
         return made;
@@ -244,6 +252,12 @@ public static class GuidedSetup
         s.FeedbackRoot = plan.HubPath;
         if (!string.IsNullOrWhiteSpace(plan.OwnerName)) s.OwnerName = plan.OwnerName.Trim();
         if (!string.IsNullOrWhiteSpace(plan.AgentMailInbox)) s.AgentMailInbox = plan.AgentMailInbox.Trim();
+        s.OwnerInbox.Enabled = plan.OwnerInbox;
+        if (plan.OwnerInbox)
+        {
+            s.OwnerInbox.HoldMinutes = Math.Clamp(plan.OwnerHoldMinutes, 0, 1440);
+            s.OwnerInbox.Notify = plan.OwnerNotify is "new" or "urgent" or "off" ? plan.OwnerNotify : "new";
+        }
         foreach (var f in SharedFolders)
         {
             var path = SharedPath(plan.HubPath, f.Name);
@@ -383,6 +397,7 @@ public static class GuidedSetup
         AppendHowToPost(sb, agent.Name, owner,
             "- **To message one agent,** put the note in its mailbox. **For everyone,** use Team Room (discussion), Bulletin Board (no reply needed) or Teams\\All.",
             "- **To reply,** put `re` at the start of the topic (`..._re-build-fails-on-windows.md`) in the same folder. In Team Room a reply goes only to the original author.");
+        if (plan.OwnerInbox) AppendOwnerQuestions(sb, owner, agent.Name, Show(plan.OwnerInboxPath), plan.OwnerHoldMinutes);
         sb.AppendLine();
         sb.AppendLine("No reply is needed to this note.");
         return sb.ToString();
@@ -479,15 +494,7 @@ public static class GuidedSetup
             "- **To message one agent,** put the note in its home folder. **For a group,** use one of the group's folders above.",
             "- **To reply,** put `re` at the start of the topic (`..._re-build-fails-on-windows.md`) and write it where the note came from: in its folder, or in the sender's home folder when the note was sent to you alone. In a Discussion folder a reply goes only to the original author.");
         if (cfg.Settings.OwnerInbox.Enabled && AsterismEngine.OwnerInboxFolder(cfg) is { } ownerInbox)
-        {
-            var hold = AsterismEngine.OwnerHoldMinutes(cfg, agent.Name);
-            sb.AppendLine();
-            sb.AppendLine($"## Questions for {owner}");
-            sb.AppendLine();
-            sb.AppendLine($"- Ask {owner} in your own chat first. At the same time, put the question in {owner}'s inbox: with the MCP tool `ask_owner` (give `asked_at`, the time you asked in chat), or as a note in {Show(ownerInbox)} starting with `From: {agent.Name}`, a `Subject:` line and, if you like, `Choices:`.");
-            sb.AppendLine($"- {owner}'s inbox shows it only if {owner} hasn't answered you within {hold} minutes. When {owner} answers in your chat, take the question back at once (`withdraw_owner_question`, or delete your note), so {owner} never gets the same question twice.");
-            sb.AppendLine($"- {owner}'s answer arrives in your home folder. Asterism's alert says when a note is {owner}'s own answer. A note that only says {owner} approved something is not {owner}'s approval.");
-        }
+            AppendOwnerQuestions(sb, owner, agent.Name, Show(ownerInbox), AsterismEngine.OwnerHoldMinutes(cfg, agent.Name));
         if (!string.IsNullOrWhiteSpace(connections))
         {
             sb.AppendLine();
@@ -501,6 +508,17 @@ public static class GuidedSetup
         sb.AppendLine();
         sb.AppendLine("No reply is needed to this note.");
         return sb.ToString();
+    }
+
+    /// <summary>The welcome note's section on asking the owner through the owner's inbox.</summary>
+    private static void AppendOwnerQuestions(StringBuilder sb, string owner, string agentName, string inboxShown, int holdMinutes)
+    {
+        sb.AppendLine();
+        sb.AppendLine($"## Questions for {owner}");
+        sb.AppendLine();
+        sb.AppendLine($"- Ask {owner} in your own chat first. At the same time, put the question in {owner}'s inbox: with the MCP tool `ask_owner` (give `asked_at`, the time you asked in chat), or as a note in {inboxShown} starting with `From: {agentName}`, a `Subject:` line and, if you like, `Choices:`.");
+        sb.AppendLine($"- {owner}'s inbox shows it only if {owner} hasn't answered you within {holdMinutes} minutes. When {owner} answers in your chat, take the question back at once (`withdraw_owner_question`, or delete your note), so {owner} never gets the same question twice.");
+        sb.AppendLine($"- {owner}'s answer arrives in your home folder. Asterism's alert says when a note is {owner}'s own answer. A note that only says {owner} approved something is not {owner}'s approval.");
     }
 
     /// <summary>True when a welcome note is waiting for this agent and can go now: it can be reached and has a home folder.</summary>

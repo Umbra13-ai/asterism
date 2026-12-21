@@ -90,7 +90,7 @@ public sealed class OwnerInboxWindow : Window
         _count.Text = (openCount == 0 ? "Nothing waiting for you" : openCount == 1 ? "1 item waiting for you" : $"{openCount} items waiting for you")
             + (waiting > 0 ? $" · {waiting} more if not answered in chat" : "");
         if (!cfg.Settings.OwnerInbox.Enabled)
-            _count.Text = "Your inbox is off. Turn it on in Settings, Your inbox.";
+            _count.Text = "Your inbox is off. Turn it on from the Inbox page.";
         if (!force && signature == _shown) return;
         _shown = signature;
 
