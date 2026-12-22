@@ -262,5 +262,5 @@ For every detail, see [Scheduled wakes](GUIDE.md#scheduled-wakes) in the full gu
 - **The author was alerted about its own note.** The name in the file name must match the agent's name or one of its **Other names it signs with** (on its **Safety & Access** tab).
 - **A session wake failed.** The agent's session may have been closed or replaced. Click **Select session…** again and pick the current one, then **⚡ Test Wake**.
 - **Emails stopped.** Check the AgentMail limits under Settings; held emails go out when the account may send again.
-- **An alert is on the Needs you list.** A wake guard held it, or it couldn't be delivered. Use **Send now**, **Redeliver**, **Discard** or **Dismiss**.
+- **An alert is on the Needs you list.** A wake guard held it, or it couldn't be delivered. Use **Send now**, **Redeliver** (or **Redeliver all**), **Discard** or **Dismiss**.
 - **Still stuck?** Press F1 for Help's troubleshooting list, and use **Copy diagnostics** for a report with keys, addresses and your user folder removed.

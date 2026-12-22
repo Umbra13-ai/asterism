@@ -14,6 +14,7 @@ public partial class DashboardView : System.Windows.Controls.UserControl
     private string _agentSignature = "";
     private string _recentSignature = "";
     private string _needsYouSignature = "";
+    private bool _redeliveringAll;
     private string _whatsNextSignature = "";
 
     public DashboardView()
@@ -136,6 +137,7 @@ public partial class DashboardView : System.Windows.Controls.UserControl
         if (heldCount > 0) parts.Add($"{heldCount} held");
         if (failedCount > 0) parts.Add($"{failedCount} undelivered");
         TxtNeedsYou.Text = $"Needs you: {string.Join(", ", parts)}";
+        BtnRedeliverAll.Visibility = failedCount > 1 || _redeliveringAll ? Visibility.Visible : Visibility.Collapsed;
 
         // Agents that need a look
         var problems = new List<ProblemAgentVm>();
@@ -254,13 +256,43 @@ public partial class DashboardView : System.Windows.Controls.UserControl
         _shell.RefreshNow();
     }
 
-    private void OnNeedsYouSendClick(object sender, RoutedEventArgs e)
+    private async void OnNeedsYouSendClick(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not NeedsYouVm vm) return;
-        var (ok, detail) = vm.IsHeld ? _shell.Engine.ReleaseHeld(vm.Id) : _shell.Engine.Redeliver(vm.Id);
+        if (sender is System.Windows.Controls.Button b) b.IsEnabled = false;
+        var engine = _shell.Engine;
+        // A wake can take several seconds, so it runs off the window's thread.
+        var (ok, detail) = vm.IsHeld ? engine.ReleaseHeld(vm.Id) : await Task.Run(() => engine.Redeliver(vm.Id));
         if (!ok) System.Windows.MessageBox.Show(Window.GetWindow(this), detail, "Asterism", MessageBoxButton.OK, MessageBoxImage.Warning);
         _needsYouSignature = "";
         _shell.RefreshNow();
+    }
+
+    private async void OnRedeliverAllClick(object sender, RoutedEventArgs e)
+    {
+        if (_redeliveringAll) return;
+        _redeliveringAll = true;
+        BtnRedeliverAll.IsEnabled = false;
+        var engine = _shell.Engine;
+        var progress = new Progress<(int Number, int Total)>(p =>
+        {
+            if (!_redeliveringAll) return;
+            BtnRedeliverAll.Content = $"Sending {p.Number} of {p.Total}…";
+            _shell.RefreshNow();
+        });
+        try
+        {
+            var (delivered, failed) = await Task.Run(() => engine.RedeliverAll((n, total) => ((IProgress<(int, int)>)progress).Report((n, total))));
+            _shell.ShowToast(failed == 0 ? $"{Plural(delivered, "alert")} delivered." : $"{delivered} delivered, {failed} still not delivered.");
+        }
+        finally
+        {
+            _redeliveringAll = false;
+            BtnRedeliverAll.Content = "Redeliver all";
+            BtnRedeliverAll.IsEnabled = true;
+            _needsYouSignature = "";
+            _shell.RefreshNow();
+        }
     }
 
     private void OnNeedsYouDropClick(object sender, RoutedEventArgs e)
@@ -360,18 +392,20 @@ public sealed class NeedsYouVm
         KindLabel = a.Kind switch { "loop" => "LOOP HELD", "budget" => "OVER BUDGET", _ => "NOT DELIVERED" };
         ToAndTime = $"to {a.RecipientName} · {Rows.Ago(now, a.Time)}";
         Reason = a.Reason;
-        SendLabel = IsHeld ? "Send now" : "Redeliver";
+        CanAct = !a.Sending;
+        SendLabel = a.Sending ? "Sending…" : IsHeld ? "Send now" : "Redeliver";
         DropLabel = IsHeld ? "Discard" : "Dismiss";
         SendTip = a.Kind == "loop" ? "Send it, and let this reply chain start counting again from zero"
             : IsHeld ? "Send it now, past the wake budget" : "Try to deliver it again now";
         DropTip = IsHeld ? "Never send it" : "Remove it from this list without sending";
         SendAutomationName = $"{SendLabel} {File} to {Recipient}";
         DropAutomationName = $"{DropLabel} {File} to {Recipient}";
-        Signature = $"{Id}|{a.Kind}|{Reason}|{ToAndTime}";
+        Signature = $"{Id}|{a.Kind}|{Reason}|{ToAndTime}|{a.Sending}";
     }
 
     public string Id { get; }
     public bool IsHeld { get; }
+    public bool CanAct { get; }
     public string Recipient { get; }
     public string File { get; }
     public string KindLabel { get; }

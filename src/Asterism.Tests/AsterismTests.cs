@@ -2131,6 +2131,50 @@ public sealed class AsterismTests : IDisposable
     }
 
     [Fact]
+    public void RedeliverAll_SendsEachUndeliveredAlertOnce_AndKeepsTheOnesThatFail()
+    {
+        Edit(c =>
+        {
+            foreach (var name in new[] { "Ada", "Cleo" })
+            {
+                var r = R(c, name);
+                r.Provider = "ChatGPT Codex";
+                r.Delivery.SessionWake.Enabled = true;
+                r.Delivery.SessionWake.Kind = "codex_thread";
+                r.Delivery.SessionWake.Target = ""; // fails: no thread to wake
+                r.Delivery.Email.Enabled = false;
+            }
+        });
+        WriteFeedback(_gui, "2026-12-07 Bram - NOTICE fails one.md", "# Fails one\n\n" + LongText);
+        PollTwice();
+        WriteFeedback(_gui, "2026-12-07 Bram - NOTICE fails two.md", "# Fails two\n\n" + LongText);
+        PollTwice();
+        List<AttentionItem> Failed() => _engine.GetStatusSnapshot().Attention.Where(a => a.Kind == "undelivered").ToList();
+        var before = Failed();
+        int ada = before.Count(f => f.RecipientName == "Ada"), cleo = before.Count(f => f.RecipientName == "Cleo");
+        Assert.Equal(2, ada);
+        Assert.True(cleo > 0);
+
+        Edit(c => R(c, "Ada").Delivery.SessionWake.Target = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b");
+        var steps = new List<(int, int)>();
+        var result = _engine.RedeliverAll((n, total) =>
+        {
+            steps.Add((n, total));
+            var sending = Assert.Single(Failed(), f => f.Sending);
+            Assert.False(_engine.Redeliver(sending.Id).Ok); // a click on the same alert can't send it twice
+            Assert.False(_engine.DismissUndelivered(sending.Id).Ok);
+        });
+
+        Assert.Equal((ada, cleo), result);
+        Assert.Equal(Enumerable.Range(1, before.Count).Select(n => (n, before.Count)), steps);
+        var left = Failed();
+        Assert.Equal(cleo, left.Count);
+        Assert.All(left, f => { Assert.Equal("Cleo", f.RecipientName); Assert.False(f.Sending); });
+
+        Assert.True(_engine.DismissUndelivered(left[0].Id).Ok); // released again afterwards
+    }
+
+    [Fact]
     public async Task LocalApi_ShowsHeldAlerts_ButAgentsCannotChangeTheWakeGuards()
     {
         const string token = "test-token-0123456789abcdef0123456789abcdef";

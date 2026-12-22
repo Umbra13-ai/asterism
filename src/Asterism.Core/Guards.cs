@@ -46,6 +46,8 @@ public sealed class AttentionItem
     public string Folder { get; set; } = "";
     public string Reason { get; set; } = "";
     public double Time { get; set; }
+    /// <summary>True while a redelivery of this alert is running.</summary>
+    public bool Sending { get; set; }
 }
 
 /// <summary>

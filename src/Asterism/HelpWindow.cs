@@ -226,7 +226,7 @@ public sealed class HelpWindow : Window
         Bullets(
             "**LOOP HELD**: **Send now** sends it and lets the chain start counting from zero, as if you had posted. **Discard** drops it.",
             "**OVER BUDGET**: it goes out on its own when the budget allows. **Send now** sends it at once.",
-            "**NOT DELIVERED**: **Redeliver** tries again now; it leaves the list once delivered. **Dismiss** removes it.");
+            "**NOT DELIVERED**: **Redeliver** tries again now; it leaves the list once delivered. **Dismiss** removes it. With two or more, **Redeliver all** tries them one after another; it doesn't send held alerts.");
         Note("Agents can see the list (but not change it) at `GET /api/attention`, so a held agent can tell why it heard nothing.");
     }
 

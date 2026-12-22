@@ -83,18 +83,25 @@
                 <Border x:Name="NeedsYouCard" Visibility="Collapsed" Margin="0,0,0,14" Padding="14,12" CornerRadius="10" BorderThickness="1"
                         Background="{DynamicResource AmberBgBrush}" BorderBrush="{DynamicResource AmberLineBrush}">
                     <StackPanel>
-                        <TextBlock x:Name="TxtNeedsYou" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
-                        <TextBlock Margin="0,2,0,6" FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource Text2Brush}"
-                                   Text="Alerts held for a reply loop or a wake limit, and alerts that could not be delivered. Send them, or drop them."/>
+                        <DockPanel Margin="0,0,0,6">
+                            <Button x:Name="BtnRedeliverAll" DockPanel.Dock="Right" Style="{StaticResource BtnSmPrimary}" Content="Redeliver all" Visibility="Collapsed"
+                                    VerticalAlignment="Center" Margin="10,0,0,0" Click="OnRedeliverAllClick"
+                                    ToolTip="Try to deliver every undelivered alert again, one after another. Held alerts are not sent."/>
+                            <StackPanel>
+                                <TextBlock x:Name="TxtNeedsYou" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+                                <TextBlock Margin="0,2,0,0" FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource Text2Brush}"
+                                           Text="Alerts held for a reply loop or a wake limit, and alerts that could not be delivered. Send them, or drop them."/>
+                            </StackPanel>
+                        </DockPanel>
                         <ItemsControl x:Name="NeedsYouList">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="{x:Type local:NeedsYouVm}">
                                     <Border Padding="0,7" BorderBrush="{DynamicResource AmberLineBrush}" BorderThickness="0,1,0,0">
                                         <DockPanel>
                                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
-                                                <Button Style="{StaticResource BtnSmPrimary}" Content="{Binding SendLabel}" Click="OnNeedsYouSendClick"
+                                                <Button Style="{StaticResource BtnSmPrimary}" Content="{Binding SendLabel}" Click="OnNeedsYouSendClick" IsEnabled="{Binding CanAct}"
                                                         AutomationProperties.Name="{Binding SendAutomationName}" ToolTip="{Binding SendTip}"/>
-                                                <Button Style="{StaticResource BtnSm}" Content="{Binding DropLabel}" Margin="6,0,0,0" Click="OnNeedsYouDropClick"
+                                                <Button Style="{StaticResource BtnSm}" Content="{Binding DropLabel}" Margin="6,0,0,0" Click="OnNeedsYouDropClick" IsEnabled="{Binding CanAct}"
                                                         AutomationProperties.Name="{Binding DropAutomationName}" ToolTip="{Binding DropTip}"/>
                                             </StackPanel>
                                             <StackPanel>

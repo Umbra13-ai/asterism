@@ -200,6 +200,8 @@ public sealed partial class AsterismEngine : IDisposable
     private readonly Dictionary<string, string> _knownNames; // recipient id -> name, to carry state across renames
     private readonly GuardLedger _guards;
     private List<UndeliveredItem> _undelivered;
+    /// <summary>Undelivered alerts being sent again right now, so no alert is sent twice at once. Guarded by _sync.</summary>
+    private readonly HashSet<string> _redelivering = [];
     private const int MaxUndelivered = 100;
     /// <summary>Notes shorter than this are not compared by text: short notes like "done" are often posted again on purpose.</summary>
     public const int MinDedupeLength = 40;
@@ -1343,7 +1345,8 @@ public sealed partial class AsterismEngine : IDisposable
                 File = SafetyChecks.Scrub(u.Notice.SourceFileName),
                 Folder = u.Notice.SourceFolder,
                 Reason = string.IsNullOrEmpty(u.Detail) ? u.Outcome : $"{u.Outcome}: {u.Detail}",
-                Time = u.Time
+                Time = u.Time,
+                Sending = _redelivering.Contains(u.Id)
             });
             return held.Concat(failed).OrderByDescending(a => a.Time).ToList();
         }
@@ -1397,9 +1400,53 @@ public sealed partial class AsterismEngine : IDisposable
     /// <summary>Sends an undelivered alert again now. It leaves the list when it is delivered.</summary>
     public (bool Ok, string Detail) Redeliver(string id)
     {
-        UndeliveredItem? item;
-        lock (_sync) { item = _undelivered.FirstOrDefault(u => u.Id == id); }
-        if (item is null) return (false, "That alert is no longer in the list.");
+        var item = ClaimUndelivered(id, out var why);
+        if (item is null) return (false, why);
+        try { return SendAgain(item); }
+        finally { ReleaseUndelivered(id); }
+    }
+
+    /// <summary>
+    /// Sends every undelivered alert again, oldest first, one at a time. Held alerts are left alone. Alerts that were
+    /// dismissed or sent by another click meanwhile are skipped; the ones that fail again stay in the list.
+    /// </summary>
+    /// <param name="progress">Called as each alert starts, with its number and the total.</param>
+    public (int Delivered, int Failed) RedeliverAll(Action<int, int>? progress = null)
+    {
+        List<string> ids;
+        lock (_sync) { ids = _undelivered.OrderBy(u => u.Time).Select(u => u.Id).ToList(); }
+        int delivered = 0, failed = 0;
+        for (int i = 0; i < ids.Count && !_cts.IsCancellationRequested; i++)
+        {
+            var item = ClaimUndelivered(ids[i], out _);
+            if (item is null) continue;
+            try
+            {
+                progress?.Invoke(i + 1, ids.Count);
+                if (SendAgain(item).Ok) delivered++; else failed++;
+            }
+            finally { ReleaseUndelivered(ids[i]); }
+        }
+        return (delivered, failed);
+    }
+
+    private UndeliveredItem? ClaimUndelivered(string id, out string why)
+    {
+        lock (_sync)
+        {
+            var item = _undelivered.FirstOrDefault(u => u.Id == id);
+            why = item is null ? "That alert is no longer in the list." : "That alert is being sent now.";
+            return item is not null && _redelivering.Add(id) ? item : null;
+        }
+    }
+
+    private void ReleaseUndelivered(string id)
+    {
+        lock (_sync) { _redelivering.Remove(id); }
+    }
+
+    private (bool Ok, string Detail) SendAgain(UndeliveredItem item)
+    {
         var cfg = Config.Data;
         var recipient = cfg.Recipients.FirstOrDefault(r => r.Id == item.RecipientId)
             ?? cfg.Recipients.FirstOrDefault(r => r.Name.Equals(item.RecipientName, StringComparison.OrdinalIgnoreCase));
@@ -1415,7 +1462,7 @@ public sealed partial class AsterismEngine : IDisposable
         if (!outcome.Ok) return (false, $"{outcome.Outcome}: {outcome.Detail}");
         lock (_sync)
         {
-            _undelivered.RemoveAll(u => u.Id == id);
+            _undelivered.RemoveAll(u => u.Id == item.Id);
             SaveState("undelivered.json", _undelivered);
         }
         return (true, outcome.Outcome == "held" ? "Held for the AgentMail limit; it goes out when the account may send." : "Delivered.");
@@ -1425,6 +1472,7 @@ public sealed partial class AsterismEngine : IDisposable
     {
         lock (_sync)
         {
+            if (_redelivering.Contains(id)) return (false, "That alert is being sent now.");
             if (_undelivered.RemoveAll(u => u.Id == id) == 0) return (false, "That alert is no longer in the list.");
             SaveState("undelivered.json", _undelivered);
         }
