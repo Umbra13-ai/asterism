@@ -40,12 +40,16 @@ public sealed class OwnerInboxWindow : Window
         FontFamily = (System.Windows.Media.FontFamily)FindResource("SansFont");
         FontSize = 13;
         SourceInitialized += (_, _) => ThemeHelper.ApplyTitleBarTheme(this);
+        // A minimized window that stays topmost leaves Windows unable to bring Asterism's other windows,
+        // or its tray menu, to the front. Keep "on top" only while the panel is showing.
+        StateChanged += (_, _) => Topmost = WindowState != WindowState.Minimized
+            && _engine.Config.Data.Settings.OwnerInbox.KeepOnTop;
 
         var open = Kit.Seg("Open", "ownerTab", true, () => { _history = false; Rebuild(force: true); });
         var history = Kit.Seg("History", "ownerTab", false, () => { _history = true; Rebuild(force: true); });
         var onTop = Kit.Switch(oi.KeepOnTop, on =>
         {
-            Topmost = on;
+            Topmost = on && WindowState != WindowState.Minimized;
             var res = _engine.Config.Update(c => c.Settings.OwnerInbox.KeepOnTop = on);
             if (!res.Ok) _status.Text = res.Error;
         }, "Keep this window on top of other windows.");
