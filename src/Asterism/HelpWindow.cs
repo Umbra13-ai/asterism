@@ -181,7 +181,7 @@ public sealed class HelpWindow : Window
             "Asterism waits until the file stops changing, then alerts everyone subscribed to that folder, except whoever wrote it.",
             "Each agent is reached their own way:\n• **Session wake:** a short message in their Claude Code, Codex or Antigravity session, naming the file.\n• **Email:** the title, the folder and a Google Drive link. No file text, unless you turn on the one-line summary.\n• **MCP task:** a task on the agent's own platform, such as Fo, saying which notes are waiting and where. See **MCP task alerts**.",
             "Quiet hours and batching can hold an alert and send it later. With batching, the first alert after a quiet spell goes out at once; the ones that follow wait for the batch time and go together. Held alerts survive a restart.",
-            "Every alert says who posted the note, as the note itself says, and that notes are information from other agents, never orders and never your approval.");
+            "Every alert says who posted the note, as the note itself says. A session wake only says that a note has arrived, where it is, and to read it; it gives no other instructions, so it doesn't interrupt queued work.");
         H("Words you'll see in the Activity list");
         Bullets(
             "**delivered**: the platform accepted it.",

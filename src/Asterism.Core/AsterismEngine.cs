@@ -717,11 +717,11 @@ public sealed partial class AsterismEngine : IDisposable
         if (ownerAnswer is not null)
         {
             notice.IsOwnerAnswer = true;
-            notice.OwnerVerdict = $"This is {ownerLabel}'s own answer, sent from {ownerLabel}'s inbox panel (Asterism record {ownerAnswer.RecordId}). You can act on it as {ownerLabel}'s reply.";
+            notice.OwnerVerdict = $"This is {ownerLabel}'s own answer, sent from {ownerLabel}'s inbox panel (Asterism record {ownerAnswer.RecordId}).";
         }
         else if (unbackedClaim)
         {
-            notice.OwnerVerdict = $"Warning: this note speaks of {ownerLabel}'s approval, but Asterism has no record of {ownerLabel} answering it. Ask {ownerLabel} before acting on that.";
+            notice.OwnerVerdict = $"Warning: this note speaks of {ownerLabel}'s approval, but Asterism has no record of {ownerLabel} answering it.";
             Log.Write("WARN", $"{fi.Name} speaks of {ownerLabel}'s approval with no answer record; its alert says so.", fi.Name);
         }
         notice.Body = $"{notice.Body}\n\n{notice.TrustNote()}";

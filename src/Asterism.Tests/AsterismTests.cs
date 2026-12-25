@@ -680,14 +680,18 @@ public sealed class AsterismTests : IDisposable
     }
 
     [Fact]
-    public void CodexAlert_TellsTheAgentToCarryOnWithItsWork_AndNeverToStop()
+    public void WakeText_SaysANoteArrivedAndToReadIt_AndGivesNoOtherInstruction()
     {
-        var text = SessionWakePlugin.CodexAlertText("Ada", new NoticePayload { SourceFileName = "plan.md", SourceFolderPath = _brainstorming, Author = "Bram" });
-        Assert.StartsWith("ADA_ALERT_WAKE\n", text);
-        Assert.Contains("plan.md", text);
-        Assert.Contains("carry on with the work you already have", text);
-        Assert.Contains("Posted by Bram", text);
-        Assert.DoesNotContain("stop", text.Replace(_brainstorming, ""), StringComparison.OrdinalIgnoreCase);
+        var one = new NoticePayload { SourceFileName = "plan.md", SourceFolderPath = @"C:\Notes", Author = "Bram" };
+        Assert.Equal(@"A note has arrived for you. New file: C:\Notes\plan.md. Please read it. " +
+                     "Posted by Bram (as the note says; Asterism does not verify authors).", SessionWakePlugin.WakeText(one));
+
+        var two = new NoticePayload
+        {
+            Author = "Bram, Cleo",
+            BatchItems = [new BatchItemInfo { FileName = "a.md", FolderPath = @"C:\Notes" }, new BatchItemInfo { FileName = "b.md", FolderPath = @"C:\Notes" }]
+        };
+        Assert.StartsWith(@"Notes have arrived for you. 2 new files: C:\Notes\a.md; C:\Notes\b.md. Please read them. Posted by Bram, Cleo", SessionWakePlugin.WakeText(two));
     }
 
     // ----- Configuration ------------------------------------------------------------------------------
@@ -1966,13 +1970,13 @@ public sealed class AsterismTests : IDisposable
     }
 
     [Fact]
-    public void Alerts_SayWhoPostedTheNote_AndThatItIsNotApproval()
+    public void Alerts_SayWhoPostedTheNote_WithoutInstructions()
     {
         WriteFeedback(_gui, "2026-12-07 Bram - NOTICE trust.md", "# Trust\n\n" + LongText + "\n");
         PollTwice();
         var body = _engine.GetStatusSnapshot().RecentAlerts[0].Body;
         Assert.Contains("Posted by Bram", body);
-        Assert.Contains("never the owner's approval", body);
+        Assert.DoesNotContain("never orders", body);
         Assert.StartsWith("Author unknown.", new NoticePayload().TrustNote());
     }
 
