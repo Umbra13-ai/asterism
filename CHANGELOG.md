@@ -8,6 +8,7 @@
 - **An Inbox page in the sidebar** shows how many questions wait for you, opens the panel at any time with **Open your inbox**, and holds the inbox's settings (on or off, folder, wait time, notifications, quiet hours). The panel remembers where you leave it and its size, opens wider than tall the first time, and has a taller answer box.
 - **Guided setup asks about your inbox.** A new **Your inbox** step asks whether you want an inbox for agents' questions and requests; if you say yes it sets the wait time and notifications, makes the folder, and each agent's welcome note explains how to ask you through it.
 - **Redeliver all.** When two or more alerts could not be delivered, one button on the **Needs you** list sends them all again, one after another, and shows its progress. Redelivering no longer freezes the window while a wake is sent.
+- **Alerts no longer tell ChatGPT Codex agents to stop.** The alert ended with "handle if appropriate, and stop", so an agent could drop its queued work after reading a note. It now says to carry on with the work it already has.
 - **Help:** a new **Your inbox** topic.
 
 ## 1.1.5 (December 15, 2026)

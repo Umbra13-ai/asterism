@@ -679,6 +679,17 @@ public sealed class AsterismTests : IDisposable
         Assert.Contains("second", File.ReadAllText(b.WrittenFile));
     }
 
+    [Fact]
+    public void CodexAlert_TellsTheAgentToCarryOnWithItsWork_AndNeverToStop()
+    {
+        var text = SessionWakePlugin.CodexAlertText("Ada", new NoticePayload { SourceFileName = "plan.md", SourceFolderPath = _brainstorming, Author = "Bram" });
+        Assert.StartsWith("ADA_ALERT_WAKE\n", text);
+        Assert.Contains("plan.md", text);
+        Assert.Contains("carry on with the work you already have", text);
+        Assert.Contains("Posted by Bram", text);
+        Assert.DoesNotContain("stop", text.Replace(_brainstorming, ""), StringComparison.OrdinalIgnoreCase);
+    }
+
     // ----- Configuration ------------------------------------------------------------------------------
 
     [Fact]

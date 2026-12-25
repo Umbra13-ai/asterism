@@ -914,6 +914,13 @@ public sealed class SessionWakePlugin : IDeliveryPlugin
         }
     }
 
+    /// <summary>
+    /// The alert a Codex session receives. It must never tell the agent to stop: the wake can land in the middle of
+    /// queued work, which the agent has to carry on with after reading the note.
+    /// </summary>
+    public static string CodexAlertText(string recipientName, NoticePayload notice) =>
+        $"{recipientName.ToUpperInvariant()}_ALERT_WAKE\n{DescribeFiles(notice)}. Read it, handle it if appropriate, then carry on with the work you already have. {notice.TrustNote()}{WithSpace(notice.BatchingNote())}";
+
     private DeliveryResult DeliverCodex(RecipientConfig recipient, NoticePayload notice, DeliveryContext ctx)
     {
         var (threadId, err) = ResolveCodexThread(recipient.Delivery.SessionWake.Target);
@@ -934,7 +941,7 @@ public sealed class SessionWakePlugin : IDeliveryPlugin
             string prompt = notice.IsTest
                 ? $"ASTERISM_TEST_WAKE\n{TestAlert.Message(recipient.Name)}"
                 : notice.ScheduledText.Length > 0 ? notice.ScheduledText
-                : $"{recipient.Name.ToUpperInvariant()}_ALERT_WAKE\n{DescribeFiles(notice)}. Read it, handle if appropriate, and stop. {notice.TrustNote()}{WithSpace(notice.BatchingNote())}";
+                : CodexAlertText(recipient.Name, notice);
 
             if (ctx.Simulate)
             {
