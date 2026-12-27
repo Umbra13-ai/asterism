@@ -824,12 +824,20 @@ public sealed class AsterismTests : IDisposable
     [InlineData("password: hunter2hunter2")]
     [InlineData("api key = abcd1234efgh")]
     [InlineData("ghp_abcdefghijklmnop1234")]
+    [InlineData("sk-ant-api03-ABCDEFGHIJKLMNOP")]
+    [InlineData("key_sk-ant-api03-ABCDEFGHIJKLMNOP")]
+    [InlineData("{\"text\":\"line one\\nsk-ant-api03-ABCDEFGHIJKLMNOP\"}")]
+    [InlineData("https://example.com/?k%3Dsk-ant-api03-ABCDEFGHIJKLMNOP")]
     public void SecretPatterns_AreCaught(string text) => Assert.True(SafetyChecks.HasSecret(text));
 
     [Theory]
     [InlineData("password: see docs")]
     [InlineData("The API key setting is in General Settings.")]
     [InlineData("We need a token budget.")]
+    [InlineData("from-ada_2026-12-27_0418_task-1-templates-carry-more.md")]
+    [InlineData("Please read task-1-templates-carry-more today.")]
+    [InlineData("desk-moved-to-the-second-floor, risk-list-for-the-next-release, mask-colours-for-the-map")]
+    [InlineData(@"C:\Notes\task-1-templates-carry-more.md")]
     public void OrdinaryText_IsNotTreatedAsSecret(string text) => Assert.False(SafetyChecks.HasSecret(text));
 
     [Fact]

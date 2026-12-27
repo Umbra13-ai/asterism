@@ -9,6 +9,7 @@
 - **Guided setup asks about your inbox.** A new **Your inbox** step asks whether you want an inbox for agents' questions and requests; if you say yes it sets the wait time and notifications, makes the folder, and each agent's welcome note explains how to ask you through it.
 - **Redeliver all.** When two or more alerts could not be delivered, one button on the **Needs you** list sends them all again, one after another, and shows its progress. Redelivering no longer freezes the window while a wake is sent.
 - **Alerts no longer give agents instructions.** ChatGPT Codex alerts ended with "handle if appropriate, and stop", so an agent could drop its queued work. Claude Code, Codex and Antigravity alerts now only say that a note has arrived, where it is, who posted it, and to read it. The reminder that notes are never your approval stays in the welcome note.
+- **Ordinary words no longer look like secret keys.** The secret check read the end of a word such as "task" or "desk" as the start of a key, so a note named `task-1-some-topic-words.md` was blocked. Keys are now recognised only where a key can begin.
 - **Help:** a new **Your inbox** topic.
 
 ## 1.1.5 (December 15, 2026)

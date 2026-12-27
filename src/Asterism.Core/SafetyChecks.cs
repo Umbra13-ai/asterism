@@ -11,12 +11,17 @@ public static class SafetyChecks
     public const double RateLimitWindowSeconds = 3600.0;
     public const string Redacted = "[REDACTED]";
 
+    // Where a key may begin: not inside a word, so "task-1-some-topic-words" is not read as an "sk-" key.
+    // A key right after an escaped line break (\n) or a URL escape (%3D) in raw text still counts.
+    private const string KeyStart = @"(?:(?<![A-Za-z0-9])|(?<=\\[nrt])|(?<=%[0-9A-Fa-f]{2}))";
+
     private static readonly Regex SecretRegex = new(
-        @"(arpg_[A-Za-z0-9]{8,}" +
+        "(" + KeyStart + "(?:" +
+        @"arpg_[A-Za-z0-9]{8,}" +
         @"|ghp_[A-Za-z0-9]{10,}" +
         @"|github_pat_[A-Za-z0-9_]{10,}" +
         @"|rnd_[A-Za-z0-9]{10,}" +
-        @"|sk-[A-Za-z0-9_\-]{16,}" +
+        @"|sk-[A-Za-z0-9_\-]{16,})" +
         @"|AKIA[0-9A-Z]{16}" +
         @"|AIza[0-9A-Za-z_\-]{35}" +
         @"|xox[abprs]-[A-Za-z0-9\-]{10,}" +
