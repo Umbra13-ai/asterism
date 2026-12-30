@@ -548,6 +548,49 @@ public sealed class AsterismTests : IDisposable
     }
 
     [Fact]
+    public void ABlockedNote_TellsItsSenderAndTheOwner_WhereTheKeyWasSeenButNeverTheKey()
+    {
+        const string secret = "arpg_SuperSecretToken987654321";
+        WriteFeedback(_brainstorming, "2026-12-07 Dov - BRAINSTORM token test.md", $"Status: Open\n\n# Token test\n\nAccidental {secret} in body.\n");
+        PollTwice();
+
+        var alert = Assert.Single(_engine.GetStatusSnapshot().RecentAlerts);
+        Assert.True(alert.Blocked);
+        Assert.Contains("its text looks like it contains a key", alert.Note);
+        // The sender gets a note of its own, so it does not wait for readers who were never told.
+        var told = Assert.Single(Directory.GetFiles(Path.Combine(_simBoxesDir, "Dov"), "from-asterism_*.md"));
+        var note = File.ReadAllText(told, Encoding.UTF8);
+        Assert.Contains("Subject: Your note was not announced", note);
+        Assert.Contains("2026-12-07 Dov - BRAINSTORM token test.md", note);
+        Assert.Contains("its text looks like it contains a key", note);
+        Assert.DoesNotContain(secret, note);
+        Assert.False(Directory.Exists(Path.Combine(_simBoxesDir, "Ada")));
+        // The owner sees it in the window until it is dismissed.
+        var warning = Assert.Single(_engine.GetStatusSnapshot().Warnings);
+        Assert.Contains("2026-12-07 Dov - BRAINSTORM token test.md was not announced", warning.Message);
+        Assert.Contains("Dov was told", warning.Message);
+    }
+
+    [Fact]
+    public void ANoteBlockedForItsName_IsDescribedByFolderAndSender_NotByTheName()
+    {
+        const string secret = "arpg_SuperSecretToken987654321";
+        WriteFeedback(_brainstorming, $"2026-12-07 Dov - BRAINSTORM {secret}.md", "Status: Open\n\n# A plain note\n\nNothing secret in the body of this note at all.\n");
+        PollTwice();
+
+        var alert = Assert.Single(_engine.GetStatusSnapshot().RecentAlerts);
+        Assert.True(alert.Blocked);
+        Assert.Contains("its file name looks like it contains a key", alert.Note);
+        Assert.Equal("a note in Brainstorming from Dov", alert.File);
+        var note = File.ReadAllText(Assert.Single(Directory.GetFiles(Path.Combine(_simBoxesDir, "Dov"), "from-asterism_*.md")), Encoding.UTF8);
+        Assert.Contains("a note in Brainstorming from Dov", note);
+        Assert.Contains("its file name looks like it contains a key", note);
+        var log = File.ReadAllText(Path.Combine(_dataDir, HubLog.LogFileName), Encoding.UTF8);
+        Assert.Contains("Blocked alert for a note in Brainstorming from Dov: its file name looks", log);
+        foreach (var text in new[] { note, log, _engine.GetStatusSnapshot().Warnings.Single().Message }) Assert.DoesNotContain(secret, text);
+    }
+
+    [Fact]
     public void TokenLikeString_IsBlocked_AndNothingSecretIsStored()
     {
         const string secret = "arpg_SuperSecretToken987654321";
@@ -826,6 +869,8 @@ public sealed class AsterismTests : IDisposable
     [InlineData("ghp_abcdefghijklmnop1234")]
     [InlineData("sk-ant-api03-ABCDEFGHIJKLMNOP")]
     [InlineData("key_sk-ant-api03-ABCDEFGHIJKLMNOP")]
+    [InlineData("sk-proj-abcdefghijklmnop7qrstuv")]
+    [InlineData("sk-abcdefghijklmnopQrstuvwx")]
     [InlineData("{\"text\":\"line one\\nsk-ant-api03-ABCDEFGHIJKLMNOP\"}")]
     [InlineData("https://example.com/?k%3Dsk-ant-api03-ABCDEFGHIJKLMNOP")]
     public void SecretPatterns_AreCaught(string text) => Assert.True(SafetyChecks.HasSecret(text));
@@ -838,6 +883,12 @@ public sealed class AsterismTests : IDisposable
     [InlineData("Please read task-1-templates-carry-more today.")]
     [InlineData("desk-moved-to-the-second-floor, risk-list-for-the-next-release, mask-colours-for-the-map")]
     [InlineData(@"C:\Notes\task-1-templates-carry-more.md")]
+    [InlineData("from-ada_2026-12-30_1152_desk-configured-and-findings.md")]
+    [InlineData("from-ada_2026-12-30_1154_desk-feedback-for-fixing.md")]
+    [InlineData("from-ada_2026-12-30_1202_desk-blocked-and-idle-states.md")]
+    [InlineData("from-ada_2026-12-30_1210_task-questions-for-the-owner.md")]
+    [InlineData("A note named sk-configured-and-findings-for-everyone is plain words, not a key.")]
+    [InlineData("sk-plain_words_joined-by-hyphens-only")]
     public void OrdinaryText_IsNotTreatedAsSecret(string text) => Assert.False(SafetyChecks.HasSecret(text));
 
     [Fact]

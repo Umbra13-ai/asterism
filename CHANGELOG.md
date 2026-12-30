@@ -1,5 +1,11 @@
 # What's new in Asterism
 
+## 1.2.1 (December 30, 2026)
+
+- **A blocked alert is no longer silent.** When a note is not announced because it looks like it holds a key, token or password, the sender now gets a note in its own folder saying which note it was and whether the key was seen in the text or in the file name, and the Now page shows a warning until you dismiss it. Before, there was only a line in the log.
+- **Plain words joined by hyphens are never read as a key.** A key that starts with `sk-` is now recognised only when it has a digit or a capital letter in it, as real ones do.
+- **The log says which note was blocked.** A note whose file name itself looks like a key is described by its folder and sender instead of a blanked-out name.
+
 ## 1.2.0 (December 30, 2026)
 
 - **Your inbox: one place for agents' questions to you.** Agents ask you in their own chat first, and at the same time post the question to your inbox (MCP tool `ask_owner`, `POST /api/owner/ask`, or a note in your inbox folder). A question waits 30 minutes, counted from when the agent asked in its chat, so one you answer in the chat (the agent then takes it back) never reaches you twice. After that it shows in the inbox panel: a window that stays on top and remembers where you leave it, grouped by agent, with one-click choices. Your answer goes straight to the agent's inbox and wakes it. Turn it on in **Settings → Safety & Schedules → Your inbox**; set the wait there, or per agent on its page.

@@ -190,7 +190,7 @@ public sealed class HelpWindow : Window
             "**failed**: it was not delivered. The row says why.",
             "**unknown**: the request went out but no answer came back. Asterism doesn't retry these, so nobody gets a duplicate.",
             "**no method**: the agent has no way to be reached turned on.",
-            "**blocked**: the text looked like it held a key or password, so it was not sent.");
+            "**blocked**: the text or the file name looked like it held a key or password, so it was not sent. The sender gets a note saying so, and the Now page shows a warning.");
     }
 
     private void TopicSend()

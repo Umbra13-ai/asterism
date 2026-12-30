@@ -21,7 +21,8 @@ public static class SafetyChecks
         @"|ghp_[A-Za-z0-9]{10,}" +
         @"|github_pat_[A-Za-z0-9_]{10,}" +
         @"|rnd_[A-Za-z0-9]{10,}" +
-        @"|sk-[A-Za-z0-9_\-]{16,})" +
+        // A real "sk-" key has a digit or a capital somewhere in it; lower-case words joined by hyphens are a name.
+        @"|sk-(?=[A-Za-z0-9_\-]*(?-i:[A-Z0-9]))[A-Za-z0-9_\-]{16,})" +
         @"|AKIA[0-9A-Z]{16}" +
         @"|AIza[0-9A-Za-z_\-]{35}" +
         @"|xox[abprs]-[A-Za-z0-9\-]{10,}" +

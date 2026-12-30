@@ -708,7 +708,10 @@ public sealed partial class AsterismEngine : IDisposable
             || SafetyChecks.HasSecret(notice.Title))
         {
             Announce();
-            RecordBlocked(fi.Name, recipients.Select(r => r.Name), "text looks like it contains a key, token, or password");
+            // The sender and the owner are told where it was seen, never what was seen.
+            bool inName = SafetyChecks.HasSecret(fi.Name), inText = SafetyChecks.HasSecret(text);
+            var where = inName && !inText ? "its file name looks" : inName ? "its text and its file name look" : "its text looks";
+            RecordBlocked(cfg, fi.Name, parsed.FolderLabel, author, recipients.Select(r => r.Name).ToList(), $"{where} like it contains a key, token, or password");
             return;
         }
 
@@ -1003,14 +1006,20 @@ public sealed partial class AsterismEngine : IDisposable
         return record;
     }
 
-    private void RecordBlocked(string fileName, IEnumerable<string> recipientNames, string reason)
+    private void RecordBlocked(HubConfig cfg, string fileName, string folderLabel, string? author, IReadOnlyList<string> recipientNames, string reason)
     {
-        var safeName = SafetyChecks.HasSecret(fileName) ? SafetyChecks.Redacted : SafetyChecks.ForWakeMessage(fileName, 120);
+        // A name that itself looks like a key is written nowhere; its folder and sender say which note it was.
+        var safeName = SafetyChecks.HasSecret(fileName)
+            ? SafetyChecks.ForWakeMessage($"a note in {folderLabel}{(string.IsNullOrEmpty(author) ? "" : $" from {author}")}", 120)
+            : SafetyChecks.ForWakeMessage(fileName, 120);
         Log.Write("WARN", $"Blocked alert for {safeName}: {reason}", safeName);
         var now = _clock();
+        var id = Guid.NewGuid().ToString("N")[..8];
+        var told = TellSenderOfBlock(cfg, author, safeName, recipientNames, reason, id);
+        AddWarning("blocked:" + id, $"Blocked: {safeName} was not announced to {string.Join(", ", recipientNames)}, because {reason}. {told}");
         AddRecent(new RecentAlertRecord
         {
-            Id = Guid.NewGuid().ToString("N")[..8],
+            Id = id,
             Time = now,
             TimeEt = TimeHelper.FormatDateTime(now),
             File = safeName,
@@ -1021,6 +1030,36 @@ public sealed partial class AsterismEngine : IDisposable
             Recipients = recipientNames.ToDictionary(n => n, _ => new RecipientAlertOutcome { Ok = false, Outcome = "blocked", Detail = reason })
         });
         RaiseNotification("failure", $"Alert blocked for {safeName}: {reason}");
+    }
+
+    /// <summary>
+    /// Writes the sender a note saying its note was not announced and why, so it does not wait for readers who were
+    /// never told. Returns what the owner is shown about it.
+    /// </summary>
+    private string TellSenderOfBlock(HubConfig cfg, string? author, string safeName, IReadOnlyList<string> recipientNames, string reason, string id)
+    {
+        var sender = string.IsNullOrEmpty(author) ? null : cfg.Recipients.FirstOrDefault(r => r.Name.Equals(author, StringComparison.OrdinalIgnoreCase));
+        if (sender is null) return "Its sender is not one of the agents here, so nobody could be told.";
+        const string subject = "Your note was not announced";
+        var notice = new NoticePayload
+        {
+            Sender = "Asterism",
+            Subject = subject,
+            TopicSlug = SafetyChecks.MakeTopicSlug($"note not announced {id}"),
+            Body = $"Asterism did not announce {safeName} to {string.Join(", ", recipientNames)}, because {reason}. Nobody was woken for it.\n\n"
+                + "If it holds a real one, take that out and post the note again under a new name. If it holds none, post it again "
+                + "with another name or other wording, and tell the owner, so that the check can be corrected.",
+            NeedsReply = false,
+            SourceFileName = "(blocked note)",
+            SourceFolder = "(Asterism)",
+            Title = subject,
+            NoticeType = "notice",
+            BypassRateLimit = true
+        };
+        var res = BoxPlugin.Deliver(sender, notice, new DeliveryContext(cfg.Settings, Simulate, _cts.Token));
+        if (res.Outcome is DeliveryOutcome.Delivered or DeliveryOutcome.Simulated) return $"{sender.Name} was told.";
+        Log.Write("WARN", $"Could not tell {sender.Name} that its note was blocked: {res.Detail}");
+        return $"{sender.Name} could not be told ({res.Detail}).";
     }
 
     private void AddRecent(RecentAlertRecord record)

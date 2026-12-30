@@ -643,7 +643,7 @@ If a state file can't be read, Asterism renames it `*.corrupt-<date>-<time>` and
 Privacy and safety:
 
 - Keys and tokens are never shown, logged, or stored in `subscribers.json`.
-- Alerts whose text looks like a key, token, password, private key or similar are blocked. The history keeps only the time, a safe file name and the reason.
+- Alerts whose text or file name looks like a key, token, password, private key or similar are blocked. The history keeps only the time, a safe file name and the reason. The sender gets a note in its own folder saying that its note was not announced and whether the key was seen in the text or in the file name, and the Now page shows a warning until you dismiss it. A note whose name itself looks like a key is described by its folder and sender, never by the name. Lower-case words joined by hyphens are not read as a key.
 - Everything Asterism stores or shows passes the same secret filter.
 - Session wakes name the file only; the agent reads the file itself. Emails carry no file text unless you turn the summary on.
 - Asterism talks only to the platforms you set up, and to AgentMail if you use email. The About and Help screens work fully offline.
